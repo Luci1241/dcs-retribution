@@ -331,3 +331,142 @@ def test_escort_uses_transit_altitude_for_long_range_strike() -> None:
         ("nav_path", feet(30000)),
         ("nav_path", feet(30000)),
     ]
+
+
+def test_weapon_standoff_and_effective_ingress_doctrine() -> None:
+    from game.data.weapons import WeaponType
+    from game.flightplan.standoff import (
+        effective_ingress_doctrine,
+        package_standoff_distance,
+        weapon_standoff_range,
+    )
+
+    def fake_w(name: str, clsid: str, wtype: WeaponType = WeaponType.UNKNOWN) -> Any:
+        return SimpleNamespace(
+            name=name, clsid=clsid, weapon_group=SimpleNamespace(type=wtype)
+        )
+
+    siaw = fake_w("AGM-88J HARM", "{POBIT_F16V_SIAW}", WeaponType.ARM)
+    agm88e = fake_w("AGM-88E HARM", "{POBIT_F16V_AGM88E}", WeaponType.ARM)
+    agm88c = fake_w("AGM-88C HARM", "{AGM88C}", WeaponType.ARM)
+    shrike = fake_w("AGM-45B Shrike ARM", "{AGM45B}", WeaponType.ARM)
+    sidearm = fake_w("AGM-122A Sidearm", "{AGM122A}", WeaponType.ARM)
+    kh25 = fake_w("Kh-25MPU", "{KH25MPU}", WeaponType.ARM)
+    herc_ammo = fake_w(
+        "Ammo AGM-88C*10 [7920lb]", "Herc_Ammo_AGM_88C_missiles", WeaponType.ARM
+    )
+    sdb2 = fake_w("BRU-61/A with 4 x GBU-53/B SDB II", "{F16V_BRU61_4*GBU53}")
+    jassm = fake_w("AGM-158B", "{POBIT_F16V_AGM158}")
+    jdam = fake_w("GBU-31(V)1/B - JDAM", "{GBU31}")
+
+    assert weapon_standoff_range(siaw) == nautical_miles(75)
+    assert weapon_standoff_range(agm88e) == nautical_miles(60)
+    assert weapon_standoff_range(agm88c) == nautical_miles(45)
+    assert weapon_standoff_range(shrike) == nautical_miles(20)
+    assert weapon_standoff_range(sidearm) == nautical_miles(10)
+    assert weapon_standoff_range(kh25) == nautical_miles(20)
+    assert weapon_standoff_range(herc_ammo) is None
+    assert weapon_standoff_range(sdb2) == nautical_miles(35)
+    # Cruise missiles (>100 nm real range) are intentionally capped at 65 nm.
+    assert weapon_standoff_range(jassm) == nautical_miles(65)
+    assert weapon_standoff_range(jdam) is None
+
+    terrain = Caucasus()
+    origin = Point(0, 0, terrain)
+    far_target = Point(nautical_miles(200).meters, 0, terrain)
+    near_target = Point(nautical_miles(50).meters, 0, terrain)
+    modern = next(d for d in ALL_DOCTRINES if d.name == "modern")
+
+    def _flight_with_pylons(
+        flight_type: FlightType, pylons: dict[int, Any], *, is_helo: bool = False
+    ) -> Any:
+        member = SimpleNamespace(loadout=SimpleNamespace(pylons=pylons))
+        return SimpleNamespace(
+            flight_type=flight_type,
+            is_helo=is_helo,
+            iter_members=lambda: iter([member]),
+        )
+
+    dead_siaw = _flight_with_pylons(FlightType.DEAD, {4: siaw, 3: sdb2})
+    cap_escort = _flight_with_pylons(
+        FlightType.BARCAP, {1: fake_w("AIM-120C", "{AIM120C}")}
+    )
+    strike_jdam = _flight_with_pylons(FlightType.STRIKE, {3: jdam})
+
+    solo_pkg = cast(
+        Any,
+        SimpleNamespace(
+            flights=[dead_siaw, cap_escort],
+            target=SimpleNamespace(
+                position=far_target,
+                strike_targets=[SimpleNamespace(threat_range=nautical_miles(25))],
+            ),
+        ),
+    )
+    assert package_standoff_distance(solo_pkg) == nautical_miles(75)
+    eff = effective_ingress_doctrine(solo_pkg, origin, modern)
+    assert eff.max_ingress_distance == nautical_miles(75)
+    assert eff.min_ingress_distance >= nautical_miles(35)
+
+    # Short hop (<= 60 nm) keeps standard doctrine unchanged.
+    short_pkg = cast(
+        Any,
+        SimpleNamespace(
+            flights=[dead_siaw],
+            target=SimpleNamespace(position=near_target, strike_targets=[]),
+        ),
+    )
+    assert effective_ingress_doctrine(short_pkg, origin, modern) is modern
+
+    # Mixed standoff + short-range JDAM package keeps standard doctrine.
+    mixed_pkg = cast(
+        Any,
+        SimpleNamespace(
+            flights=[dead_siaw, strike_jdam],
+            target=SimpleNamespace(position=far_target, strike_targets=[]),
+        ),
+    )
+    assert package_standoff_distance(mixed_pkg) is None
+    assert effective_ingress_doctrine(mixed_pkg, origin, modern) is modern
+
+
+def test_sead_search_point_stays_outside_threat_when_arm_outranges_sam() -> None:
+    from game.data.weapons import WeaponType
+
+    terrain = Caucasus()
+    target_pos = Point(nautical_miles(100).meters, 0, terrain)
+    ingress_pos = Point(nautical_miles(25).meters, 0, terrain)
+    siaw = SimpleNamespace(
+        name="AGM-88J HARM",
+        clsid="{POBIT_F16V_SIAW}",
+        weapon_group=SimpleNamespace(type=WeaponType.ARM),
+    )
+    member = SimpleNamespace(loadout=SimpleNamespace(pylons={4: siaw}))
+    flight = SimpleNamespace(
+        flight_type=FlightType.SEAD,
+        package=SimpleNamespace(waypoints=SimpleNamespace(ingress=ingress_pos)),
+        coalition=SimpleNamespace(
+            doctrine=ALL_DOCTRINES[0],
+            opponent=SimpleNamespace(threat_zone=None),
+            nav_mesh=None,
+            bullseye=None,
+            game=SimpleNamespace(
+                settings=SimpleNamespace(sead_threat_buffer_min_distance=10)
+            ),
+        ),
+        is_helo=False,
+        iter_members=lambda: iter([member]),
+        any_member_has_weapon_of_type=lambda t: t is WeaponType.ARM,
+    )
+    builder = WaypointBuilder(cast(Any, flight))
+    tgt = cast(
+        Any,
+        SimpleNamespace(
+            position=target_pos,
+            strike_targets=[SimpleNamespace(threat_range=nautical_miles(22))],
+        ),
+    )
+    pt = builder._sead_search_point(tgt)
+    dist_nm = pt.distance_to_point(target_pos) / nautical_miles(1).meters
+    assert dist_nm >= 22 * 1.15 - 0.1
+    assert dist_nm <= 75 * 0.95 + 0.1

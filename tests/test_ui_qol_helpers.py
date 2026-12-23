@@ -288,6 +288,7 @@ def test_searchable_loadout_combobox_syncs_typed_and_set_text() -> None:
     import os
 
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import QApplication
 
     _app = QApplication.instance() or QApplication([])
@@ -332,6 +333,7 @@ def test_payload_tab_rebind_and_reload_preserve_custom_loadout() -> None:
     import os
 
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import QApplication
     from qt_ui.windows.mission.flight.payload.QFlightPayloadTab import (
         QFlightPayloadTab,
@@ -400,3 +402,196 @@ def test_payload_tab_rebind_and_reload_preserve_custom_loadout() -> None:
         QFlightPayloadTab.reload_from_flight(tab)
         assert m2.loadout is custom
         assert cb.currentIndex() == 0
+
+
+def test_compact_waypoint_names_have_no_whitespace() -> None:
+    from game.ato.waypoint_naming import (
+        compact_unit_waypoint_name,
+        compact_waypoint_name,
+    )
+
+    assert (
+        compact_unit_waypoint_name(
+            "[ARCHERFISH] : AAA ZU-23 Insurgent Closed Emplacement #4"
+        )
+        == "ZU23"
+    )
+    assert compact_unit_waypoint_name("ZU-23 on Ural-375") == "ZU23"
+    assert compact_unit_waypoint_name("Ural-375 ZU-23") == "ZU23"
+    assert compact_unit_waypoint_name("Hawk sr") == "HawkSR"
+    assert compact_unit_waypoint_name("Hawk pcp") == "HawkPCP"
+    assert compact_unit_waypoint_name("T-72B with Kontakt-1 ERA") == "T72B"
+    assert compact_unit_waypoint_name("Ammunition depot") == "AmmoDepot"
+    assert compact_waypoint_name("Bandar Abbas Intl") == "BandarAbbasIntl"
+    assert compact_waypoint_name("DEAD on TETRA") == "DEADTETRA"
+
+    for raw in (
+        "[ARCHERFISH] : AAA ZU-23 Insurgent Closed Emplacement #4",
+        "[PARROT] : FARP Tent #0",
+        "ZSU-57-2 'Sparka'",
+        "[CH] THAAD AN/TPY-2 STR",
+    ):
+        compacted = compact_unit_waypoint_name(raw)
+        assert compacted
+        assert " " not in compacted
+
+
+def test_predefined_waypoint_tree_sorting_and_insertion() -> None:
+    from dcs.mapping import Point
+    from dcs.terrain import Caucasus
+    from game.theater.controlpoint import ControlPointType
+    from game.utils import nautical_miles
+    from qt_ui.windows.mission.flight.waypoints.waypoint_helpers import (
+        build_predefined_waypoint_tree,
+        insert_waypoints_after_row,
+        waypoints_for_selection,
+    )
+
+    terrain = Caucasus()
+    ref = Point(0, 0, terrain)
+    cp_far = SimpleNamespace(
+        name="Far Base",
+        position=Point(nautical_miles(120).meters, 0, terrain),
+        captured=SimpleNamespace(is_blue=True, is_red=False),
+        cptype=ControlPointType.AIRBASE,
+    )
+    cp_near = SimpleNamespace(
+        name="Near Base",
+        position=Point(nautical_miles(10).meters, 0, terrain),
+        captured=SimpleNamespace(is_blue=False, is_red=True),
+        cptype=ControlPointType.AIRBASE,
+    )
+    tgo_far = SimpleNamespace(
+        obj_name="FAROBJ",
+        is_friendly=lambda to_player: False,
+        strike_targets=[
+            SimpleNamespace(
+                name="AAA ZU-23 Insurgent Closed Emplacement",
+                position=Point(nautical_miles(80).meters, 0, terrain),
+            )
+        ],
+    )
+    tgo_near = SimpleNamespace(
+        obj_name="ARCHERFISH",
+        is_friendly=lambda to_player: False,
+        strike_targets=[
+            SimpleNamespace(
+                name="AAA ZU-23 Insurgent Closed Emplacement",
+                position=Point(nautical_miles(20).meters, 0, terrain),
+            )
+        ],
+    )
+    game = cast(
+        Any,
+        SimpleNamespace(
+            theater=SimpleNamespace(
+                controlpoints=[cp_far, cp_near],
+                conflicts=lambda: [],
+                ground_objects=[tgo_far, tgo_near],
+            ),
+            settings=SimpleNamespace(),
+        ),
+    )
+
+    tree = build_predefined_waypoint_tree(game, ref)
+    assert [cp.waypoint.name for cp in tree.control_points] == ["NearBase", "FarBase"]
+    assert [g.obj_name for g in tree.enemy_objectives] == ["ARCHERFISH", "FAROBJ"]
+    assert tree.enemy_objectives[0].entries[0].waypoint.name == "ZU23"
+    assert tree.enemy_objectives[0].entries[0].waypoint.pretty_name == "ZU23"
+
+    first_pick = waypoints_for_selection(
+        tree, tree.enemy_objectives[0].entries[0], False
+    )
+    second_pick = waypoints_for_selection(
+        tree, tree.enemy_objectives[0].entries[0], False
+    )
+    assert first_pick[0] is not second_pick[0]
+
+    existing: list[Any] = ["W1", "W2", "W3"]
+    inserted_row = insert_waypoints_after_row(existing, cast(Any, ["A", "B"]), 0)
+    assert inserted_row == 1
+    assert existing == ["A", "B", "W1", "W2", "W3"]
+
+    inserted_mid = insert_waypoints_after_row(existing, cast(Any, ["C"]), 2)
+    assert inserted_mid == 3
+    assert existing == ["A", "B", "C", "W1", "W2", "W3"]
+
+    inserted_end = insert_waypoints_after_row(existing, cast(Any, ["Z"]), 999)
+    assert inserted_end == 7
+    assert existing[-1] == "Z"
+
+
+def test_predefined_waypoint_window_init_and_rebind_no_errors(capsys: Any) -> None:
+    import os
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from dcs.mapping import Point
+    from dcs.terrain import Caucasus
+    from PySide6.QtGui import QIcon
+    from PySide6.QtWidgets import QApplication
+    from game.ato.flightwaypoint import FlightWaypoint
+    from game.ato.flightwaypointtype import FlightWaypointType
+    from game.utils import nautical_miles
+    from qt_ui.uiconstants import EVENT_ICONS
+    from qt_ui.windows.mission.flight.waypoints.QPredefinedWaypointSelectionWindow import (
+        QPredefinedWaypointSelectionWindow,
+    )
+
+    _app = QApplication.instance() or QApplication([])
+    terrain = Caucasus()
+    wp0 = FlightWaypoint(
+        "Takeoff",
+        FlightWaypointType.TAKEOFF,
+        Point(0, 0, terrain),
+        pretty_name="Takeoff",
+    )
+    wp1 = FlightWaypoint(
+        "Nav",
+        FlightWaypointType.NAV,
+        Point(nautical_miles(100).meters, 0, terrain),
+        pretty_name="Nav",
+    )
+    u0 = SimpleNamespace(
+        name="T-72B", position=Point(nautical_miles(20).meters, 0, terrain)
+    )
+    u1 = SimpleNamespace(
+        name="T-72B", position=Point(nautical_miles(20).meters, 0, terrain)
+    )
+    tgo = SimpleNamespace(
+        obj_name="ARCHERFISH",
+        is_friendly=lambda to_player: False,
+        strike_targets=[u0, u1],
+    )
+    game = cast(
+        Any,
+        SimpleNamespace(
+            theater=SimpleNamespace(
+                controlpoints=[],
+                conflicts=lambda: [],
+                ground_objects=[tgo],
+            ),
+            settings=SimpleNamespace(),
+        ),
+    )
+    flight = cast(
+        Any,
+        SimpleNamespace(
+            flight_plan=SimpleNamespace(waypoints=[wp0, wp1]),
+            departure=SimpleNamespace(position=wp0.position, name="Home"),
+        ),
+    )
+    with patch.dict(EVENT_ICONS, {"strike": QIcon()}, clear=False):
+        win = QPredefinedWaypointSelectionWindow(game, flight, None, insert_after_row=0)
+    captured = capsys.readouterr()
+    assert "AttributeError" not in captured.err
+    assert win._tree is not None
+    # Pick the second stacked T-72B (#1), then change Insert after -> must keep #1.
+    second_entry = next(
+        e for e in win._tree.enemy_objectives[0].entries if "#1" in e.menu_label
+    )
+    win._select_entry(second_entry)
+    win.insert_after_combo.setCurrentIndex(1)
+    assert win._selected_entry is not None
+    assert win._selected_entry.waypoint.targets == [u1]
+    assert len(win.selected_waypoints) == 2
+    win.close()

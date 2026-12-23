@@ -262,3 +262,22 @@ def test_f16i_idf_and_f16v_pobit_do_not_corrupt_each_other() -> None:
     finally:
         eject_f16v_pobit()
         eject_F16I()
+
+
+def test_default_loadout_names_prefers_pobit_when_active() -> None:
+    try:
+        eject_f16v_pobit()
+        inactive_names = list(
+            Loadout.default_loadout_names_for(FlightType.DEAD, F_16C_50)
+        )
+        assert not any("(PoBit)" in n for n in inactive_names)
+        assert inactive_names[0] == "Retribution DEAD"
+
+        inject_f16v_pobit()
+        active_names = list(
+            Loadout.default_loadout_names_for(FlightType.DEAD, F_16C_50)
+        )
+        assert active_names[0] == "Retribution DEAD (PoBit)"
+        assert "Retribution DEAD" in active_names
+    finally:
+        eject_f16v_pobit()

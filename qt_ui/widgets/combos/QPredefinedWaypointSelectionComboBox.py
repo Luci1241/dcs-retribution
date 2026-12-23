@@ -3,6 +3,10 @@ from PySide6.QtGui import QStandardItem, QStandardItemModel
 from game import Game
 from game.ato.flightwaypoint import FlightWaypoint
 from game.ato.flightwaypointtype import FlightWaypointType
+from game.ato.waypoint_naming import (
+    compact_unit_waypoint_name,
+    compact_waypoint_name,
+)
 from game.missiongenerator.frontlineconflictdescription import (
     FrontLineConflictDescription,
 )
@@ -36,11 +40,12 @@ class QPredefinedWaypointSelectionComboBox(QFilteredComboBox):
 
     def get_selected_waypoints(self, include_all_from_same_location=False):
         n = self.currentText()
-        first_waypoint = None
-        for w in self.wpts:
-            if w.pretty_name == n:
-                first_waypoint = w
-                break
+        first_waypoint = self._wpts_by_label.get(n)
+        if first_waypoint is None:
+            for w in self.wpts:
+                if w.pretty_name == n:
+                    first_waypoint = w
+                    break
         if first_waypoint is None:
             return []
         waypoints = [first_waypoint]
@@ -56,6 +61,7 @@ class QPredefinedWaypointSelectionComboBox(QFilteredComboBox):
 
     def find_possible_waypoints(self):
         self.wpts = []
+        self._wpts_by_label = {}
         model = QStandardItemModel()
         i = 0
 
@@ -63,6 +69,7 @@ class QPredefinedWaypointSelectionComboBox(QFilteredComboBox):
             item = QStandardItem(name)
             model.setItem(i, 0, item)
             self.wpts.append(wpt)
+            self._wpts_by_label[name] = wpt
             return i + 1
 
         if self.include_frontlines:
@@ -72,25 +79,29 @@ class QPredefinedWaypointSelectionComboBox(QFilteredComboBox):
                 )[0]
                 wptname = f"Frontline {front_line.name} [CAS]"
                 wpt = FlightWaypoint(
-                    wptname, FlightWaypointType.CUSTOM, pos, Distance.from_meters(800)
+                    compact_waypoint_name(f"CAS{front_line.name}"),
+                    FlightWaypointType.CUSTOM,
+                    pos,
+                    Distance.from_meters(800),
                 )
 
                 wpt.alt_type = "RADIO"
-                wpt.pretty_name = wpt.name
+                wpt.pretty_name = wptname
                 wpt.description = "Frontline"
                 i = add_model_item(i, model, wpt.pretty_name, wpt)
 
         for tgo in self.game.theater.ground_objects:
             for target_idx, target in enumerate(tgo.strike_targets):
                 wptname = f"[{tgo.obj_name}] : {target.name} #{target_idx}"
+                compact = compact_unit_waypoint_name(target)
                 wpt = FlightWaypoint(
-                    wptname,
+                    compact,
                     FlightWaypointType.CUSTOM,
                     target.position,
                     Distance.from_meters(0),
                 )
                 wpt.alt_type = "RADIO"
-                wpt.pretty_name = wptname
+                wpt.pretty_name = compact
                 wpt.targets.append(target)
                 wpt.obj_name = tgo.obj_name
                 wpt.waypoint_type = FlightWaypointType.CUSTOM
@@ -99,7 +110,7 @@ class QPredefinedWaypointSelectionComboBox(QFilteredComboBox):
                 else:
                     wpt.description = f"Enemy unit: {target.name}"
                     wpt.waypoint_type = FlightWaypointType.TARGET_POINT
-                i = add_model_item(i, model, wpt.pretty_name, wpt)
+                i = add_model_item(i, model, wptname, wpt)
 
         if self.include_airbases:
             for cp in self.game.theater.controlpoints:
@@ -107,7 +118,7 @@ class QPredefinedWaypointSelectionComboBox(QFilteredComboBox):
                     self.include_friendly and cp.captured.is_blue
                 ):
                     wpt = FlightWaypoint(
-                        cp.name,
+                        compact_waypoint_name(cp.name),
                         FlightWaypointType.CUSTOM,
                         cp.position,
                         Distance.from_meters(0),

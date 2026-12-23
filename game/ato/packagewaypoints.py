@@ -12,6 +12,7 @@ from game.flightplan import JoinZoneGeometry
 from game.flightplan.corridor import enemy_control_point_buffer, segment_exposure_score
 from game.flightplan.ipsolver import IpSolver
 from game.flightplan.refuelzonegeometry import RefuelZoneGeometry
+from game.flightplan.standoff import effective_ingress_doctrine
 from game.navmesh import NavMeshError
 from game.persistency import waypoint_debug_directory
 from game.utils import dcs_to_shapely_point, nautical_miles
@@ -161,10 +162,13 @@ class PackageWaypoints:
         origin = package.departure_closest_to_target()
 
         # Start by picking the best IP for the attack (IpSolver untouched for fuzz tests).
+        ip_doctrine = effective_ingress_doctrine(
+            package, origin.position, coalition.doctrine
+        )
         ip_solver = IpSolver(
             dcs_to_shapely_point(origin.position),
             dcs_to_shapely_point(package.target.position),
-            coalition.doctrine,
+            ip_doctrine,
             coalition.opponent.threat_zone.air_defenses,
         )
         ip_solver.set_debug_properties(

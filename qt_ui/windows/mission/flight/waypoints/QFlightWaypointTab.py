@@ -33,6 +33,9 @@ from qt_ui.windows.mission.flight.waypoints.QFlightWaypointList import (
 from qt_ui.windows.mission.flight.waypoints.QPredefinedWaypointSelectionWindow import (
     QPredefinedWaypointSelectionWindow,
 )
+from qt_ui.windows.mission.flight.waypoints.waypoint_helpers import (
+    insert_waypoints_after_row,
+)
 
 
 class QFlightWaypointTab(QFrame):
@@ -227,17 +230,33 @@ class QFlightWaypointTab(QFrame):
         return result == QMessageBox.StandardButton.Yes
 
     def on_fast_waypoint(self):
+        selected = self.flight_waypoint_list.selectedIndexes()
+        insert_after_row = selected[0].row() if selected else 0
         self.subwindow = QPredefinedWaypointSelectionWindow(
-            self.game, self.flight, self.flight_waypoint_list
+            self.game,
+            self.flight,
+            self.flight_waypoint_list,
+            insert_after_row=insert_after_row,
         )
         self.subwindow.waypoints_added.connect(self.on_waypoints_added)
         self.subwindow.show()
 
-    def on_waypoints_added(self, waypoints: Iterable[FlightWaypoint]) -> None:
-        if not waypoints:
+    def on_waypoints_added(
+        self,
+        waypoints: Iterable[FlightWaypoint],
+        insert_after_row: Optional[int] = None,
+    ) -> None:
+        new_waypoints = list(waypoints)
+        if not new_waypoints:
             return
-        self.flight.flight_plan.layout.custom_waypoints.extend(waypoints)
-        self.add_rows(len(list(waypoints)))
+        self.degrade_to_custom_flight_plan()
+        custom_wpts = self.flight.flight_plan.layout.custom_waypoints
+        row = len(custom_wpts) if insert_after_row is None else insert_after_row
+        first_new_row = insert_waypoints_after_row(custom_wpts, new_waypoints, row)
+        self.add_rows(len(new_waypoints))
+        self.flight_waypoint_list.setCurrentIndex(
+            self.flight_waypoint_list.model.index(first_new_row, 0)
+        )
 
     def add_rows(self, count: int) -> None:
         rc = self.flight_waypoint_list.model.rowCount()
@@ -268,11 +287,21 @@ class QFlightWaypointTab(QFrame):
         )
         original_task = self.flight.flight_type
         if result == QMessageBox.StandardButton.Yes:
+            original_loadouts = [
+                (member, member.loadout) for member in self.flight.iter_members()
+            ]
+            original_builder = self.flight._flight_plan_builder
             self.flight.set_flight_type(task)
+            for member in self.flight.iter_members():
+                if not member.loadout.is_custom:
+                    member.loadout = Loadout.default_for(self.flight)
             try:
                 self.flight.recreate_flight_plan(dump_debug_info=True)
             except PlanningError as ex:
                 self.flight.set_flight_type(original_task)
+                self.flight._flight_plan_builder = original_builder
+                for member, loadout in original_loadouts:
+                    member.loadout = loadout
                 logging.exception("Could not recreate flight")
                 QMessageBox.critical(
                     self,
@@ -280,10 +309,8 @@ class QFlightWaypointTab(QFrame):
                     str(ex),
                     QMessageBox.StandardButton.Ok,
                 )
-            for member in self.flight.iter_members():
-                if not member.loadout.is_custom:
-                    member.loadout = Loadout.default_for(self.flight)
-                    self.loadout_changed.emit()
+            else:
+                self.loadout_changed.emit()
             self.flight_waypoint_list.update_list()
             self.on_change()
 

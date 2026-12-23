@@ -24,6 +24,7 @@ from game.ato.package import Package
 from game.ato.starttype import StartType
 from game.squadrons.squadron import Squadron
 from game.theater import ControlPoint, OffMapSpawn
+from qt_ui.blocksignals import block_signals
 from qt_ui.uiconstants import EVENT_ICONS
 from qt_ui.widgets.QFlightSizeSpinner import QFlightSizeSpinner
 from qt_ui.widgets.QLabeledWidget import QLabeledWidget
@@ -238,8 +239,7 @@ class QFlightCreator(QDialog):
         )
         self.divert.change_aircraft(new_aircraft)
         self.roster_editor.pilots_changed.emit()
-        if self.aircraft_selector.currentData() is not None:
-            self._init_loadout_selector()
+        self._init_loadout_selector()
 
     def on_departure_changed(self, departure: ControlPoint) -> None:
         if isinstance(departure, OffMapSpawn):
@@ -256,10 +256,17 @@ class QFlightCreator(QDialog):
 
     def on_task_changed(self, index: int) -> None:
         task = self.task_selector.itemData(index)
-        self.aircraft_selector.update_items(
-            self.air_wing.best_available_aircrafts_for(task)
-        )
-        self.squadron_selector.update_items(task, self.aircraft_selector.currentData())
+        prev_aircraft = self.aircraft_selector.currentData()
+        with block_signals(self.aircraft_selector):
+            self.aircraft_selector.update_items(
+                self.air_wing.best_available_aircrafts_for(task)
+            )
+        new_aircraft = self.aircraft_selector.currentData()
+        if new_aircraft is not prev_aircraft:
+            self.on_aircraft_changed(self.aircraft_selector.currentIndex())
+        else:
+            self.squadron_selector.update_items(task, new_aircraft)
+            self._init_loadout_selector()
 
     def on_squadron_changed(self, index: int) -> None:
         squadron: Optional[Squadron] = self.squadron_selector.itemData(index)
@@ -334,7 +341,7 @@ class QFlightCreator(QDialog):
         for loadout in loadouts:
             self.loadout_selector.addItem(loadout.name, loadout)
         for loadout_name in Loadout.default_loadout_names_for(
-            self.task_selector.currentData()
+            self.task_selector.currentData(), ac_type.dcs_unit_type
         ):
             index = self.loadout_selector.findText(loadout_name)
             if index != -1:

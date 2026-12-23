@@ -261,7 +261,11 @@ class Loadout:
         return True
 
     @classmethod
-    def default_loadout_names_for(cls, task: FlightType) -> Iterator[str]:
+    def default_loadout_names_for(
+        cls,
+        task: FlightType,
+        dcs_unit_type: Optional[Type[FlyingType]] = None,
+    ) -> Iterator[str]:
         # This is a list of mappings from the FlightType of a Flight to the type of
         # payload defined in the resources/payloads/UNIT_TYPE.lua file. A Flight has no
         # concept of a PyDCS task, so COMMON_OVERRIDE cannot be used here. This is used
@@ -322,7 +326,12 @@ class Loadout:
         loadout_names[FlightType.DEAD].extend(loadout_names[FlightType.BAI])
         # OCA/Runway falls back to Strike
         loadout_names[FlightType.OCA_RUNWAY].extend(loadout_names[FlightType.STRIKE])
-        yield from loadout_names[task]
+        candidate_names = list(loadout_names[task])
+        if dcs_unit_type is F_16C_50 and is_f16v_pobit_active():
+            yield from (
+                f"{n} (PoBit)" for n in candidate_names if n.startswith("Retribution ")
+            )
+        yield from candidate_names
 
     @classmethod
     def default_for(cls, flight: Flight) -> Loadout:
@@ -339,13 +348,7 @@ class Loadout:
     ) -> Loadout:
         # Iterate through each possible payload type for a given aircraft.
         # Some aircraft have custom loadouts that in aren't the standard set.
-        candidate_names = list(cls.default_loadout_names_for(task))
-        if dcs_unit_type is F_16C_50 and is_f16v_pobit_active():
-            pobit_names = [
-                f"{n} (PoBit)" for n in candidate_names if n.startswith("Retribution ")
-            ]
-            candidate_names = pobit_names + candidate_names
-        for name in candidate_names:
+        for name in cls.default_loadout_names_for(task, dcs_unit_type):
             # This operation is cached, but must be called before load_by_name will
             # work.
             dcs_unit_type.load_payloads()

@@ -18,7 +18,9 @@ from dcs.mapping import Point, Vector2
 
 from game.ato.flightwaypoint import AltitudeReference, FlightWaypoint
 from game.ato.flightwaypointtype import FlightWaypointType
+from game.ato.waypoint_naming import compact_unit_waypoint_name, compact_waypoint_name
 from game.data.weapons import WeaponType
+from game.flightplan.standoff import flight_arm_standoff_range
 from game.theater import (
     ControlPoint,
     MissionTarget,
@@ -353,7 +355,7 @@ class WaypointBuilder:
     @staticmethod
     def _target_point(target: StrikeTarget, description: str) -> FlightWaypoint:
         return FlightWaypoint(
-            target.name,
+            compact_unit_waypoint_name(target),
             FlightWaypointType.TARGET_POINT,
             (
                 target.target.ground_object.position
@@ -425,7 +427,7 @@ class WaypointBuilder:
         alt_type: AltitudeReference = "RADIO",
     ) -> FlightWaypoint:
         waypoint = FlightWaypoint(
-            name,
+            compact_waypoint_name(name),
             FlightWaypointType.TARGET_GROUP_LOC,
             location.position,
             altitude,
@@ -575,27 +577,37 @@ class WaypointBuilder:
         Args:
             target: Target information.
         """
-        # Use the threat range as offset distance to avoid flying all the way to the SAM site
+        # Use the threat range (and ARM standoff when outranging the SAM) so SEAD
+        # flights stay outside threat envelopes when equipped with long-range ARMs.
         assert self.flight.package.waypoints
         ingress = self.flight.package.waypoints.ingress
         ingress2tgt_dist = ingress.distance_to_point(target.position)
-        threat_range = nautical_miles(
+        min_buffer = nautical_miles(
             self.flight.coalition.game.settings.sead_threat_buffer_min_distance
         ).meters
-        if target.strike_targets:
-            factor = (
-                0.8
-                if self.flight.any_member_has_weapon_of_type(WeaponType.ARM)
-                else 1.1
-            )
-            threat_range = (
-                factor * max([x.threat_range for x in target.strike_targets]).meters
-            )
-        hdg = target.position.heading_between_point(ingress)
-        hold = target.position.point_from_heading(
-            hdg, min(threat_range, ingress2tgt_dist * 0.95)
+        max_threat = max(
+            (x.threat_range for x in target.strike_targets), default=meters(0)
         )
-        return hold
+        arm_standoff = flight_arm_standoff_range(self.flight)
+        if arm_standoff is not None and arm_standoff > max_threat:
+            desired = max(
+                max_threat.meters * 1.15,
+                min_buffer,
+                min(arm_standoff.meters * 0.85, ingress2tgt_dist * 0.95),
+            )
+            hold_dist = min(desired, ingress2tgt_dist * 0.95)
+        else:
+            threat_range = min_buffer
+            if target.strike_targets:
+                factor = (
+                    0.8
+                    if self.flight.any_member_has_weapon_of_type(WeaponType.ARM)
+                    else 1.1
+                )
+                threat_range = factor * max_threat.meters
+            hold_dist = min(threat_range, ingress2tgt_dist * 0.95)
+        hdg = target.position.heading_between_point(ingress)
+        return target.position.point_from_heading(hdg, hold_dist)
 
     def escort_hold(self, start: Point) -> FlightWaypoint:
         """Creates custom waypoint for escort flights that need to hold.
