@@ -3,7 +3,7 @@ from __future__ import annotations
 import itertools
 import logging
 import math
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from copy import deepcopy
 from datetime import date, datetime, time, timedelta
 from enum import Enum
@@ -348,6 +348,9 @@ class Game:
         from game.theater.shipmovement import move_and_reparent_ships
 
         move_and_reparent_ships(self.theater.controlpoints)
+
+        for tgo in self.theater.ground_objects:
+            tgo.update_destruction_timer(self.turn)
 
         if not skipped:
             for cp in self.theater.player_points():
@@ -750,6 +753,30 @@ class Game:
                 seen.add(key)
                 deduped.append(d)
         self.__destroyed_units = deduped
+
+    def clear_destroyed_units_near(
+        self, positions: Iterable[Point], radius_m: float = 25.0
+    ) -> int:
+        """Drop recorded carcasses within ``radius_m`` of any position in ``positions``."""
+        targets = [(float(p.x), float(p.y)) for p in positions]
+        if not targets:
+            return 0
+        radius_sq = radius_m * radius_m
+        kept: list[dict[str, Union[float, str]]] = []
+        removed = 0
+        for d in self.__destroyed_units:
+            try:
+                cx = float(cast(float, d["x"]))
+                cz = float(cast(float, d["z"]))
+            except (KeyError, TypeError, ValueError):
+                kept.append(d)
+                continue
+            if any((cx - tx) ** 2 + (cz - tz) ** 2 <= radius_sq for tx, tz in targets):
+                removed += 1
+            else:
+                kept.append(d)
+        self.__destroyed_units = kept
+        return removed
 
     def prune_destroyed_units(self, index: LiveUnitIndex) -> None:
         # Drop any carcass a live unit now occupies: once something alive stands at

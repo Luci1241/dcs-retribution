@@ -191,7 +191,7 @@ class Coalition:
 
         if not is_turn_0:
             self.plan_missions(self.game.conditions.start_time)
-        self.plan_procurement()
+        self.plan_procurement(events)
 
     def refund_outstanding_orders(self) -> None:
         # TODO: Split orders between air and ground units.
@@ -222,7 +222,7 @@ class Coalition:
                         self, self.game.settings.desired_player_mission_duration
                     ).schedule_missions(now)
 
-    def plan_procurement(self) -> None:
+    def plan_procurement(self, events: Optional[GameUpdateEvents] = None) -> None:
         # The first turn needs to buy a *lot* of aircraft to fill CAPs, so it gets much
         # more of the budget that turn. Otherwise budget (after repairs) is split evenly
         # between air and ground. For the default starting budget of 2000 this gives 600
@@ -238,14 +238,18 @@ class Coalition:
             manage_front_line = True
             manage_aircraft = True
 
-        self.budget = ProcurementAi(
+        procurement = ProcurementAi(
             self.game,
             self.player,
             self.faction,
             manage_runways,
             manage_front_line,
             manage_aircraft,
-        ).spend_budget(self.budget)
+            events=events,
+        )
+        self.budget = procurement.spend_budget(self.budget)
+        if procurement.tgos_modified and events is not None:
+            self.game.compute_threat_zones(events)
 
     def add_procurement_request(self, request: AircraftProcurementRequest) -> None:
         self.procurement_requests.add(request)

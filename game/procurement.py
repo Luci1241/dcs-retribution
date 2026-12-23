@@ -9,12 +9,28 @@ from game.config import RUNWAY_REPAIR_COST
 from game.data.units import UnitClass
 from game.dcs.groundunittype import GroundUnitType
 from game.theater import ControlPoint, MissionTarget, ParkingType, Player
+from game.theater.theatergroundobject import (
+    BuildingGroundObject,
+    MotorpoolGroundObject,
+    TheaterGroundObject,
+)
 
 if TYPE_CHECKING:
     from game import Game
     from game.ato import FlightType
     from game.factions.faction import Faction
+    from game.sim import GameUpdateEvents
     from game.squadrons import Squadron
+    from game.theater.theatergroup import TheaterUnit
+
+TGO_REPLACEMENT_PRIORITY: dict[str, int] = {
+    "armor": 0,
+    "aa": 1,
+    "ewr": 2,
+    "coastal": 3,
+    "missile": 4,
+    "ship": 5,
+}
 
 
 @dataclass(frozen=True)
@@ -39,6 +55,7 @@ class ProcurementAi:
         manage_runways: bool,
         manage_front_line: bool,
         manage_aircraft: bool,
+        events: Optional[GameUpdateEvents] = None,
     ) -> None:
         self.game = game
         self.is_player = owner
@@ -47,6 +64,8 @@ class ProcurementAi:
         self.manage_runways = manage_runways
         self.manage_front_line = manage_front_line
         self.manage_aircraft = manage_aircraft
+        self.events = events
+        self.tgos_modified = False
         self.threat_zones = self.game.threat_zone_for(self.is_player.opponent)
 
     def calculate_ground_unit_budget_share(self) -> float:
@@ -96,15 +115,200 @@ class ProcurementAi:
         return ground_unit_share
 
     def spend_budget(self, budget: float) -> float:
+        if self.is_player.is_blue:
+            if self.manage_runways:
+                budget = self.repair_runways(budget)
+            if self.manage_front_line:
+                armor_budget = budget * self.calculate_ground_unit_budget_share()
+                budget -= armor_budget
+                budget += self.reinforce_front_line(armor_budget)
+            if self.manage_aircraft:
+                budget = self.purchase_aircraft(budget)
+            return budget
+
+        # OPFOR smart spending order:
+        # 1. Runway repairs
+        # 2. Ground force losses (frontline/reserve reinforcements + damaged TGOs)
+        # 3. Air wing losses (procurement requests + proactive squadron refills)
+        # 4. Destroyed objectives (after 4-6 random turns destroyed: armor -> AA -> ...)
         if self.manage_runways:
             budget = self.repair_runways(budget)
         if self.manage_front_line:
-            armor_budget = budget * self.calculate_ground_unit_budget_share()
-            budget -= armor_budget
-            budget += self.reinforce_front_line(armor_budget)
-
+            budget = self.reinforce_front_line(budget)
+            budget = self.replenish_damaged_tgos(budget)
         if self.manage_aircraft:
             budget = self.purchase_aircraft(budget)
+            budget = self.replenish_air_wing(budget)
+        if self.game.turn > 0:
+            budget = self.replace_destroyed_tgos(budget)
+        return budget
+
+    @staticmethod
+    def _is_replaceable_tgo(tgo: TheaterGroundObject) -> bool:
+        if isinstance(tgo, (MotorpoolGroundObject, BuildingGroundObject)):
+            return False
+        if tgo.category not in TGO_REPLACEMENT_PRIORITY:
+            return False
+        return tgo.unit_count > 0
+
+    def _closest_opposing_cp_distance(self, tgo: TheaterGroundObject) -> float:
+        opposing = (
+            self.game.theater.enemy_points()
+            if self.is_player.is_blue
+            else self.game.theater.player_points()
+        )
+        if not opposing:
+            return 0.0
+        return min(tgo.position.distance_to_point(cp.position) for cp in opposing)
+
+    def _tgo_priority_key(self, tgo: TheaterGroundObject) -> tuple[int, float]:
+        return (
+            TGO_REPLACEMENT_PRIORITY.get(tgo.category, 99),
+            self._closest_opposing_cp_distance(tgo),
+        )
+
+    def _revive_unit(self, tgo: TheaterGroundObject, unit: TheaterUnit) -> None:
+        unit.alive = True
+        tgo.invalidate_threat_poly()
+        if self.events is not None:
+            unit.revive(self.events)
+
+    def replenish_damaged_tgos(self, budget: float) -> float:
+        """Repair individual dead units in living damaged OPFOR TGOs."""
+        damaged = [
+            tgo
+            for cp in self.owned_points
+            for tgo in cp.ground_objects
+            if self._is_replaceable_tgo(tgo) and not tgo.is_dead and tgo.dead_units
+        ]
+        damaged.sort(key=self._tgo_priority_key)
+
+        for tgo in damaged:
+            dead_repairable = sorted(
+                (
+                    u
+                    for u in tgo.dead_units
+                    if u.repairable
+                    and u.unit_type is not None
+                    and u.unit_type.price > 0
+                ),
+                key=lambda u: u.unit_type.price if u.unit_type is not None else 0,
+                reverse=True,
+            )
+            repaired_count = 0
+            for unit in dead_repairable:
+                if unit.unit_type is None:
+                    continue
+                price = unit.unit_type.price
+                if price > budget:
+                    continue
+                budget -= price
+                self.game.clear_destroyed_units_near([unit.position])
+                self._revive_unit(tgo, unit)
+                self.tgos_modified = True
+                repaired_count += 1
+            if repaired_count > 0:
+                self.game.message(
+                    f"OPFOR replenished {repaired_count} unit(s) at {tgo.name} "
+                    f"({tgo.control_point.name})"
+                )
+        return budget
+
+    def replenish_air_wing(self, budget: float) -> float:
+        """Proactively buy replacement aircraft round-robin for depleted squadrons."""
+        opposing = (
+            self.game.theater.enemy_points()
+            if self.is_player.is_blue
+            else self.game.theater.player_points()
+        )
+
+        def squadron_sort_key(sq: Squadron) -> tuple[bool, float]:
+            threatened = bool(self.threat_zones.threatened(sq.location.position))
+            dist = (
+                min(
+                    sq.location.position.distance_to_point(cp.position)
+                    for cp in opposing
+                )
+                if opposing
+                else 0.0
+            )
+            return (threatened, dist)
+
+        squadrons = sorted(
+            (
+                sq
+                for sq in self.air_wing.iter_squadrons()
+                if sq.aircraft.price > 0 and sq.expected_size_next_turn < sq.max_size
+            ),
+            key=squadron_sort_key,
+        )
+        if not squadrons:
+            return budget
+
+        made_purchase = True
+        while made_purchase and budget > 0:
+            made_purchase = False
+            for sq in squadrons:
+                price = sq.aircraft.price
+                if price > budget:
+                    continue
+                if sq.expected_size_next_turn >= sq.max_size:
+                    continue
+                if not sq.has_aircraft_capacity_for(1):
+                    continue
+                parking_type = ParkingType().from_squadron(sq)
+                if sq.location.unclaimed_parking(parking_type) < 1:
+                    continue
+                if (
+                    sq.pilot_limits_enabled
+                    and sq.expected_size_next_turn + 1 > sq.expected_pilots_next_turn
+                ):
+                    continue
+                sq.pending_deliveries += 1
+                budget -= price
+                made_purchase = True
+
+        return budget
+
+    def replace_destroyed_tgos(self, budget: float) -> float:
+        """Replace fully destroyed OPFOR TGOs after a 4-6 random turn cooldown."""
+        all_replaceable = [
+            tgo
+            for cp in self.owned_points
+            for tgo in cp.ground_objects
+            if self._is_replaceable_tgo(tgo)
+        ]
+        # Stamp any dead TGOs (including ones from mid-campaign saves) with a
+        # staggered 4-6 turn delay before selecting those ready to rebuild.
+        for tgo in all_replaceable:
+            tgo.update_destruction_timer(self.game.turn)
+
+        ready = [
+            tgo
+            for tgo in all_replaceable
+            if tgo.is_dead
+            and tgo.rebuild_ready_turn is not None
+            and self.game.turn >= tgo.rebuild_ready_turn
+        ]
+        ready.sort(key=self._tgo_priority_key)
+
+        for tgo in ready:
+            cost = sum(u.unit_type.price for u in tgo.units if u.unit_type is not None)
+            if cost <= 0 or cost > budget:
+                continue
+            budget -= cost
+            self.game.clear_destroyed_units_near([u.position for u in tgo.units])
+            tgo.invalidate_threat_poly()
+            for unit in tgo.units:
+                self._revive_unit(tgo, unit)
+            tgo.invalidate_threat_poly()
+            tgo.destroyed_on_turn = None
+            tgo.rebuild_ready_turn = None
+            self.tgos_modified = True
+            self.game.message(
+                f"OPFOR replaced destroyed {tgo} ({tgo.name}) at "
+                f"{tgo.control_point.name}"
+            )
         return budget
 
     def repair_runways(self, budget: float) -> float:

@@ -232,6 +232,8 @@ class QGroundObjectTemplateLayout(QGroupBox):
         )
         coalition = self.ground_object.coalition
         coalition.budget -= self.cost if self.game.turn else 0
+        old_positions = [unit.position for unit in self.ground_object.units]
+        self.game.clear_destroyed_units_near(old_positions)
         self.ground_object.groups = []
         for group_name, groups in self.layout_model.groups.items():
             for group in groups:

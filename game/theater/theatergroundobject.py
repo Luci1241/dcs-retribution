@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import itertools
+import random
 import uuid
 from abc import ABC
 from typing import Any, Iterator, List, Optional, TYPE_CHECKING
@@ -80,6 +81,8 @@ class TheaterGroundObject(MissionTarget, SidcDescribable, ABC):
         self._threat_poly: ThreatPoly | None = None
         self.task = task
         self.hide_on_mfd = hide_on_mfd
+        self.destroyed_on_turn: Optional[int] = None
+        self.rebuild_ready_turn: Optional[int] = None
 
     def __getstate__(self) -> dict[str, Any]:
         state = self.__dict__.copy()
@@ -88,7 +91,19 @@ class TheaterGroundObject(MissionTarget, SidcDescribable, ABC):
 
     def __setstate__(self, state: dict[str, Any]) -> None:
         state["_threat_poly"] = None
+        state.setdefault("destroyed_on_turn", None)
+        state.setdefault("rebuild_ready_turn", None)
         self.__dict__.update(state)
+
+    def update_destruction_timer(self, current_turn: int) -> None:
+        """Stamp destroyed TGOs with a random 4-6 turn rebuild delay; clear if alive."""
+        if self.is_dead and self.unit_count > 0:
+            if self.destroyed_on_turn is None:
+                self.destroyed_on_turn = current_turn
+                self.rebuild_ready_turn = current_turn + random.randint(4, 6)
+        else:
+            self.destroyed_on_turn = None
+            self.rebuild_ready_turn = None
 
     @property
     def sidc_status(self) -> Status:
