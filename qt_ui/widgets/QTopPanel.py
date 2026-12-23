@@ -164,6 +164,16 @@ class QTopPanel(QFrame):
         self.dialog.show()
 
     def passTurn(self):
+        if self.game is not None and self.game.turn > 0:
+            reply = QMessageBox.question(
+                self,
+                "Pass Turn?",
+                f"Skip Turn {self.game.turn} without flying a mission?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if reply != QMessageBox.StandardButton.Yes:
+                return
         with logged_duration("Skipping turn"):
             self.game.pass_turn(no_action=True)
             GameUpdateSignal.get_instance().updateGame(self.game)

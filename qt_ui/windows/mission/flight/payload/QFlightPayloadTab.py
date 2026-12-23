@@ -19,17 +19,23 @@ from game.ato.loadouts import Loadout
 from qt_ui.widgets.QLabeledWidget import QLabeledWidget
 from qt_ui.widgets.combos.QSquadronLiverySelector import SquadronLiverySelector
 from .QLoadoutEditor import QLoadoutEditor
+from .loadout_helpers import (
+    QSearchableLoadoutComboBox,
+    allowed_ui_loadouts_for_aircraft,
+)
 from .ownlasercodeinfo import OwnLaserCodeInfo
 from .propertyeditor import PropertyEditor
 from .weaponlasercodeselector import WeaponLaserCodeSelector
 
 
-class DcsLoadoutSelector(QComboBox):
+class DcsLoadoutSelector(QSearchableLoadoutComboBox):
     def __init__(self, flight: Flight, member: FlightMember) -> None:
         super().__init__()
-        for loadout in Loadout.iter_for(flight):
+        loadouts = allowed_ui_loadouts_for_aircraft(
+            flight.unit_type, current=member.loadout
+        )
+        for loadout in loadouts:
             self.addItem(loadout.name, loadout)
-        self.model().sort(0)
         self.setDisabled(member.loadout.is_custom)
         if member.loadout.is_custom:
             self.setCurrentText(Loadout.default_for(flight).name)
@@ -263,7 +269,11 @@ class QFlightPayloadTab(QFrame):
         return loadout
 
     def on_new_loadout(self, index: int) -> None:
-        loadout = self.loadout_at(index)
+        if index < 0:
+            return
+        loadout = self.loadout_selector.itemData(index)
+        if not isinstance(loadout, Loadout):
+            return
         self.member_selector.selected_member.loadout = loadout
         if self.flight.use_same_loadout_for_all_members:
             self.flight.roster.use_same_loadout_for_all_members()

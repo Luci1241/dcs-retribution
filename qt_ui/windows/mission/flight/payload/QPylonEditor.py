@@ -2,9 +2,16 @@ import logging
 import operator
 from typing import Optional
 
-from PySide6.QtWidgets import QComboBox, QWidget, QHBoxLayout, QPushButton
-from PySide6.QtGui import QIcon
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, QTimer, Qt
+from PySide6.QtGui import QAction, QIcon
+from PySide6.QtWidgets import (
+    QHBoxLayout,
+    QLineEdit,
+    QMenu,
+    QPushButton,
+    QWidget,
+    QWidgetAction,
+)
 
 from game import Game
 from game.ato.flight import Flight
@@ -12,6 +19,7 @@ from game.ato.flightmember import FlightMember
 from game.ato.loadouts import Loadout
 from game.data.weapons import Pylon, Weapon
 from .QWeaponSettingsDialog import QWeaponSettingsDialog
+from .loadout_helpers import group_weapons_by_category
 
 
 class QPylonEditor(QWidget):
@@ -23,32 +31,37 @@ class QPylonEditor(QWidget):
         self.flight_member = flight_member
         self.pylon = pylon
         self.game = game
-        self.has_added_clean_item = False
+        self._current_weapon: Optional[Weapon] = None
 
-        # Create layout
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(5)
-
-        # Create combobox for weapon selection
-        self.weapon_combo = QComboBox()
-        current = self.flight_member.loadout.pylons.get(self.pylon.number)
-
-        self.weapon_combo.addItem("None", None)
         if self.game.settings.restrict_weapons_by_date:
             weapons = pylon.available_on(
                 self.game.date, flight.squadron.coalition.faction
             )
         else:
             weapons = pylon.allowed
-        allowed = sorted(weapons, key=operator.attrgetter("name"))
-        for i, weapon in enumerate(allowed):
-            self.weapon_combo.addItem(weapon.name, weapon)
-            if current == weapon:
-                self.weapon_combo.setCurrentIndex(i + 1)
+        self.allowed_weapons: list[Weapon] = sorted(
+            weapons, key=operator.attrgetter("name")
+        )
+        self._weapons_by_name: dict[str, Weapon] = {
+            w.name: w for w in self.allowed_weapons
+        }
+        self._clean_weapon: Optional[Weapon] = None
 
-        self.weapon_combo.currentIndexChanged.connect(self.on_pylon_change)
-        layout.addWidget(self.weapon_combo, 1)
+        # Create layout
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(5)
+
+        # DCS-style cascading weapon picker button (left-click or right-click)
+        self.weapon_button = QPushButton("None")
+        self.weapon_button.setStyleSheet("text-align: left; padding-left: 8px;")
+        self.weapon_button.setToolTip(
+            "Click or right-click to select weapon by category or search"
+        )
+        self.weapon_button.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.weapon_button.clicked.connect(self._open_weapon_menu)
+        self.weapon_button.customContextMenuRequested.connect(self._open_weapon_menu)
+        layout.addWidget(self.weapon_button, 1)
 
         # Create settings button (initially hidden)
         self.settings_button = QPushButton()
@@ -60,19 +73,157 @@ class QPylonEditor(QWidget):
         self.settings_button.setVisible(False)
         layout.addWidget(self.settings_button)
 
+        current = self.flight_member.loadout.pylons.get(self.pylon.number)
+        if current is not None and current.clsid == "<CLEAN>":
+            self._register_clean_weapon(current)
+        self._set_displayed_weapon(current)
+
+    def _register_clean_weapon(self, weapon: Weapon) -> None:
+        if self._clean_weapon is None:
+            self._clean_weapon = weapon
+            self._weapons_by_name["Clean"] = weapon
+            self.allowed_weapons = sorted(
+                [*self.allowed_weapons, weapon], key=operator.attrgetter("name")
+            )
+
+    def current_weapon(self) -> Optional[Weapon]:
+        return self._current_weapon
+
+    def _set_displayed_weapon(self, weapon: Optional[Weapon]) -> None:
+        self._current_weapon = weapon
+        text = weapon.name if weapon is not None else "None"
+        self.weapon_button.setText(text)
+        self.weapon_button.setToolTip(
+            f"{text}\n(Click or right-click to change weapon)"
+        )
         self.update_settings_button_visibility()
+
+    def select_weapon(self, weapon: Optional[Weapon]) -> None:
+        """Equip ``weapon`` (or empty the pylon if ``None``) and clear stale settings."""
+        if weapon is not None and weapon.clsid == "<CLEAN>":
+            self._register_clean_weapon(weapon)
+        self.flight_member.loadout.pylons[self.pylon.number] = weapon
+        if self.pylon.number in self.flight_member.loadout.pylon_settings:
+            del self.flight_member.loadout.pylon_settings[self.pylon.number]
+        self._set_displayed_weapon(weapon)
+
+        if weapon is None:
+            logging.debug(f"Pylon {self.pylon.number} emptied")
+        else:
+            logging.debug(f"Pylon {self.pylon.number} changed to {weapon.name}")
+
+    def clear_pylon(self) -> None:
+        """Clear any store on this pylon."""
+        self.select_weapon(None)
+
+    def _build_weapon_menu(self) -> QMenu:
+        menu = QMenu(self)
+        menu.setMinimumWidth(max(280, self.weapon_button.width()))
+
+        search_edit = QLineEdit(menu)
+        search_edit.setPlaceholderText("Search weapons...")
+        search_edit.setClearButtonEnabled(True)
+        search_action = QWidgetAction(menu)
+        search_action.setDefaultWidget(search_edit)
+        menu.addAction(search_action)
+
+        menu.addSeparator()
+
+        none_action = QAction("None (Empty)", menu)
+        none_action.setCheckable(True)
+        none_action.setChecked(self._current_weapon is None)
+        none_action.triggered.connect(lambda _checked=False: self.select_weapon(None))
+        menu.addAction(none_action)
+
+        cat_sep = menu.addSeparator()
+
+        grouped = group_weapons_by_category(self.allowed_weapons)
+        use_direct_list = len(grouped) == 1 and len(self.allowed_weapons) <= 6
+
+        browse_actions: list[QAction] = []
+        if use_direct_list:
+            for weapon in grouped[0][1]:
+                action = self._make_weapon_action(menu, weapon)
+                menu.addAction(action)
+                browse_actions.append(action)
+        else:
+            for category, weapons in grouped:
+                submenu = menu.addMenu(category)
+                for weapon in weapons:
+                    submenu.addAction(self._make_weapon_action(submenu, weapon))
+                browse_actions.append(submenu.menuAction())
+
+        search_actions: list[tuple[str, QAction]] = []
+        for weapon in self.allowed_weapons:
+            action = self._make_weapon_action(menu, weapon)
+            action.setVisible(False)
+            menu.addAction(action)
+            search_actions.append((weapon.name.casefold(), action))
+
+        no_matches_action = QAction("No matching weapons", menu)
+        no_matches_action.setEnabled(False)
+        no_matches_action.setVisible(False)
+        menu.addAction(no_matches_action)
+
+        def apply_filter(text: str) -> None:
+            query = text.strip().casefold()
+            searching = bool(query)
+            cat_sep.setVisible(not searching)
+            none_action.setVisible(not searching)
+            for action in browse_actions:
+                action.setVisible(not searching)
+
+            matches = 0
+            if searching:
+                for name_lower, action in search_actions:
+                    hit = query in name_lower
+                    action.setVisible(hit)
+                    if hit:
+                        matches += 1
+            else:
+                for _, action in search_actions:
+                    action.setVisible(False)
+            no_matches_action.setVisible(searching and matches == 0)
+
+        def select_first_match() -> None:
+            if not search_edit.text().strip():
+                return
+            for _, action in search_actions:
+                if action.isVisible():
+                    action.trigger()
+                    menu.close()
+                    return
+
+        search_edit.textChanged.connect(apply_filter)
+        search_edit.returnPressed.connect(select_first_match)
+        QTimer.singleShot(0, search_edit.setFocus)
+        return menu
+
+    def _make_weapon_action(self, parent: QMenu, weapon: Weapon) -> QAction:
+        action = QAction(weapon.name, parent)
+        action.setCheckable(True)
+        action.setChecked(self._current_weapon == weapon)
+        action.triggered.connect(lambda _checked=False, w=weapon: self.select_weapon(w))
+        return action
+
+    def _open_weapon_menu(self, _pos: Optional[QPoint] = None) -> None:
+        if not self.isEnabled():
+            return
+        menu = self._build_weapon_menu()
+        popup_pos = self.weapon_button.mapToGlobal(
+            QPoint(0, self.weapon_button.height())
+        )
+        menu.exec(popup_pos)
+        menu.deleteLater()
 
     def update_settings_button_visibility(self) -> None:
         """Show/hide settings button based on whether current weapon has settings."""
-        weapon = self.weapon_combo.currentData()
-        if weapon is not None and weapon.has_settings():
-            self.settings_button.setVisible(True)
-        else:
-            self.settings_button.setVisible(False)
+        weapon = self._current_weapon
+        self.settings_button.setVisible(weapon is not None and weapon.has_settings())
 
     def open_settings_dialog(self) -> None:
         """Open the weapon settings dialog."""
-        weapon = self.weapon_combo.currentData()
+        weapon = self._current_weapon
         if weapon is None:
             return
 
@@ -82,51 +233,22 @@ class QPylonEditor(QWidget):
 
         dialog = QWeaponSettingsDialog(weapon, current_settings, self)
         if dialog.exec():
-            # Save the settings
             settings_dict = dialog.get_settings_dict()
             self.flight_member.loadout.pylon_settings[self.pylon.number] = settings_dict
             logging.info(
                 f"Updated settings for pylon {self.pylon.number}: {settings_dict}"
             )
 
-    def on_pylon_change(self) -> None:
-        selected: Optional[Weapon] = self.weapon_combo.currentData()
-        self.flight_member.loadout.pylons[self.pylon.number] = selected
-
-        # Clear settings when weapon changes
-        if self.pylon.number in self.flight_member.loadout.pylon_settings:
-            del self.flight_member.loadout.pylon_settings[self.pylon.number]
-
-        self.update_settings_button_visibility()
-
-        if selected is None:
-            logging.debug(f"Pylon {self.pylon.number} emptied")
-        else:
-            logging.debug(f"Pylon {self.pylon.number} changed to {selected.name}")
-
     def weapon_from_loadout(self, loadout: Loadout) -> Optional[Weapon]:
         weapon = loadout.pylons.get(self.pylon.number)
         if weapon is None:
             return None
-        # TODO: Fix pydcs to support the <CLEAN> "weapon".
-        # These are not exported in the pydcs weapon map, which causes the pydcs pylon
-        # exporter to fail to include them in the supported list. Since they aren't
-        # known to be compatible (and we can't show them as compatible for *every*
-        # pylon, because they aren't), we won't have populated a "Clean" weapon when
-        # creating the selection list, so it's not selectable. To work around this, add
-        # the item to the list the first time it's encountered for the pylon.
-        #
-        # A similar hack exists in Pylon to support forcibly equipping this even when
-        # it's not known to be compatible.
         if weapon.clsid == "<CLEAN>":
-            if not self.has_added_clean_item:
-                self.weapon_combo.addItem("Clean", weapon)
-                self.has_added_clean_item = True
+            self._register_clean_weapon(weapon)
         return weapon
 
-    def matching_weapon_name(self, loadout: Loadout) -> str:
+    def matching_weapon(self, loadout: Loadout) -> Optional[Weapon]:
         if self.game.settings.restrict_weapons_by_date:
-            # Always apply target overrides for AI, only for players if setting is enabled
             should_apply_overrides = (
                 not self.flight_member.is_player
                 or self.game.settings.apply_target_overrides_to_loadouts
@@ -138,7 +260,10 @@ class QPylonEditor(QWidget):
                 self.flight.squadron.coalition.faction,
                 target,
             )
-        weapon = self.weapon_from_loadout(loadout)
+        return self.weapon_from_loadout(loadout)
+
+    def matching_weapon_name(self, loadout: Loadout) -> str:
+        weapon = self.matching_weapon(loadout)
         if weapon is None:
             return "None"
         return weapon.name
@@ -148,5 +273,5 @@ class QPylonEditor(QWidget):
         self.set_from(self.flight_member.loadout)
 
     def set_from(self, loadout: Loadout) -> None:
-        self.weapon_combo.setCurrentText(self.matching_weapon_name(loadout))
-        self.update_settings_button_visibility()
+        weapon = self.matching_weapon(loadout)
+        self._set_displayed_weapon(weapon)

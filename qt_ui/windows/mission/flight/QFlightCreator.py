@@ -31,6 +31,10 @@ from qt_ui.widgets.combos.QAircraftTypeSelector import QAircraftTypeSelector
 from qt_ui.widgets.combos.QArrivalAirfieldSelector import QArrivalAirfieldSelector
 from qt_ui.widgets.combos.QFlightTypeComboBox import QFlightTypeComboBox
 from qt_ui.windows.mission.flight.SquadronSelector import SquadronSelector
+from qt_ui.windows.mission.flight.payload.loadout_helpers import (
+    QSearchableLoadoutComboBox,
+    allowed_ui_loadouts_for_aircraft,
+)
 from qt_ui.windows.mission.flight.settings.QFlightSlotEditor import FlightRosterEditor
 
 
@@ -94,12 +98,11 @@ class QFlightCreator(QDialog):
         layout.addLayout(QLabeledWidget("Size:", self.flight_size_spinner))
 
         hbox = QHBoxLayout()
-        self.loadout_selector = QComboBox()
-        self.loadout_selector.setMaximumWidth(250)
+        self.loadout_selector = QSearchableLoadoutComboBox(self)
         self.loadout_selector.setItemDelegate(LoadoutDelegate(self.loadout_selector))
         self._init_loadout_selector()
         hbox.addWidget(QLabel("Loadout:"))
-        hbox.addWidget(self.loadout_selector)
+        hbox.addWidget(self.loadout_selector, 1)
         layout.addLayout(hbox)
 
         required_start_type = None
@@ -310,7 +313,7 @@ class QFlightCreator(QDialog):
         self.start_type.setCurrentText(start_type.value)
 
     def current_loadout(self) -> Loadout:
-        loadout = self.loadout_selector.currentData()
+        loadout = self.loadout_selector.current_loadout()
         if loadout is None:
             return Loadout.empty_loadout()
         return loadout
@@ -318,18 +321,22 @@ class QFlightCreator(QDialog):
     def _init_loadout_selector(self):
         self.loadout_selector.clear()
         ac_type = self.aircraft_selector.currentData()
-        if ac_type is None or not any(list(Loadout.iter_for_aircraft(ac_type))):
+        if ac_type is None:
             self.loadout_selector.addItem("No loadouts available", None)
             self.loadout_selector.setDisabled(True)
             return
-        else:
-            self.loadout_selector.setDisabled(False)
-        for loadout in Loadout.iter_for_aircraft(ac_type):
+        loadouts = allowed_ui_loadouts_for_aircraft(ac_type)
+        if not loadouts:
+            self.loadout_selector.addItem("No loadouts available", None)
+            self.loadout_selector.setDisabled(True)
+            return
+        self.loadout_selector.setDisabled(False)
+        for loadout in loadouts:
             self.loadout_selector.addItem(loadout.name, loadout)
-        for loadout in Loadout.default_loadout_names_for(
+        for loadout_name in Loadout.default_loadout_names_for(
             self.task_selector.currentData()
         ):
-            index = self.loadout_selector.findText(loadout)
+            index = self.loadout_selector.findText(loadout_name)
             if index != -1:
                 self.loadout_selector.setCurrentIndex(index)
                 break

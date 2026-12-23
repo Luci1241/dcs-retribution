@@ -3,11 +3,12 @@ from dataclasses import dataclass
 from shutil import copyfile
 from typing import Dict, Union, Any
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QGridLayout,
     QGroupBox,
     QLabel,
+    QScrollArea,
     QSizePolicy,
     QVBoxLayout,
     QPushButton,
@@ -24,6 +25,7 @@ from game.data.weapons import Pylon
 from game.persistency import payloads_dir
 from qt_ui.blocksignals import block_signals
 from qt_ui.windows.mission.flight.payload.QPylonEditor import QPylonEditor
+from qt_ui.windows.mission.flight.payload.loadout_helpers import format_pylon_label
 
 
 class QLoadoutEditor(QGroupBox):
@@ -38,31 +40,48 @@ class QLoadoutEditor(QGroupBox):
         self.setChecked(flight_member.loadout.is_custom)
 
         vbox = QVBoxLayout(self)
-        layout = QGridLayout(self)
+
+        pylon_container = QWidget()
+        layout = QGridLayout(pylon_container)
+        layout.setContentsMargins(0, 0, 6, 0)
+        aircraft_id = self.flight.unit_type.dcs_unit_type.id
 
         for i, pylon in enumerate(Pylon.iter_pylons(self.flight.unit_type)):
-            label = QLabel(f"<b>{pylon.number}</b>")
+            label_text = format_pylon_label(aircraft_id, pylon.number, pylon.allowed)
+            label = QLabel(f"<b>{label_text}</b>")
             label.setSizePolicy(
                 QSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
             )
             layout.addWidget(label, i, 0)
             layout.addWidget(QPylonEditor(game, flight, flight_member, pylon), i, 1)
 
-        vbox.addLayout(layout)
+        scroll = QScrollArea(self)
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setMinimumHeight(240)
+        scroll.setWidget(pylon_container)
+        vbox.addWidget(scroll, 1)
 
-        layout = QGridLayout(self)
+        btn_layout = QGridLayout()
         save_btn = QPushButton("Save Payload")
         save_btn.setProperty("style", "btn-danger")
         save_btn.setMaximumWidth(250)
         save_btn.clicked.connect(self._save_payload)
-        layout.addWidget(save_btn, 0, 0)
+        btn_layout.addWidget(save_btn, 0, 0)
 
         purge_btn = QPushButton("Create Backup")
         purge_btn.setProperty("style", "btn-success")
         purge_btn.setMaximumWidth(250)
         purge_btn.clicked.connect(self._backup_payloads)
-        layout.addWidget(purge_btn, 0, 1)
-        vbox.addLayout(layout)
+        btn_layout.addWidget(purge_btn, 0, 1)
+
+        clear_btn = QPushButton("Clear All")
+        clear_btn.setProperty("style", "btn-warning")
+        clear_btn.setToolTip("Remove weapons from all pylons")
+        clear_btn.setMaximumWidth(250)
+        clear_btn.clicked.connect(self._clear_all_pylons)
+        btn_layout.addWidget(clear_btn, 0, 2)
+        vbox.addLayout(btn_layout)
 
         self.setLayout(vbox)
 
@@ -158,6 +177,10 @@ class QLoadoutEditor(QGroupBox):
         payload_name_input.setTextValue(f"Custom {self.flight.flight_type.name}")
         payload_name_input.setFixedWidth(500)
         return payload_name_input
+
+    def _clear_all_pylons(self) -> None:
+        for pylon_editor in self.iter_pylon_editors():
+            pylon_editor.clear_pylon()
 
     def reset_pylons(self) -> None:
         self.flight_member.use_custom_loadout = self.isChecked()

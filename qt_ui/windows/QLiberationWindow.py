@@ -171,7 +171,7 @@ class QLiberationWindow(QMainWindow):
         self.saveAsAction = QAction("Save &As", self)
         self.saveAsAction.setIcon(QIcon(CONST.ICONS["Save"]))
         self.saveAsAction.triggered.connect(self.saveGameAs)
-        self.saveAsAction.setShortcut("CTRL+A")
+        self.saveAsAction.setShortcut("CTRL+SHIFT+S")
 
         self.showAboutDialogAction = QAction("&About DCS Retribution", self)
         self.showAboutDialogAction.setIcon(QIcon.fromTheme("help-about"))
@@ -411,7 +411,7 @@ class QLiberationWindow(QMainWindow):
             dir=save_dir,
             filter="*.retribution;;*.liberation",
         )
-        if file is not None:
+        if file and file[0]:
             self.game.savepath = file[0]
             persistency.save_game(self.game)
             liberation_install.setup_last_save_file(self.game.savepath)
