@@ -20,7 +20,7 @@ from game.ato.flightwaypoint import AltitudeReference, FlightWaypoint
 from game.ato.flightwaypointtype import FlightWaypointType
 from game.ato.waypoint_naming import compact_unit_waypoint_name, compact_waypoint_name
 from game.data.weapons import WeaponType
-from game.flightplan.standoff import flight_arm_standoff_range
+from game.flightplan.standoff import flight_arm_standoff_range, is_standoff_eligible
 from game.theater import (
     ControlPoint,
     MissionTarget,
@@ -589,7 +589,14 @@ class WaypointBuilder:
             (x.threat_range for x in target.strike_targets), default=meters(0)
         )
         arm_standoff = flight_arm_standoff_range(self.flight)
-        if arm_standoff is not None and arm_standoff > max_threat:
+        override = getattr(self.flight, "ingress_standoff", None)
+        if (
+            override is not None
+            and override.meters > 0
+            and is_standoff_eligible(self.flight.flight_type, self.flight.is_helo)
+        ):
+            hold_dist = min(override.meters * 0.90, ingress2tgt_dist * 0.95)
+        elif arm_standoff is not None and arm_standoff > max_threat:
             desired = max(
                 max_threat.meters * 1.15,
                 min_buffer,

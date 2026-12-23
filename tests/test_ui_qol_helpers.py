@@ -595,3 +595,600 @@ def test_predefined_waypoint_window_init_and_rebind_no_errors(capsys: Any) -> No
     assert win._selected_entry.waypoint.targets == [u1]
     assert len(win.selected_waypoints) == 2
     win.close()
+
+
+def test_flight_creator_standoff_autoseed_override_and_disable(capsys: Any) -> None:
+    import os
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from dcs.mapping import Point
+    from dcs.terrain import Caucasus
+    from PySide6.QtWidgets import QApplication, QLabel, QSpinBox
+    from game.ato.flighttype import FlightType
+    from game.ato.loadouts import Loadout
+    from game.utils import nautical_miles
+    from qt_ui.windows.mission.flight.QFlightCreator import QFlightCreator
+
+    _app = QApplication.instance() or QApplication([])
+    terrain = Caucasus()
+    home_pos = Point(0, 0, terrain)
+    tgt_pos = Point(nautical_miles(150).meters, 0, terrain)
+
+    siaw = _fake_weapon("AGM-88J HARM", "{POBIT_F16V_SIAW}", WeaponType.ARM)
+    jdam = _fake_weapon("GBU-31(V)1/B - JDAM", "{GBU31}")
+    lo_siaw = Loadout("Retribution DEAD (PoBit)", {4: siaw}, None, is_custom=False)
+    lo_jdam = Loadout("Retribution Strike", {3: jdam}, None, is_custom=False)
+
+    creator: Any = SimpleNamespace()
+    creator.is_ownfor = True
+    creator.package = SimpleNamespace(
+        target=SimpleNamespace(position=tgt_pos, is_friendly=lambda _p: False)
+    )
+    state: dict[str, Any] = {
+        "task": FlightType.DEAD,
+        "ac_type": SimpleNamespace(helicopter=False, dcs_unit_type=SimpleNamespace()),
+        "loadout": lo_siaw,
+        "squadron": SimpleNamespace(location=SimpleNamespace(position=home_pos)),
+    }
+    creator.task_selector = SimpleNamespace(currentData=lambda: state["task"])
+    creator.aircraft_selector = SimpleNamespace(currentData=lambda: state["ac_type"])
+    creator.squadron_selector = SimpleNamespace(currentData=lambda: state["squadron"])
+    creator.current_loadout = lambda: state["loadout"]
+    creator._standoff_manually_edited = False
+    creator.standoff_spinner = QSpinBox()
+    creator.standoff_spinner.setRange(0, 150)
+    creator.standoff_spinner.setSingleStep(5)
+    creator.standoff_spinner.setSuffix(" nm")
+    creator.standoff_hint = QLabel("")
+    creator._is_standoff_applicable = lambda: QFlightCreator._is_standoff_applicable(
+        creator
+    )
+    creator._update_standoff_hint = lambda: QFlightCreator._update_standoff_hint(
+        creator
+    )
+    creator._reset_standoff_from_loadout = (
+        lambda: QFlightCreator._reset_standoff_from_loadout(creator)
+    )
+    cast(Any, creator.standoff_spinner).valueChanged.connect(
+        lambda v: QFlightCreator._on_standoff_edited(creator, v)
+    )
+
+    # Auto-seed from SiAW loadout: value is 75 nm and manual flag stays False.
+    QFlightCreator._reset_standoff_from_loadout(creator)
+    assert creator.standoff_spinner.isEnabled()
+    assert creator.standoff_spinner.value() == 75
+    assert creator.standoff_spinner.specialValueText() == "Auto (75 nm)"
+    assert not creator._standoff_manually_edited
+    assert "Auto" in creator.standoff_hint.text()
+    assert "150 nm to tgt" in creator.standoff_hint.text()
+
+    # Manual edit flips override flag; changing squadron preserves manual edit.
+    creator.standoff_spinner.setValue(95)
+    assert getattr(creator, "_standoff_manually_edited") is True
+    assert "Override" in creator.standoff_hint.text()
+    state["squadron"] = SimpleNamespace(
+        location=SimpleNamespace(position=Point(nautical_miles(50).meters, 0, terrain))
+    )
+    QFlightCreator._update_standoff_hint(creator)
+    assert getattr(creator, "_standoff_manually_edited") is True
+    assert "Override" in creator.standoff_hint.text()
+    assert "100 nm to tgt" in creator.standoff_hint.text()
+
+    # Switching loadout resets manual override and updates auto-seed.
+    state["loadout"] = lo_jdam
+    QFlightCreator._on_loadout_changed(creator, 0)
+    assert getattr(creator, "_standoff_manually_edited") is False
+    assert creator.standoff_spinner.value() == 0
+    assert creator.standoff_spinner.specialValueText() == "Auto (Doctrine)"
+
+    # Dialing 0 -> 5 -> 0 resets back to Auto (not stuck on Override).
+    creator.standoff_spinner.setValue(5)
+    assert getattr(creator, "_standoff_manually_edited") is True
+    creator.standoff_spinner.setValue(0)
+    assert getattr(creator, "_standoff_manually_edited") is False
+    assert "Auto" in creator.standoff_hint.text()
+
+    # Non-attack task disables spinner.
+    state["task"] = FlightType.BARCAP
+    QFlightCreator._reset_standoff_from_loadout(creator)
+    assert not creator.standoff_spinner.isEnabled()
+    assert creator.standoff_spinner.value() == 0
+    assert "N/A" in creator.standoff_hint.text()
+
+    captured = capsys.readouterr()
+    assert "AttributeError" not in captured.err
+
+
+def test_package_dialog_add_flight_replans_and_rolls_back(capsys: Any) -> None:
+    from game.ato.flightplans.planningerror import PlanningError
+    from game.ato.flighttype import FlightType
+    from game.utils import nautical_miles
+    from qt_ui.windows.mission.QPackageDialog import QPackageDialog
+
+    old_wps = object()
+    sibling_plan_before = object()
+    plan_calls: list[str] = []
+    tot_updated = {"count": 0}
+    emitted: list[Any] = []
+    auto_create_disabled: list[bool] = []
+
+    class _FakeFlight:
+        _flight_plan_builder: Any
+        state: Any
+
+        def __init__(self, **kwargs: Any) -> None:
+            self.__dict__.update(kwargs)
+
+    sibling: Any = _FakeFlight(
+        flight_type=FlightType.STRIKE,
+        is_helo=False,
+        ingress_standoff=None,
+        flight_plan=SimpleNamespace(is_custom=False),
+        state=SimpleNamespace(is_waiting_for_start=True),
+        iter_members=lambda: iter([]),
+        _flight_plan_builder=SimpleNamespace(_flight_plan=sibling_plan_before),
+        recreate_flight_plan=lambda dump_debug_info=False: plan_calls.append("strike"),
+    )
+    sead_escort = _FakeFlight(
+        flight_type=FlightType.SEAD_ESCORT,
+        is_helo=False,
+        ingress_standoff=nautical_miles(90),
+        state=SimpleNamespace(is_waiting_for_start=True, cancelable=True),
+        iter_members=lambda: iter([]),
+        _flight_plan_builder=SimpleNamespace(_flight_plan=None),
+        recreate_flight_plan=lambda dump_debug_info=False: plan_calls.append(
+            "sead_escort"
+        ),
+    )
+    package = SimpleNamespace(flights=[sibling], waypoints=old_wps)
+    pkg_model = SimpleNamespace(
+        package=package,
+        add_flight=lambda f: package.flights.append(f),
+        delete_flight=lambda f: package.flights.remove(f),
+        cancel_or_abort_flight=lambda f: package.flights.remove(f),
+        update_tot=lambda: tot_updated.__setitem__("count", tot_updated["count"] + 1),
+    )
+    dialog: Any = SimpleNamespace(
+        package_model=pkg_model,
+        package_view=SimpleNamespace(selected_item=sead_escort),
+        auto_create_button=SimpleNamespace(
+            setDisabled=lambda b: auto_create_disabled.append(b)
+        ),
+        package_changed=SimpleNamespace(emit=lambda: None),
+    )
+
+    with patch(
+        "qt_ui.windows.mission.QPackageDialog.EventStream.put_nowait",
+        side_effect=emitted.append,
+    ):
+        QPackageDialog.add_flight(dialog, cast(Any, sead_escort))
+    assert package.waypoints is None
+    assert plan_calls == ["strike", "sead_escort"]
+    assert tot_updated["count"] == 1
+    assert auto_create_disabled == [True]
+    assert len(emitted) == 1
+
+    # Deleting the overriding flight when replan raises PlanningError keeps the
+    # flight in the package, restores package.waypoints & sibling plan.
+    package.waypoints = old_wps
+    sibling._flight_plan_builder._flight_plan = sibling_plan_before
+    cancel_calls: list[Any] = []
+
+    def _cancel_flight(f: Any) -> None:
+        cancel_calls.append(f)
+        if f.state.cancelable:
+            package.flights.remove(f)
+
+    pkg_model.cancel_or_abort_flight = _cancel_flight
+    sibling.recreate_flight_plan = lambda dump_debug_info=False: (_ for _ in ()).throw(
+        PlanningError("delete replan failed")
+    )
+    flight_present_in_modal: list[bool] = []
+    with patch(
+        "qt_ui.windows.mission.QPackageDialog.QMessageBox.critical",
+        side_effect=lambda *_a, **_k: flight_present_in_modal.append(
+            sead_escort in package.flights
+        ),
+    ) as mock_crit:
+        QPackageDialog.on_delete_flight(dialog)
+    assert mock_crit.called
+    assert flight_present_in_modal == [True]
+    assert cancel_calls == []
+    assert sead_escort in package.flights
+    assert package.waypoints is old_wps
+    assert sibling._flight_plan_builder._flight_plan is sibling_plan_before
+
+    # Non-PlanningError during delete replan restores package.flights, waypoints & sibling.
+    sibling.recreate_flight_plan = lambda dump_debug_info=False: (_ for _ in ()).throw(
+        RuntimeError("unexpected")
+    )
+    with pytest.raises(RuntimeError, match="unexpected"):
+        QPackageDialog.on_delete_flight(dialog)
+    assert sead_escort in package.flights
+    assert package.waypoints is old_wps
+    assert sibling._flight_plan_builder._flight_plan is sibling_plan_before
+
+    # When no waiting non-custom sibling exists (to_replan == []), keep package.waypoints.
+    sibling.state.is_waiting_for_start = False
+    emitted.clear()
+    with patch(
+        "qt_ui.windows.mission.QPackageDialog.EventStream.put_nowait",
+        side_effect=emitted.append,
+    ):
+        QPackageDialog.on_delete_flight(dialog)
+    assert sead_escort not in package.flights
+    assert package.waypoints is old_wps
+    assert emitted == []
+    package.flights.append(sead_escort)
+    sibling.state.is_waiting_for_start = True
+
+    # Aborting a non-cancelable flight after replanning calls update_tot().
+    sead_escort.state.cancelable = False
+    tot_updated["count"] = 0
+    sibling.recreate_flight_plan = lambda dump_debug_info=False: plan_calls.append(
+        "strike"
+    )
+    plan_calls.clear()
+    with patch(
+        "qt_ui.windows.mission.QPackageDialog.EventStream.put_nowait",
+        side_effect=emitted.append,
+    ):
+        QPackageDialog.on_delete_flight(dialog)
+    assert sead_escort in package.flights
+    assert package.waypoints is None
+    assert plan_calls == ["strike"]
+    assert tot_updated["count"] == 1
+    sead_escort.state.cancelable = True
+
+    # Deleting the overriding flight clears package.waypoints and replans sibling.
+    package.waypoints = old_wps
+    sibling.recreate_flight_plan = lambda dump_debug_info=False: plan_calls.append(
+        "strike"
+    )
+    plan_calls.clear()
+    with patch(
+        "qt_ui.windows.mission.QPackageDialog.EventStream.put_nowait",
+        side_effect=emitted.append,
+    ):
+        QPackageDialog.on_delete_flight(dialog)
+    assert sead_escort not in package.flights
+    assert package.waypoints is None
+    assert plan_calls == ["strike"]
+
+    # Rollback on PlanningError with a non-empty package restores waypoints & sibling.
+    package.waypoints = old_wps
+    sibling._flight_plan_builder._flight_plan = sibling_plan_before
+    auto_create_disabled.clear()
+    failing_flight = _FakeFlight(
+        flight_type=FlightType.DEAD,
+        is_helo=False,
+        ingress_standoff=nautical_miles(110),
+        iter_members=lambda: iter([]),
+        recreate_flight_plan=lambda dump_debug_info=False: (_ for _ in ()).throw(
+            PlanningError("boom")
+        ),
+    )
+    with patch(
+        "qt_ui.windows.mission.QPackageDialog.QMessageBox.critical"
+    ) as mock_crit:
+        QPackageDialog.add_flight(dialog, cast(Any, failing_flight))
+    assert mock_crit.called
+    assert package.waypoints is old_wps
+    assert sibling._flight_plan_builder._flight_plan is sibling_plan_before
+    assert failing_flight not in package.flights
+    assert auto_create_disabled == []
+
+    # Failed first flight on an empty package keeps Auto Create enabled.
+    package.flights.clear()
+    package.waypoints = None
+    auto_create_disabled.clear()
+    with patch(
+        "qt_ui.windows.mission.QPackageDialog.QMessageBox.critical"
+    ) as mock_crit:
+        QPackageDialog.add_flight(dialog, cast(Any, failing_flight))
+    assert mock_crit.called
+    assert package.waypoints is None
+    assert failing_flight not in package.flights
+    assert auto_create_disabled == []
+
+    captured = capsys.readouterr()
+    assert "AttributeError" not in captured.err
+
+
+def test_waypoint_tab_standoff_controls_apply_rollback_and_tab_refresh(
+    capsys: Any,
+) -> None:
+    import os
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from dcs.mapping import Point
+    from dcs.terrain import Caucasus
+    from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QSpinBox
+    from game.ato.flightplans.planningerror import PlanningError
+    from game.ato.flighttype import FlightType
+    from game.utils import nautical_miles
+    from qt_ui.windows.mission.flight.QFlightPlanner import QFlightPlanner
+    from qt_ui.windows.mission.flight.waypoints.QFlightWaypointTab import (
+        QFlightWaypointTab,
+    )
+
+    _app = QApplication.instance() or QApplication([])
+    terrain = Caucasus()
+    home_pos = Point(0, 0, terrain)
+    tgt_pos = Point(nautical_miles(140).meters, 0, terrain)
+    siaw = _fake_weapon("AGM-88J HARM", "{POBIT_F16V_SIAW}", WeaponType.ARM)
+    member = SimpleNamespace(loadout=SimpleNamespace(pylons={4: siaw}))
+
+    old_wps = object()
+    old_builder = SimpleNamespace(_flight_plan=object())
+    sib_plan = object()
+    sib_recreated = {"count": 0}
+    changed = {"count": 0}
+    tot_updated = {"count": 0}
+
+    class _FakeFlight:
+        def __init__(self, **kwargs: Any) -> None:
+            self.__dict__.update(kwargs)
+
+    sibling: Any = _FakeFlight(
+        flight_type=FlightType.STRIKE,
+        is_helo=False,
+        ingress_standoff=None,
+        flight_plan=SimpleNamespace(is_custom=False),
+        state=SimpleNamespace(is_waiting_for_start=True),
+        _flight_plan_builder=SimpleNamespace(_flight_plan=sib_plan),
+        recreate_flight_plan=lambda dump_debug_info=False: sib_recreated.__setitem__(
+            "count", sib_recreated["count"] + 1
+        ),
+    )
+    flight: Any = _FakeFlight(
+        flight_type=FlightType.DEAD,
+        is_helo=False,
+        blue=True,
+        ingress_standoff=None,
+        departure=SimpleNamespace(position=home_pos),
+        flight_plan=SimpleNamespace(is_custom=False),
+        state=SimpleNamespace(is_waiting_for_start=True),
+        iter_members=lambda: iter([member]),
+        _flight_plan_builder=old_builder,
+        recreate_flight_plan=lambda dump_debug_info=False: None,
+    )
+    package = SimpleNamespace(
+        flights=[flight, sibling],
+        waypoints=old_wps,
+        target=SimpleNamespace(position=tgt_pos, is_friendly=lambda _p: False),
+    )
+
+    tab: Any = SimpleNamespace(
+        flight=flight,
+        package=package,
+        package_model=SimpleNamespace(
+            update_tot=lambda: tot_updated.__setitem__(
+                "count", tot_updated["count"] + 1
+            )
+        ),
+        ingress_standoff=QSpinBox(),
+        apply_ingress_standoff=QPushButton("Apply"),
+        standoff_info_label=QLabel(""),
+        on_change=lambda: changed.__setitem__("count", changed["count"] + 1),
+    )
+    tab.ingress_standoff.setRange(0, 150)
+    tab.ingress_standoff.setSingleStep(5)
+    tab.ingress_standoff.setSuffix(" nm")
+    tab.refresh_standoff_controls = (
+        lambda: QFlightWaypointTab.refresh_standoff_controls(tab)
+    )
+
+    QFlightWaypointTab.refresh_standoff_controls(tab)
+    assert tab.ingress_standoff.isEnabled()
+    assert tab.ingress_standoff.value() == 0
+    assert tab.ingress_standoff.specialValueText() == "Auto (75 nm)"
+    assert "Auto: 75 nm" in tab.standoff_info_label.text()
+    assert "Target: 140 nm" in tab.standoff_info_label.text()
+
+    # Apply 95 nm override.
+    tab.ingress_standoff.setValue(95)
+    with patch(
+        "qt_ui.windows.mission.flight.waypoints.QFlightWaypointTab.EventStream.put_nowait"
+    ):
+        QFlightWaypointTab.on_apply_ingress_standoff(tab)
+    assert flight.ingress_standoff == nautical_miles(95)
+    assert package.waypoints is None
+    assert sib_recreated["count"] == 1
+    assert tot_updated["count"] == 1
+    assert changed["count"] == 1
+
+    # Rollback on PlanningError restores previous standoff, waypoints, and sibling plan.
+    package.waypoints = old_wps
+    sibling._flight_plan_builder._flight_plan = sib_plan
+    flight.recreate_flight_plan = lambda dump_debug_info=False: (_ for _ in ()).throw(
+        PlanningError("nope")
+    )
+    tab.ingress_standoff.setValue(120)
+    with patch(
+        "qt_ui.windows.mission.flight.waypoints.QFlightWaypointTab.QMessageBox.critical"
+    ) as mock_crit:
+        QFlightWaypointTab.on_apply_ingress_standoff(tab)
+    assert mock_crit.called
+    assert flight.ingress_standoff == nautical_miles(95)
+    assert package.waypoints is old_wps
+    assert sibling._flight_plan_builder._flight_plan is sib_plan
+    assert tab.ingress_standoff.value() == 95
+
+    # Clearing back to 0 resets override to None and replans sibling before SEAD_ESCORT.
+    order: list[tuple[str, bool]] = []
+    flight.flight_type = FlightType.SEAD_ESCORT
+    flight.recreate_flight_plan = lambda dump_debug_info=False: order.append(
+        ("sead_escort", dump_debug_info)
+    )
+    sibling.recreate_flight_plan = lambda dump_debug_info=False: order.append(
+        ("strike", dump_debug_info)
+    )
+    tab.ingress_standoff.setValue(0)
+    with patch(
+        "qt_ui.windows.mission.flight.waypoints.QFlightWaypointTab.EventStream.put_nowait"
+    ):
+        QFlightWaypointTab.on_apply_ingress_standoff(tab)
+    assert flight.ingress_standoff is None
+    assert order == [("strike", True), ("sead_escort", False)]
+
+    # Non-attack / non-waiting flights disable standoff controls.
+    flight.state.is_waiting_for_start = False
+    QFlightWaypointTab.refresh_standoff_controls(tab)
+    assert not tab.ingress_standoff.isEnabled()
+    assert not tab.apply_ingress_standoff.isEnabled()
+
+    # QFlightPlanner._on_tab_changed refreshes standoff controls on Waypoints tab.
+    refreshed = {"count": 0}
+    wt = SimpleNamespace(
+        refresh_standoff_controls=lambda: refreshed.__setitem__(
+            "count", refreshed["count"] + 1
+        )
+    )
+    planner: Any = SimpleNamespace(
+        waypoint_tab=wt,
+        widget=lambda idx: wt if idx == 2 else object(),
+    )
+    QFlightPlanner._on_tab_changed(planner, 1)
+    assert refreshed["count"] == 0
+    QFlightPlanner._on_tab_changed(planner, 2)
+    assert refreshed["count"] == 1
+
+    captured = capsys.readouterr()
+    assert "AttributeError" not in captured.err
+
+
+def test_waypoint_tab_confirm_recreate_clears_standoff_replans_and_rolls_back(
+    capsys: Any,
+) -> None:
+    import os
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import (
+        QApplication,
+        QLabel,
+        QMessageBox,
+        QPushButton,
+        QSpinBox,
+    )
+    from game.ato.flightplans.planningerror import PlanningError
+    from game.ato.flighttype import FlightType
+    from game.utils import nautical_miles
+    from qt_ui.windows.mission.flight.waypoints.QFlightWaypointTab import (
+        QFlightWaypointTab,
+    )
+
+    _app = QApplication.instance() or QApplication([])
+
+    class _FakeFlight:
+        def __init__(self, **kwargs: Any) -> None:
+            self.__dict__.update(kwargs)
+
+        def set_flight_type(self, task: FlightType) -> None:
+            self.flight_type = task
+
+    old_wps = object()
+    old_builder = SimpleNamespace(_flight_plan=object())
+    sib_plan = object()
+    plan_order: list[tuple[str, bool]] = []
+    tot_updated = {"count": 0}
+    emitted: list[Any] = []
+    loadout_emitted = {"count": 0}
+    member = SimpleNamespace(loadout=SimpleNamespace(is_custom=True, pylons={}))
+
+    sibling: Any = _FakeFlight(
+        flight_type=FlightType.STRIKE,
+        is_helo=False,
+        ingress_standoff=None,
+        flight_plan=SimpleNamespace(is_custom=False),
+        state=SimpleNamespace(is_waiting_for_start=True),
+        iter_members=lambda: iter([]),
+        _flight_plan_builder=SimpleNamespace(_flight_plan=sib_plan),
+        recreate_flight_plan=lambda dump_debug_info=False: plan_order.append(
+            ("strike", dump_debug_info)
+        ),
+    )
+    flight: Any = _FakeFlight(
+        flight_type=FlightType.DEAD,
+        is_helo=False,
+        blue=True,
+        ingress_standoff=nautical_miles(90),
+        flight_plan=SimpleNamespace(is_custom=False),
+        state=SimpleNamespace(is_waiting_for_start=True),
+        iter_members=lambda: iter([member]),
+        _flight_plan_builder=old_builder,
+        recreate_flight_plan=lambda dump_debug_info=False: plan_order.append(
+            ("recreated", dump_debug_info)
+        ),
+    )
+    package = SimpleNamespace(
+        flights=[flight, sibling],
+        waypoints=old_wps,
+    )
+    tab: Any = SimpleNamespace(
+        flight=flight,
+        package=package,
+        package_model=SimpleNamespace(
+            update_tot=lambda: tot_updated.__setitem__(
+                "count", tot_updated["count"] + 1
+            )
+        ),
+        ingress_standoff=QSpinBox(),
+        apply_ingress_standoff=QPushButton("Apply"),
+        standoff_info_label=QLabel(""),
+        flight_waypoint_list=SimpleNamespace(update_list=lambda: None),
+        loadout_changed=SimpleNamespace(
+            emit=lambda: loadout_emitted.__setitem__(
+                "count", loadout_emitted["count"] + 1
+            )
+        ),
+        refresh_standoff_controls=lambda: None,
+        on_change=lambda: None,
+    )
+
+    # Success: switching DEAD (90 nm) -> BARCAP clears standoff and replans sibling.
+    with (
+        patch(
+            "qt_ui.windows.mission.flight.waypoints.QFlightWaypointTab.QMessageBox.question",
+            return_value=QMessageBox.StandardButton.Yes,
+        ),
+        patch(
+            "qt_ui.windows.mission.flight.waypoints.QFlightWaypointTab.EventStream.put_nowait",
+            side_effect=emitted.append,
+        ),
+    ):
+        QFlightWaypointTab.confirm_recreate(tab, FlightType.BARCAP)
+    assert flight.flight_type is FlightType.BARCAP
+    assert flight.ingress_standoff is None
+    assert package.waypoints is None
+    assert plan_order == [("recreated", True), ("strike", False)]
+    assert tot_updated["count"] == 1
+    assert loadout_emitted["count"] == 1
+    assert len(emitted) == 1
+
+    # Rollback on PlanningError restores flight_type, ingress_standoff, waypoints & sibling.
+    flight.flight_type = FlightType.DEAD
+    flight.ingress_standoff = nautical_miles(90)
+    package.waypoints = old_wps
+    sibling._flight_plan_builder._flight_plan = sib_plan
+    flight.recreate_flight_plan = lambda dump_debug_info=False: (_ for _ in ()).throw(
+        PlanningError("recreate boom")
+    )
+    with (
+        patch(
+            "qt_ui.windows.mission.flight.waypoints.QFlightWaypointTab.QMessageBox.question",
+            return_value=QMessageBox.StandardButton.Yes,
+        ),
+        patch(
+            "qt_ui.windows.mission.flight.waypoints.QFlightWaypointTab.QMessageBox.critical"
+        ) as mock_crit,
+    ):
+        QFlightWaypointTab.confirm_recreate(tab, FlightType.BARCAP)
+    assert mock_crit.called
+    assert flight.flight_type is FlightType.DEAD
+    assert flight.ingress_standoff == nautical_miles(90)
+    assert package.waypoints is old_wps
+    assert sibling._flight_plan_builder._flight_plan is sib_plan
+
+    captured = capsys.readouterr()
+    assert "AttributeError" not in captured.err

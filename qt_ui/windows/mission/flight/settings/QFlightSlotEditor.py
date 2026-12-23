@@ -354,6 +354,7 @@ class QFlightSlotEditor(QGroupBox):
                 cargo=self.flight.cargo,
                 channel=self.flight.tacan,
                 callsign_tcn=self.flight.tcn_name,
+                ingress_standoff=getattr(self.flight, "ingress_standoff", None),
             )
             self.package_model.add_flight(flight)
             self.package_model.delete_flight(self.flight)

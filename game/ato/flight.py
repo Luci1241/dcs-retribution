@@ -38,6 +38,7 @@ if TYPE_CHECKING:
     from game.theater.player import Player
     from game.transfers import TransferOrder
     from game.data.weapons import WeaponType
+    from game.utils import Distance
     from .flightmember import FlightMember
     from .flightplans.flightplan import FlightPlan
     from .flightwaypoint import FlightWaypoint
@@ -65,6 +66,7 @@ class Flight(
         channel: Optional[TacanChannel] = None,
         callsign_tcn: Optional[str] = None,
         claim_inv: bool = True,
+        ingress_standoff: Optional[Distance] = None,
     ) -> None:
         self.id = uuid.uuid4()
         self.package = package
@@ -81,6 +83,7 @@ class Flight(
 
         self.start_type = start_type
         self.custom_name = custom_name
+        self.ingress_standoff: Optional[Distance] = ingress_standoff
         self.group_id: int = 0
 
         self.frequency = frequency
@@ -170,6 +173,7 @@ class Flight(
         state["state"] = Uninitialized(self, state["squadron"].settings)
         if "use_same_loadout_for_all_members" not in state:
             state["use_same_loadout_for_all_members"] = True
+        state.setdefault("ingress_standoff", None)
         self.__dict__.update(state)
         if isinstance(self.roster, FlightRoster):
             self.roster = FlightMembers.from_roster(self, self.roster)
@@ -364,4 +368,5 @@ class Flight(
             flight.flight_type,
             flight.start_type,
             flight.divert,
+            ingress_standoff=getattr(flight, "ingress_standoff", None),
         )

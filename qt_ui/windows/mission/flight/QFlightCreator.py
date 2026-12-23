@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QMessageBox,
     QPushButton,
+    QSpinBox,
     QVBoxLayout,
     QLineEdit,
     QHBoxLayout,
@@ -22,8 +23,10 @@ from game.ato.flightmember import apply_default_player_laser_code
 from game.ato.loadouts import Loadout
 from game.ato.package import Package
 from game.ato.starttype import StartType
+from game.flightplan.standoff import is_standoff_eligible, loadout_standoff_range
 from game.squadrons.squadron import Squadron
-from game.theater import ControlPoint, OffMapSpawn
+from game.theater import ControlPoint, OffMapSpawn, Player
+from game.utils import Distance, meters, nautical_miles
 from qt_ui.blocksignals import block_signals
 from qt_ui.uiconstants import EVENT_ICONS
 from qt_ui.widgets.QFlightSizeSpinner import QFlightSizeSpinner
@@ -50,6 +53,7 @@ class QFlightCreator(QDialog):
 
         self.game = game
         self.package = package
+        self.is_ownfor = is_ownfor
         self.custom_name_text = None
 
         # Make dialog modal to prevent background windows to close unexpectedly.
@@ -101,10 +105,30 @@ class QFlightCreator(QDialog):
         hbox = QHBoxLayout()
         self.loadout_selector = QSearchableLoadoutComboBox(self)
         self.loadout_selector.setItemDelegate(LoadoutDelegate(self.loadout_selector))
+        self._standoff_manually_edited: bool = False
+        self.standoff_spinner = QSpinBox()
+        self.standoff_spinner.setRange(0, 150)
+        self.standoff_spinner.setSingleStep(5)
+        self.standoff_spinner.setSuffix(" nm")
+        self.standoff_spinner.setSpecialValueText("Auto (Doctrine)")
+        self.standoff_spinner.setToolTip(
+            "Target ingress standoff distance in nautical miles. Leave at the "
+            "auto-seeded value to follow doctrine/weapon standoff, or dial a "
+            "custom distance (0 = Auto)."
+        )
+        self.standoff_hint = QLabel("")
+        self.standoff_spinner.valueChanged.connect(self._on_standoff_edited)
+        self.loadout_selector.currentIndexChanged.connect(self._on_loadout_changed)
         self._init_loadout_selector()
         hbox.addWidget(QLabel("Loadout:"))
         hbox.addWidget(self.loadout_selector, 1)
         layout.addLayout(hbox)
+
+        standoff_layout = QHBoxLayout()
+        standoff_layout.addWidget(QLabel("Ingress Standoff:"))
+        standoff_layout.addWidget(self.standoff_spinner)
+        standoff_layout.addWidget(self.standoff_hint, 1)
+        layout.addLayout(standoff_layout)
 
         required_start_type = None
         squadron = self.squadron_selector.currentData()
@@ -209,6 +233,16 @@ class QFlightCreator(QDialog):
         divert = self.divert.currentData()
         roster = self.roster_editor.roster
 
+        ingress_standoff: Optional[Distance] = (
+            nautical_miles(self.standoff_spinner.value())
+            if (
+                self.standoff_spinner.isEnabled()
+                and self._standoff_manually_edited
+                and self.standoff_spinner.value() > 0
+            )
+            else None
+        )
+
         flight = Flight(
             self.package,
             squadron,
@@ -220,6 +254,7 @@ class QFlightCreator(QDialog):
             divert,
             custom_name=self.custom_name_text,
             roster=roster,
+            ingress_standoff=ingress_standoff,
         )
 
         for member in flight.iter_members():
@@ -281,6 +316,7 @@ class QFlightCreator(QDialog):
             self.on_departure_changed(squadron.location)
 
             self.roster_editor.pilots_changed.emit()
+        self._update_standoff_hint()
 
     def update_max_size(self, available: int) -> None:
         aircraft = self.aircraft_selector.currentData()
@@ -325,28 +361,94 @@ class QFlightCreator(QDialog):
             return Loadout.empty_loadout()
         return loadout
 
-    def _init_loadout_selector(self):
-        self.loadout_selector.clear()
+    def _is_standoff_applicable(self) -> bool:
+        task = self.task_selector.currentData()
         ac_type = self.aircraft_selector.currentData()
-        if ac_type is None:
-            self.loadout_selector.addItem("No loadouts available", None)
-            self.loadout_selector.setDisabled(True)
+        if task is None or ac_type is None:
+            return False
+        if not is_standoff_eligible(task, ac_type.helicopter):
+            return False
+        player = Player.BLUE if self.is_ownfor else Player.RED
+        return not self.package.target.is_friendly(player)
+
+    def _reset_standoff_from_loadout(self) -> None:
+        self._standoff_manually_edited = False
+        if not self._is_standoff_applicable():
+            self.standoff_spinner.setEnabled(False)
+            self.standoff_spinner.setSpecialValueText("Auto (Doctrine)")
+            with block_signals(self.standoff_spinner):
+                self.standoff_spinner.setValue(0)
+            player = Player.BLUE if self.is_ownfor else Player.RED
+            if self.package.target.is_friendly(player):
+                self.standoff_hint.setText("<small>N/A (friendly target)</small>")
+            else:
+                self.standoff_hint.setText("<small>N/A for this task</small>")
             return
-        loadouts = allowed_ui_loadouts_for_aircraft(ac_type)
-        if not loadouts:
-            self.loadout_selector.addItem("No loadouts available", None)
-            self.loadout_selector.setDisabled(True)
+
+        task = self.task_selector.currentData()
+        ac_type = self.aircraft_selector.currentData()
+        auto_dist = loadout_standoff_range(
+            self.current_loadout(), task, is_helo=ac_type.helicopter
+        )
+        auto_nm = min(150, round(auto_dist.nautical_miles)) if auto_dist else 0
+        self.standoff_spinner.setEnabled(True)
+        self.standoff_spinner.setSpecialValueText(
+            f"Auto ({auto_nm} nm)" if auto_nm > 0 else "Auto (Doctrine)"
+        )
+        with block_signals(self.standoff_spinner):
+            self.standoff_spinner.setValue(auto_nm)
+        self._update_standoff_hint()
+
+    def _on_loadout_changed(self, _index: int) -> None:
+        self._reset_standoff_from_loadout()
+
+    def _on_standoff_edited(self, value: int) -> None:
+        self._standoff_manually_edited = value > 0
+        self._update_standoff_hint()
+
+    def _update_standoff_hint(self) -> None:
+        if not self.standoff_spinner.isEnabled():
             return
-        self.loadout_selector.setDisabled(False)
-        for loadout in loadouts:
-            self.loadout_selector.addItem(loadout.name, loadout)
-        for loadout_name in Loadout.default_loadout_names_for(
-            self.task_selector.currentData(), ac_type.dcs_unit_type
-        ):
-            index = self.loadout_selector.findText(loadout_name)
-            if index != -1:
-                self.loadout_selector.setCurrentIndex(index)
-                break
+        mode = "Override" if self._standoff_manually_edited else "Auto"
+        squadron = self.squadron_selector.currentData()
+        if squadron is not None:
+            dist_nm = round(
+                meters(
+                    squadron.location.position.distance_to_point(
+                        self.package.target.position
+                    )
+                ).nautical_miles
+            )
+            self.standoff_hint.setText(f"<small>{mode} · {dist_nm} nm to tgt</small>")
+        else:
+            self.standoff_hint.setText(f"<small>{mode}</small>")
+
+    def _init_loadout_selector(self):
+        with block_signals(self.loadout_selector):
+            self.loadout_selector.clear()
+            ac_type = self.aircraft_selector.currentData()
+            if ac_type is None:
+                self.loadout_selector.addItem("No loadouts available", None)
+                self.loadout_selector.setDisabled(True)
+                self._reset_standoff_from_loadout()
+                return
+            loadouts = allowed_ui_loadouts_for_aircraft(ac_type)
+            if not loadouts:
+                self.loadout_selector.addItem("No loadouts available", None)
+                self.loadout_selector.setDisabled(True)
+                self._reset_standoff_from_loadout()
+                return
+            self.loadout_selector.setDisabled(False)
+            for loadout in loadouts:
+                self.loadout_selector.addItem(loadout.name, loadout)
+            for loadout_name in Loadout.default_loadout_names_for(
+                self.task_selector.currentData(), ac_type.dcs_unit_type
+            ):
+                index = self.loadout_selector.findText(loadout_name)
+                if index != -1:
+                    self.loadout_selector.setCurrentIndex(index)
+                    break
+        self._reset_standoff_from_loadout()
 
 
 class LoadoutDelegate(QStyledItemDelegate):

@@ -18,7 +18,9 @@ class QFlightPlanner(QTabWidget):
 
         self.payload_tab = QFlightPayloadTab(flight, gm.game)
 
-        self.waypoint_tab = QFlightWaypointTab(gm.game, package_model.package, flight)
+        self.waypoint_tab = QFlightWaypointTab(
+            gm.game, package_model.package, flight, package_model=package_model
+        )
         self.waypoint_tab.loadout_changed.connect(self.payload_tab.reload_from_flight)
 
         self.general_settings_tab = QGeneralFlightSettingsTab(
@@ -35,4 +37,9 @@ class QFlightPlanner(QTabWidget):
         self.addTab(self.general_settings_tab, "General Flight settings")
         self.addTab(self.payload_tab, "Payload")
         self.addTab(self.waypoint_tab, "Waypoints")
+        self.currentChanged.connect(self._on_tab_changed)
         self.setCurrentIndex(0)
+
+    def _on_tab_changed(self, index: int) -> None:
+        if self.widget(index) is self.waypoint_tab:
+            self.waypoint_tab.refresh_standoff_controls()

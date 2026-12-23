@@ -17,8 +17,11 @@ from PySide6.QtWidgets import (
 )
 
 from game.ato.flight import Flight
+from game.ato.flightplans.custom import Builder as CustomBuilder
 from game.ato.flightplans.planningerror import PlanningError
+from game.ato.flighttype import FlightType
 from game.ato.package import Package
+from game.flightplan.standoff import package_standoff_setting
 from game.game import Game
 from game.radio.radios import RadioFrequency
 from game.server import EventStream
@@ -218,18 +221,54 @@ class QPackageDialog(QDialog):
 
     def add_flight(self, flight: Flight) -> None:
         """Adds the new flight to the package."""
+        package = self.package_model.package
+        old_waypoints = package.waypoints
+        old_setting = package_standoff_setting(package)
+        existing_flights = list(package.flights)
+        old_plans = [(f, f._flight_plan_builder._flight_plan) for f in existing_flights]
+
         self.package_model.add_flight(flight)
+        replan_package = (
+            old_waypoints is not None
+            and package_standoff_setting(package) != old_setting
+        )
         try:
-            flight.recreate_flight_plan()
+            updated_siblings: list[Flight] = []
+            if replan_package:
+                package.waypoints = None
+                to_replan = [
+                    sibling
+                    for sibling in existing_flights
+                    if not isinstance(sibling._flight_plan_builder, CustomBuilder)
+                    and sibling.state.is_waiting_for_start
+                ]
+                plan_order = sorted(
+                    [flight, *to_replan],
+                    key=lambda f: f.flight_type
+                    in {FlightType.ESCORT, FlightType.SEAD_ESCORT},
+                )
+                for planned in plan_order:
+                    planned.recreate_flight_plan(dump_debug_info=False)
+                    if planned is not flight:
+                        updated_siblings.append(planned)
+            else:
+                flight.recreate_flight_plan()
             self.package_model.update_tot()
-            EventStream.put_nowait(GameUpdateEvents().new_flight(flight))
+            events = GameUpdateEvents().new_flight(flight)
+            for sibling in updated_siblings:
+                events.update_flight(sibling)
+            EventStream.put_nowait(events)
         except PlanningError as ex:
+            package.waypoints = old_waypoints
+            for f, plan in old_plans:
+                f._flight_plan_builder._flight_plan = plan
             self.package_model.delete_flight(flight)
             logging.exception("Could not create flight")
             QMessageBox.critical(
                 self, "Could not create flight", str(ex), QMessageBox.StandardButton.Ok
             )
-        self.auto_create_button.setDisabled(True)
+        else:
+            self.auto_create_button.setDisabled(True)
         # noinspection PyUnresolvedReferences
         self.package_changed.emit()
 
@@ -239,9 +278,72 @@ class QPackageDialog(QDialog):
         if flight is None:
             logging.error(f"Cannot delete flight when no flight is selected.")
             return
+        package = self.package_model.package
+        old_waypoints = package.waypoints
+        old_setting = package_standoff_setting(package)
+        old_index = package.flights.index(flight)
+        remaining = [f for f in package.flights if f is not flight]
+        old_plans = [(f, f._flight_plan_builder._flight_plan) for f in remaining]
+        was_cancelable = flight.state.cancelable
+        replanned = False
+        if remaining and old_waypoints is not None:
+            to_replan = sorted(
+                [
+                    sibling
+                    for sibling in remaining
+                    if not isinstance(sibling._flight_plan_builder, CustomBuilder)
+                    and sibling.state.is_waiting_for_start
+                ],
+                key=lambda f: f.flight_type
+                in {FlightType.ESCORT, FlightType.SEAD_ESCORT},
+            )
+            if to_replan:
+                # Validate replanning against the package WITHOUT mutating/canceling
+                # the flight first, so any exception leaves everything untouched.
+                planning_error: Optional[PlanningError] = None
+                package.flights.remove(flight)
+                try:
+                    new_setting = package_standoff_setting(package)
+                    if new_setting != old_setting:
+                        package.waypoints = None
+                        for sibling in to_replan:
+                            sibling.recreate_flight_plan(dump_debug_info=False)
+                        replanned = True
+                except PlanningError as ex:
+                    package.waypoints = old_waypoints
+                    for f, plan in old_plans:
+                        f._flight_plan_builder._flight_plan = plan
+                    planning_error = ex
+                except Exception:
+                    package.waypoints = old_waypoints
+                    for f, plan in old_plans:
+                        f._flight_plan_builder._flight_plan = plan
+                    raise
+                finally:
+                    package.flights.insert(old_index, flight)
+
+                if planning_error is not None:
+                    logging.error(
+                        "Could not replan package after deleting flight",
+                        exc_info=planning_error,
+                    )
+                    QMessageBox.critical(
+                        self,
+                        "Could not replan package",
+                        str(planning_error),
+                        QMessageBox.StandardButton.Ok,
+                    )
+                    return
+
         self.package_model.cancel_or_abort_flight(flight)
-        if len(list(self.package_model.flights)) == 0:
+        if not package.flights:
             self.auto_create_button.setDisabled(False)
+        elif replanned:
+            if not was_cancelable:
+                self.package_model.update_tot()
+            EventStream.put_nowait(
+                GameUpdateEvents().update_flights_in_package(package)
+            )
         # noinspection PyUnresolvedReferences
         self.package_changed.emit()
 

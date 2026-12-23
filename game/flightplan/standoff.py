@@ -7,12 +7,14 @@ from typing import Iterator, Optional, TYPE_CHECKING
 
 from dcs.mapping import Point
 
+from game.ato.flightstate.completed import Completed
 from game.ato.flighttype import FlightType
 from game.data.weapons import Weapon, WeaponType
 from game.utils import Distance, meters, nautical_miles
 
 if TYPE_CHECKING:
     from game.ato.flight import Flight
+    from game.ato.loadouts import Loadout
     from game.ato.package import Package
     from game.data.doctrine import Doctrine
 
@@ -120,9 +122,32 @@ def weapon_standoff_range(weapon: Weapon) -> Optional[Distance]:
     return None
 
 
+def is_standoff_eligible(flight_type: FlightType, is_helo: bool = False) -> bool:
+    """Return True if a flight of this task/type can use ingress standoff."""
+    return not is_helo and flight_type not in _NON_ATTACK_TASKS
+
+
+def loadout_standoff_range(
+    loadout: Optional[Loadout], flight_type: FlightType, is_helo: bool = False
+) -> Optional[Distance]:
+    """Return max standoff range across a single loadout for an attack flight."""
+    if loadout is None or not loadout.pylons:
+        return None
+    if not is_standoff_eligible(flight_type, is_helo):
+        return None
+    best: Optional[Distance] = None
+    for weapon in loadout.pylons.values():
+        if weapon is None:
+            continue
+        rng = weapon_standoff_range(weapon)
+        if rng is not None and (best is None or rng > best):
+            best = rng
+    return best
+
+
 def flight_standoff_range(flight: Flight) -> Optional[Distance]:
     """Return max standoff range across a fixed-wing attack flight's loaded stores."""
-    if flight.flight_type in _NON_ATTACK_TASKS or flight.is_helo:
+    if not is_standoff_eligible(flight.flight_type, flight.is_helo):
         return None
     best: Optional[Distance] = None
     for weapon in _iter_flight_weapons(flight):
@@ -134,7 +159,7 @@ def flight_standoff_range(flight: Flight) -> Optional[Distance]:
 
 def flight_arm_standoff_range(flight: Flight) -> Optional[Distance]:
     """Return max standoff range across ARM weapons loaded on a fixed-wing attack flight."""
-    if flight.flight_type in _NON_ATTACK_TASKS or flight.is_helo:
+    if not is_standoff_eligible(flight.flight_type, flight.is_helo):
         return None
     best: Optional[Distance] = None
     for weapon in _iter_flight_weapons(flight):
@@ -146,30 +171,87 @@ def flight_arm_standoff_range(flight: Flight) -> Optional[Distance]:
     return best
 
 
-def package_standoff_distance(package: Package) -> Optional[Distance]:
-    """Return the package ingress standoff distance if all attack flights are standoff."""
+def _is_flight_active_for_standoff(flight: Flight) -> bool:
+    if not getattr(flight, "alive", True):
+        return False
+    state = getattr(flight, "state", None)
+    if state is None:
+        return True
+    if getattr(state, "has_aborted", False):
+        return False
+    return not isinstance(state, Completed)
+
+
+def package_standoff_setting(package: Package) -> tuple[Optional[Distance], bool]:
+    """Return ``(distance, is_explicit)`` for the package's ingress standoff.
+
+    Explicit user overrides on eligible active attack flights take precedence even
+    in mixed packages (tightest override wins when multiple flights specify one).
+    Otherwise falls back to auto weapon standoff when all active attack flights
+    carry standoff stores.
+    """
+    explicit_overrides: list[Distance] = []
+    for flight in package.flights:
+        if not _is_flight_active_for_standoff(flight):
+            continue
+        if not is_standoff_eligible(flight.flight_type, flight.is_helo):
+            continue
+        override = getattr(flight, "ingress_standoff", None)
+        if override is not None and override.meters > 0:
+            explicit_overrides.append(override)
+    if explicit_overrides:
+        return min(explicit_overrides), True
+
     ranges: list[Distance] = []
     for flight in package.flights:
+        if not _is_flight_active_for_standoff(flight):
+            continue
         if flight.flight_type in _NON_ATTACK_TASKS:
             continue
         rng = flight_standoff_range(flight)
         if rng is None:
-            return None
+            return None, False
         ranges.append(rng)
     if not ranges:
-        return None
-    return min(ranges)
+        return None, False
+    return min(ranges), False
+
+
+def package_standoff_distance(package: Package) -> Optional[Distance]:
+    """Return the package ingress standoff distance if all attack flights are standoff."""
+    return package_standoff_setting(package)[0]
 
 
 def effective_ingress_doctrine(
     package: Package, origin: Point, doctrine: Doctrine
 ) -> Doctrine:
-    """Expand IP min/max ingress distances for pure standoff packages safely."""
-    desired = package_standoff_distance(package)
+    """Expand or override IP min/max ingress distances for standoff packages safely."""
+    desired, is_explicit = package_standoff_setting(package)
     if desired is None:
         return doctrine
 
     home_to_target = meters(origin.distance_to_point(package.target.position))
+    if is_explicit:
+        max_allowed = min(
+            meters(home_to_target.meters - nautical_miles(15).meters),
+            meters(home_to_target.meters * 0.75),
+        )
+        if max_allowed < nautical_miles(10):
+            return doctrine
+        max_dist = max(nautical_miles(10), min(desired, max_allowed))
+        min_dist = max(
+            nautical_miles(5),
+            min(
+                meters(max_dist.meters - nautical_miles(5).meters),
+                meters(max_dist.meters * 0.85),
+            ),
+        )
+        return dataclasses.replace(
+            doctrine,
+            min_ingress_distance=min_dist,
+            max_ingress_distance=max_dist,
+        )
+
     if home_to_target <= nautical_miles(60):
         return doctrine
 

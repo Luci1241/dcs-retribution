@@ -470,3 +470,259 @@ def test_sead_search_point_stays_outside_threat_when_arm_outranges_sam() -> None
     dist_nm = pt.distance_to_point(target_pos) / nautical_miles(1).meters
     assert dist_nm >= 22 * 1.15 - 0.1
     assert dist_nm <= 75 * 0.95 + 0.1
+
+
+def test_flight_setstate_and_clone_handle_ingress_standoff() -> None:
+    from game.ato.flight import Flight
+
+    fake_squadron = SimpleNamespace(settings=SimpleNamespace())
+    flight = object.__new__(Flight)
+    state = {
+        "squadron": fake_squadron,
+        "roster": SimpleNamespace(members=[]),
+    }
+    flight.__setstate__(state)
+    assert flight.ingress_standoff is None
+
+    cloned_kwargs: dict[str, Any] = {}
+
+    def _capture_flight(*args: Any, **kwargs: Any) -> Any:
+        cloned_kwargs.update(kwargs)
+        return SimpleNamespace(**kwargs)
+
+    src = cast(
+        Any,
+        SimpleNamespace(
+            package=None,
+            squadron=fake_squadron,
+            count=1,
+            flight_type=FlightType.DEAD,
+            start_type=None,
+            divert=None,
+            ingress_standoff=nautical_miles(90),
+        ),
+    )
+    with patch("game.ato.flight.Flight", side_effect=_capture_flight):
+        Flight.clone_flight(src)
+    assert cloned_kwargs["ingress_standoff"] == nautical_miles(90)
+
+    cloned_kwargs.clear()
+    legacy_src = cast(
+        Any,
+        SimpleNamespace(
+            package=None,
+            squadron=fake_squadron,
+            count=1,
+            flight_type=FlightType.DEAD,
+            start_type=None,
+            divert=None,
+        ),
+    )
+    with patch("game.ato.flight.Flight", side_effect=_capture_flight):
+        Flight.clone_flight(legacy_src)
+    assert cloned_kwargs["ingress_standoff"] is None
+
+
+def test_explicit_ingress_standoff_override_and_ip_solver_clamp() -> None:
+    from game.data.weapons import WeaponType
+    from game.flightplan.ipsolver import IpSolver
+    from game.flightplan.standoff import (
+        effective_ingress_doctrine,
+        loadout_standoff_range,
+        package_standoff_setting,
+    )
+    from game.utils import dcs_to_shapely_point
+
+    def fake_w(name: str, clsid: str, wtype: WeaponType = WeaponType.UNKNOWN) -> Any:
+        return SimpleNamespace(
+            name=name, clsid=clsid, weapon_group=SimpleNamespace(type=wtype)
+        )
+
+    siaw = fake_w("AGM-88J HARM", "{POBIT_F16V_SIAW}", WeaponType.ARM)
+    jassm = fake_w("AGM-158B", "{POBIT_F16V_AGM158}")
+    sdb2 = fake_w("BRU-61/A with 4 x GBU-53/B SDB II", "{F16V_BRU61_4*GBU53}")
+    jdam = fake_w("GBU-31(V)1/B - JDAM", "{GBU31}")
+
+    assert loadout_standoff_range(
+        cast(Any, SimpleNamespace(pylons={4: siaw})), FlightType.DEAD
+    ) == nautical_miles(75)
+    assert loadout_standoff_range(
+        cast(Any, SimpleNamespace(pylons={4: jassm})), FlightType.STRIKE
+    ) == nautical_miles(65)
+    assert loadout_standoff_range(
+        cast(Any, SimpleNamespace(pylons={4: sdb2})), FlightType.STRIKE
+    ) == nautical_miles(35)
+    assert (
+        loadout_standoff_range(
+            cast(Any, SimpleNamespace(pylons={4: jdam})), FlightType.STRIKE
+        )
+        is None
+    )
+    assert (
+        loadout_standoff_range(
+            cast(Any, SimpleNamespace(pylons={4: siaw})), FlightType.BARCAP
+        )
+        is None
+    )
+    assert (
+        loadout_standoff_range(
+            cast(Any, SimpleNamespace(pylons={4: siaw})),
+            FlightType.STRIKE,
+            is_helo=True,
+        )
+        is None
+    )
+
+    terrain = Caucasus()
+    origin = Point(0, 0, terrain)
+    far_target = Point(nautical_miles(180).meters, 0, terrain)
+    mid_target = Point(nautical_miles(80).meters, 0, terrain)
+    short_target = Point(nautical_miles(20).meters, 0, terrain)
+    modern = next(d for d in ALL_DOCTRINES if d.name == "modern")
+
+    def _flight(
+        flight_type: FlightType,
+        pylons: dict[int, Any],
+        override: Any = None,
+        *,
+        is_helo: bool = False,
+    ) -> Any:
+        member = SimpleNamespace(loadout=SimpleNamespace(pylons=pylons))
+        return SimpleNamespace(
+            flight_type=flight_type,
+            is_helo=is_helo,
+            ingress_standoff=override,
+            iter_members=lambda: iter([member]),
+        )
+
+    overriding_dead = _flight(FlightType.DEAD, {4: siaw}, nautical_miles(100))
+    overriding_strike = _flight(FlightType.STRIKE, {3: jdam}, nautical_miles(80))
+    plain_strike = _flight(FlightType.STRIKE, {3: jdam}, None)
+
+    # Explicit override applies even when mixed with a short-range strike flight.
+    mixed_override_pkg = cast(
+        Any,
+        SimpleNamespace(
+            flights=[overriding_dead, plain_strike],
+            target=SimpleNamespace(position=far_target, strike_targets=[]),
+        ),
+    )
+    assert package_standoff_setting(mixed_override_pkg) == (nautical_miles(100), True)
+    eff_far = effective_ingress_doctrine(mixed_override_pkg, origin, modern)
+    assert round(eff_far.max_ingress_distance.nautical_miles) == 100
+    assert round(eff_far.min_ingress_distance.nautical_miles) == 85
+
+    # Multiple explicit overrides pick the tightest one.
+    multi_override_pkg = cast(
+        Any,
+        SimpleNamespace(
+            flights=[overriding_dead, overriding_strike],
+            target=SimpleNamespace(position=far_target, strike_targets=[]),
+        ),
+    )
+    assert package_standoff_setting(multi_override_pkg) == (nautical_miles(80), True)
+
+    # Explicit 120 nm on an 80 nm leg clamps to 60 nm and succeeds in real IpSolver.
+    huge_override_pkg = cast(
+        Any,
+        SimpleNamespace(
+            flights=[_flight(FlightType.DEAD, {4: siaw}, nautical_miles(120))],
+            target=SimpleNamespace(position=mid_target, strike_targets=[]),
+        ),
+    )
+    eff_clamped = effective_ingress_doctrine(huge_override_pkg, origin, modern)
+    assert round(eff_clamped.max_ingress_distance.nautical_miles) == 60
+    assert round(eff_clamped.min_ingress_distance.nautical_miles) == 51
+    ip_pt = IpSolver(
+        dcs_to_shapely_point(origin),
+        dcs_to_shapely_point(mid_target),
+        eff_clamped,
+        MultiPolygon([]),
+    ).solve()
+    ip_dist_nm = (
+        ShapelyPoint(ip_pt.x, ip_pt.y).distance(dcs_to_shapely_point(mid_target))
+        / nautical_miles(1).meters
+    )
+    assert 50.9 <= ip_dist_nm <= 60.1
+
+    # Explicit 25 nm on a 180 nm leg allows dialing below doctrine max.
+    tight_override_pkg = cast(
+        Any,
+        SimpleNamespace(
+            flights=[_flight(FlightType.STRIKE, {3: jdam}, nautical_miles(25))],
+            target=SimpleNamespace(position=far_target, strike_targets=[]),
+        ),
+    )
+    eff_tight = effective_ingress_doctrine(tight_override_pkg, origin, modern)
+    assert round(eff_tight.max_ingress_distance.nautical_miles) == 25
+    assert round(eff_tight.min_ingress_distance.nautical_miles) == 20
+
+    # Legs shorter than 25 nm fall back safely to doctrine.
+    tiny_leg_pkg = cast(
+        Any,
+        SimpleNamespace(
+            flights=[_flight(FlightType.DEAD, {4: siaw}, nautical_miles(90))],
+            target=SimpleNamespace(position=short_target, strike_targets=[]),
+        ),
+    )
+    assert effective_ingress_doctrine(tiny_leg_pkg, origin, modern) is modern
+
+    # Dead/aborted/completed flights are ignored by package_standoff_setting.
+    from game.ato.flightstate.completed import Completed
+
+    dead_flight = _flight(FlightType.DEAD, {4: siaw}, nautical_miles(100))
+    dead_flight.alive = False
+    aborted_flight = _flight(FlightType.DEAD, {4: siaw}, nautical_miles(100))
+    aborted_flight.state = SimpleNamespace(has_aborted=True)
+    completed_flight = _flight(FlightType.DEAD, {4: siaw}, nautical_miles(100))
+    completed_flight.state = object.__new__(Completed)
+    inactive_pkg = cast(
+        Any,
+        SimpleNamespace(
+            flights=[dead_flight, aborted_flight, completed_flight, plain_strike],
+            target=SimpleNamespace(position=far_target, strike_targets=[]),
+        ),
+    )
+    assert package_standoff_setting(inactive_pkg) == (None, False)
+
+
+def test_sead_search_point_respects_explicit_ingress_standoff() -> None:
+    from game.data.weapons import WeaponType
+
+    terrain = Caucasus()
+    target_pos = Point(nautical_miles(150).meters, 0, terrain)
+    ingress_pos = Point(nautical_miles(50).meters, 0, terrain)
+    siaw = SimpleNamespace(
+        name="AGM-88J HARM",
+        clsid="{POBIT_F16V_SIAW}",
+        weapon_group=SimpleNamespace(type=WeaponType.ARM),
+    )
+    member = SimpleNamespace(loadout=SimpleNamespace(pylons={4: siaw}))
+    flight = SimpleNamespace(
+        flight_type=FlightType.SEAD,
+        ingress_standoff=nautical_miles(100),
+        package=SimpleNamespace(waypoints=SimpleNamespace(ingress=ingress_pos)),
+        coalition=SimpleNamespace(
+            doctrine=ALL_DOCTRINES[0],
+            opponent=SimpleNamespace(threat_zone=None),
+            nav_mesh=None,
+            bullseye=None,
+            game=SimpleNamespace(
+                settings=SimpleNamespace(sead_threat_buffer_min_distance=10)
+            ),
+        ),
+        is_helo=False,
+        iter_members=lambda: iter([member]),
+        any_member_has_weapon_of_type=lambda t: t is WeaponType.ARM,
+    )
+    builder = WaypointBuilder(cast(Any, flight))
+    tgt = cast(
+        Any,
+        SimpleNamespace(
+            position=target_pos,
+            strike_targets=[SimpleNamespace(threat_range=nautical_miles(22))],
+        ),
+    )
+    pt = builder._sead_search_point(tgt)
+    dist_nm = pt.distance_to_point(target_pos) / nautical_miles(1).meters
+    assert abs(dist_nm - 90.0) < 0.2

@@ -1,5 +1,7 @@
+from __future__ import annotations
+
 import logging
-from typing import Iterable, List, Optional
+from typing import Iterable, List, Optional, TYPE_CHECKING
 
 from PySide6.QtCore import Signal, Qt, QModelIndex
 from PySide6.QtWidgets import (
@@ -16,17 +18,25 @@ from PySide6.QtWidgets import (
 
 from game import Game
 from game.ato.flight import Flight
-from game.ato.flightplans.custom import CustomFlightPlan
+from game.ato.flightplans.custom import Builder as CustomBuilder, CustomFlightPlan
 from game.ato.flightplans.formationattack import FormationAttackFlightPlan
 from game.ato.flightplans.planningerror import PlanningError
 from game.ato.flightplans.waypointbuilder import WaypointBuilder
 from game.ato.flighttype import FlightType
 from game.ato.flightwaypoint import FlightWaypoint
 from game.ato.flightwaypointtype import FlightWaypointType
-from game.utils import feet
+from game.flightplan.standoff import (
+    flight_standoff_range,
+    is_standoff_eligible,
+    package_standoff_setting,
+)
+from game.server import EventStream
+from game.sim import GameUpdateEvents
+from game.utils import feet, meters, nautical_miles
 from game.ato.loadouts import Loadout
 from game.ato.package import Package
 from game.theater import Player
+from qt_ui.blocksignals import block_signals
 from qt_ui.windows.mission.flight.waypoints.QFlightWaypointList import (
     QFlightWaypointList,
 )
@@ -36,6 +46,9 @@ from qt_ui.windows.mission.flight.waypoints.QPredefinedWaypointSelectionWindow i
 from qt_ui.windows.mission.flight.waypoints.waypoint_helpers import (
     insert_waypoints_after_row,
 )
+
+if TYPE_CHECKING:
+    from qt_ui.models import PackageModel
 
 
 class QFlightWaypointTab(QFrame):
@@ -68,12 +81,19 @@ class QFlightWaypointTab(QFrame):
         }
     )
 
-    def __init__(self, game: Game, package: Package, flight: Flight):
+    def __init__(
+        self,
+        game: Game,
+        package: Package,
+        flight: Flight,
+        package_model: Optional[PackageModel] = None,
+    ):
         super(QFlightWaypointTab, self).__init__()
         self.game = game
         self.coalition = game.coalition_for(player=Player.BLUE)
         self.package = package
         self.flight = flight
+        self.package_model = package_model
 
         self.flight_waypoint_list: Optional[QFlightWaypointList] = None
         self.rtb_waypoint: Optional[QPushButton] = None
@@ -111,6 +131,24 @@ class QFlightWaypointTab(QFrame):
         self.apply_bulk_altitude.clicked.connect(self.on_apply_bulk_altitude)
         bulk_alt_layout.addWidget(self.apply_bulk_altitude)
         rlayout.addLayout(bulk_alt_layout)
+
+        rlayout.addWidget(QLabel("<strong>Ingress Standoff :</strong>"))
+        self.standoff_info_label = QLabel("")
+        rlayout.addWidget(self.standoff_info_label)
+        standoff_layout = QHBoxLayout()
+        self.ingress_standoff = QSpinBox()
+        self.ingress_standoff.setRange(0, 150)
+        self.ingress_standoff.setSingleStep(5)
+        self.ingress_standoff.setSuffix(" nm")
+        self.ingress_standoff.setToolTip(
+            "Override the package ingress standoff distance in nautical miles. "
+            "Set to 0 to use automatic doctrine/weapon standoff."
+        )
+        standoff_layout.addWidget(self.ingress_standoff)
+        self.apply_ingress_standoff = QPushButton("Apply")
+        self.apply_ingress_standoff.clicked.connect(self.on_apply_ingress_standoff)
+        standoff_layout.addWidget(self.apply_ingress_standoff)
+        rlayout.addLayout(standoff_layout)
 
         rlayout.addWidget(QLabel("<strong>Generator :</strong>"))
         rlayout.addWidget(QLabel("<small>AI compatible</small>"))
@@ -154,6 +192,7 @@ class QFlightWaypointTab(QFrame):
         rlayout.addWidget(self.open_fast_waypoint_button)
         rlayout.addStretch()
         self.setLayout(layout)
+        self.refresh_standoff_controls()
 
     def on_add_nav(self):
         selected = self.flight_waypoint_list.selectedIndexes()
@@ -287,19 +326,52 @@ class QFlightWaypointTab(QFrame):
         )
         original_task = self.flight.flight_type
         if result == QMessageBox.StandardButton.Yes:
+            original_standoff = getattr(self.flight, "ingress_standoff", None)
+            original_waypoints = self.package.waypoints
+            original_setting = package_standoff_setting(self.package)
             original_loadouts = [
                 (member, member.loadout) for member in self.flight.iter_members()
             ]
             original_builder = self.flight._flight_plan_builder
+            original_plans = [
+                (f, f._flight_plan_builder._flight_plan) for f in self.package.flights
+            ]
             self.flight.set_flight_type(task)
+            if not is_standoff_eligible(task, self.flight.is_helo):
+                self.flight.ingress_standoff = None
             for member in self.flight.iter_members():
                 if not member.loadout.is_custom:
                     member.loadout = Loadout.default_for(self.flight)
+            replan_siblings = (
+                original_waypoints is not None
+                and package_standoff_setting(self.package) != original_setting
+            )
             try:
-                self.flight.recreate_flight_plan(dump_debug_info=True)
+                if replan_siblings:
+                    self.package.waypoints = None
+                    siblings = [
+                        sibling
+                        for sibling in self.package.flights
+                        if sibling is not self.flight
+                        and not isinstance(sibling._flight_plan_builder, CustomBuilder)
+                        and sibling.state.is_waiting_for_start
+                    ]
+                    plan_order = sorted(
+                        [self.flight, *siblings],
+                        key=lambda f: f.flight_type
+                        in {FlightType.ESCORT, FlightType.SEAD_ESCORT},
+                    )
+                    for idx, planned in enumerate(plan_order):
+                        planned.recreate_flight_plan(dump_debug_info=(idx == 0))
+                else:
+                    self.flight.recreate_flight_plan(dump_debug_info=True)
             except PlanningError as ex:
                 self.flight.set_flight_type(original_task)
+                self.flight.ingress_standoff = original_standoff
                 self.flight._flight_plan_builder = original_builder
+                self.package.waypoints = original_waypoints
+                for f, plan in original_plans:
+                    f._flight_plan_builder._flight_plan = plan
                 for member, loadout in original_loadouts:
                     member.loadout = loadout
                 logging.exception("Could not recreate flight")
@@ -310,8 +382,121 @@ class QFlightWaypointTab(QFrame):
                     QMessageBox.StandardButton.Ok,
                 )
             else:
+                if replan_siblings:
+                    if self.package_model is not None:
+                        self.package_model.update_tot()
+                    EventStream.put_nowait(
+                        GameUpdateEvents().update_flights_in_package(self.package)
+                    )
                 self.loadout_changed.emit()
+            self.refresh_standoff_controls()
             self.flight_waypoint_list.update_list()
+            self.on_change()
+
+    def refresh_standoff_controls(self) -> None:
+        eligible = (
+            is_standoff_eligible(self.flight.flight_type, self.flight.is_helo)
+            and not self.package.target.is_friendly(self.flight.blue)
+            and self.flight.state.is_waiting_for_start
+        )
+        auto_dist = flight_standoff_range(self.flight)
+        auto_nm = min(150, round(auto_dist.nautical_miles)) if auto_dist else 0
+        self.ingress_standoff.setSpecialValueText(
+            f"Auto ({auto_nm} nm)" if auto_nm > 0 else "Auto (Doctrine)"
+        )
+        override = getattr(self.flight, "ingress_standoff", None)
+        value = (
+            min(150, max(1, round(override.nautical_miles)))
+            if (override is not None and override.meters > 0)
+            else 0
+        )
+        with block_signals(self.ingress_standoff):
+            self.ingress_standoff.setValue(value)
+        self.ingress_standoff.setEnabled(eligible)
+        self.apply_ingress_standoff.setEnabled(eligible)
+        if not eligible:
+            self.standoff_info_label.setText("<small>N/A for this flight</small>")
+        else:
+            target_nm = round(
+                meters(
+                    self.flight.departure.position.distance_to_point(
+                        self.package.target.position
+                    )
+                ).nautical_miles
+            )
+            auto_text = f"{auto_nm} nm" if auto_nm > 0 else "Doctrine"
+            self.standoff_info_label.setText(
+                f"<small>Auto: {auto_text} · Target: {target_nm} nm</small>"
+            )
+
+    def on_apply_ingress_standoff(self) -> None:
+        if not self.apply_ingress_standoff.isEnabled():
+            return
+        was_custom = isinstance(self.flight.flight_plan, CustomFlightPlan)
+        if was_custom:
+            result = QMessageBox.question(
+                self,
+                "Regenerate custom flight plan?",
+                (
+                    f"Applying ingress standoff will regenerate this custom flight "
+                    f"plan as {self.flight.flight_type}. Do you want to continue?"
+                ),
+                QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.Yes,
+            )
+            if result != QMessageBox.StandardButton.Yes:
+                self.refresh_standoff_controls()
+                return
+
+        old_standoff = getattr(self.flight, "ingress_standoff", None)
+        old_waypoints = self.package.waypoints
+        old_builder = self.flight._flight_plan_builder
+        old_plans = [
+            (f, f._flight_plan_builder._flight_plan) for f in self.package.flights
+        ]
+
+        val = self.ingress_standoff.value()
+        self.flight.ingress_standoff = nautical_miles(val) if val > 0 else None
+        if was_custom:
+            self.flight.set_flight_type(self.flight.flight_type)
+        self.package.waypoints = None
+
+        try:
+            siblings = [
+                sibling
+                for sibling in self.package.flights
+                if sibling is not self.flight
+                and not isinstance(sibling._flight_plan_builder, CustomBuilder)
+                and sibling.state.is_waiting_for_start
+            ]
+            plan_order = sorted(
+                [self.flight, *siblings],
+                key=lambda f: f.flight_type
+                in {FlightType.ESCORT, FlightType.SEAD_ESCORT},
+            )
+            for idx, planned in enumerate(plan_order):
+                planned.recreate_flight_plan(dump_debug_info=(idx == 0))
+        except PlanningError as ex:
+            self.flight.ingress_standoff = old_standoff
+            self.flight._flight_plan_builder = old_builder
+            self.package.waypoints = old_waypoints
+            for f, plan in old_plans:
+                f._flight_plan_builder._flight_plan = plan
+            self.refresh_standoff_controls()
+            logging.exception("Could not update ingress standoff")
+            QMessageBox.critical(
+                self,
+                "Could not update ingress standoff",
+                str(ex),
+                QMessageBox.StandardButton.Ok,
+            )
+        else:
+            if self.package_model is not None:
+                self.package_model.update_tot()
+            EventStream.put_nowait(
+                GameUpdateEvents().update_flights_in_package(self.package)
+            )
+            self.refresh_standoff_controls()
             self.on_change()
 
     def _is_bulk_editable(self, waypoint: FlightWaypoint) -> bool:
