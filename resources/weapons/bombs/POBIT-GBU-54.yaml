@@ -1,0 +1,6 @@
+name: GBU-54 LJDAM (F-16V PoBit)
+type: LGB
+year: 2012
+fallback: GBU-38
+clsids:
+  - "{POBIT_F16V_GBU54}"

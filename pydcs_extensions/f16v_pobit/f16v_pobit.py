@@ -568,7 +568,21 @@ class Pylon15:
     F16V_PIDSU_FUM = (15, WeaponsF16VPoBit.F16V_PIDSU_FUM)
 
 
+_POBIT_ACTIVE: bool = False
+
+POBIT_WEAPON_CLSIDS: frozenset[str] = frozenset(
+    v["clsid"]
+    for v in vars(WeaponsF16VPoBit).values()
+    if isinstance(v, dict) and isinstance(v.get("clsid"), str)
+)
+
+
+def is_f16v_pobit_active() -> bool:
+    return _POBIT_ACTIVE
+
+
 def inject_f16v_pobit() -> None:
+    global _POBIT_ACTIVE
     inject_pylon(F_16C_50.Pylon1, F16VPoBitPylon1)
     inject_pylon(F_16C_50.Pylon2, F16VPoBitPylon2)
     inject_pylon(F_16C_50.Pylon3, F16VPoBitPylon3)
@@ -583,17 +597,23 @@ def inject_f16v_pobit() -> None:
     for num, pcls in ((13, Pylon13), (14, Pylon14), (15, Pylon15)):
         attr = f"Pylon{num}"
         existing = getattr(F_16C_50, attr, None)
-        if existing is None:
-            new_cls = type(attr, (), {})
+        if existing is None or getattr(existing, "__module__", None) != __name__:
+            new_cls = type(attr, (), {"__module__": __name__})
+            if existing is not None:
+                for k, v in existing.__dict__.items():
+                    if not k.startswith("__") and isinstance(v, tuple):
+                        setattr(new_cls, k, v)
             inject_pylon(new_cls, pcls)
             setattr(F_16C_50, attr, new_cls)
         else:
             inject_pylon(existing, pcls)
 
     F_16C_50.pylons = set(F_16C_50.pylons) | {13, 14, 15}
+    _POBIT_ACTIVE = True
 
 
 def eject_f16v_pobit() -> None:
+    global _POBIT_ACTIVE
     eject_pylon(F_16C_50.Pylon1, F16VPoBitPylon1)
     eject_pylon(F_16C_50.Pylon2, F16VPoBitPylon2)
     eject_pylon(F_16C_50.Pylon3, F16VPoBitPylon3)
@@ -621,7 +641,4 @@ def eject_f16v_pobit() -> None:
                 delattr(F_16C_50, attr)
 
     F_16C_50.pylons = (set(F_16C_50.pylons) - {13, 14, 15}) | remaining_extra
-
-
-# Active by default so existing campaign saves have PoBit weapons & stations 13-15 ready.
-inject_f16v_pobit()
+    _POBIT_ACTIVE = False

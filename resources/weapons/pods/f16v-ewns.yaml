@@ -6,3 +6,4 @@ clsids:
   - "{POBIT_F16V_AUX_TYPE2}"
   - "{POBIT_F16V_AUX_TYPE3}"
   - "{F16V_aux_2ecm_original}"
+  - "{POBIT_F16V_PIDSU_FUM}"

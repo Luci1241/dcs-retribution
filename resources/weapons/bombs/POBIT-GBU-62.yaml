@@ -1,0 +1,6 @@
+name: GBU-62 LJDAM-ER (F-16V PoBit)
+type: LGB
+year: 2022
+fallback: GBU-54B
+clsids:
+  - "{POBIT_F16V_LJDAM_ER}"

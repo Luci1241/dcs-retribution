@@ -72,3 +72,5 @@ clsids:
   - "{SUPERHORNET_PYLON_11_SW_MOD_1X_AIM-9X2}"   #  [ STA 11	  | WNGTP | LAU127 ] - 1x AIM-9X II Sidewinder - IR AAM, (Modern Missiles Mod Required)
   - "{SUPERHORNET_PYLON_02_MO_SW_MOD_2X_AIM-9X2}"   #  [ STA 02/03 | 79 / 80 | LAU127 ] - 1x/1x AIM-9X II Sidewinder - IR AAM, (Modern Missiles Mod Required)
   - "{SUPERHORNET_PYLON_10_MO_SW_MOD_2X_AIM-9X2}"   #  [ STA 09/10 | 79 / 80 | LAU127 ] - 1x/1x AIM-9X II Sidewinder - IR AAM, (Modern Missiles Mod Required)
+  - "{F15EX_AIM-9X_STA11B}"   # AIM-9X-2 Sidewinder IR AAM (F-15EX)
+  - "{F15EX_AIM-9X_STA2B}"   # AIM-9X-2 Sidewinder IR AAM (F-15EX)

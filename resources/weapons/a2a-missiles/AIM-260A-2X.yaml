@@ -1,0 +1,6 @@
+name: 2xAIM-260A
+year: 2024
+fallback: 2xAIM-120C
+clsids:
+  - "{F15EX_2xAIM-260A}"   # 2x AIM-260A - Active Radar AAM
+  - "{AMBER_2xAIM260A}"   # AMBER 2x AIM-260A - Active Radar AAM

@@ -7,7 +7,7 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple, Type
+from typing import Optional, Type
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QComboBox, QCompleter
@@ -18,19 +18,6 @@ from dcs.unittype import FlyingType
 from game.ato.loadouts import Loadout
 from game.data.weapons import Weapon, WeaponType
 from game.dcs.aircrafttype import AircraftType
-
-WEAPON_CATEGORIES: tuple[str, ...] = (
-    "A-A Missiles",
-    "A-G Missiles",
-    "GBU / Guided Bombs",
-    "CBU / Cluster",
-    "Unguided Bombs",
-    "Rockets",
-    "Fuel Tanks",
-    "Pods & EW",
-    "Decoys & Special",
-    "Other",
-)
 
 TOP_LEVEL_MENU_ORDER: tuple[str, ...] = (
     "AA MISSILES",
@@ -74,8 +61,12 @@ EXPLICIT_PYLON_LABELS: dict[str, dict[int, str]] = {
     },
 }
 
-_R_SERIES_AA_RE = re.compile(r"\br-(?:3|13|23|24|27|33|37|40|60|73|77)\b")
+_R_SERIES_AA_RE = re.compile(
+    r"\br-(?:3|13|23|24|27|33|37|40|60|73|77)(?:[a-z]{0,2}\d?)\b"
+)
 _S_SERIES_ROCKET_RE = re.compile(r"\bs-(?:5|8|13|24|25)\b")
+_GUN_WORD_RE = re.compile(r"\b(?:gun|guns|gunpod|minigun|doorgun|cannon|guv|sppu)\b")
+_ASM_WORD_RE = re.compile(r"\b(?:asm|harm)\b")
 _PAYLOAD_FILE_UNIT_RE = re.compile(r'\["unitType"]\s*=\s*"([^"]*)')
 _NATURAL_SPLIT_RE = re.compile(r"(\d+)")
 
@@ -149,8 +140,38 @@ _FAMILY_NORMALIZE_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     ),
 )
 
+# Directory index cache: (dir_str, dir_mtime_ns) -> {unit_type_id: [lua_paths]}
+_DIR_UNIT_FILES_CACHE: dict[tuple[str, int], dict[str, list[Path]]] = {}
+
 # Cache parsed payload names keyed by (unit_type_id, ((path_str, mtime_ns), ...))
 _PAYLOAD_NAMES_CACHE: dict[tuple[str, tuple[tuple[str, int], ...]], set[str]] = {}
+
+
+def clear_payload_names_cache() -> None:
+    """Reset module-level payload caches (useful for tests)."""
+    _DIR_UNIT_FILES_CACHE.clear()
+    _PAYLOAD_NAMES_CACHE.clear()
+
+
+def _dir_unit_files_index(payload_dir: Path) -> dict[str, list[Path]]:
+    try:
+        dir_mtime_ns = payload_dir.stat().st_mtime_ns
+    except OSError:
+        return {}
+    dir_str = str(payload_dir)
+    key = (dir_str, dir_mtime_ns)
+    cached = _DIR_UNIT_FILES_CACHE.get(key)
+    if cached is not None:
+        return cached
+    for existing_key in [k for k in _DIR_UNIT_FILES_CACHE if k[0] == dir_str]:
+        del _DIR_UNIT_FILES_CACHE[existing_key]
+    index: dict[str, list[Path]] = {}
+    for payload_path in sorted(payload_dir.glob("*.lua")):
+        file_unit_id = _file_unit_type(payload_path)
+        if file_unit_id is not None:
+            index.setdefault(file_unit_id, []).append(payload_path)
+    _DIR_UNIT_FILES_CACHE[key] = index
+    return index
 
 
 def _natural_sort_key(text: str) -> list[object]:
@@ -204,13 +225,12 @@ def user_and_retribution_payload_names(unit_type: Type[FlyingType]) -> set[str]:
     unit_id = unit_type.id
     matching_files: list[tuple[Path, int]] = []
     for payload_dir in _user_and_retribution_dirs():
-        for payload_path in sorted(payload_dir.glob("*.lua")):
-            if _file_unit_type(payload_path) == unit_id:
-                try:
-                    mtime_ns = payload_path.stat().st_mtime_ns
-                except OSError:
-                    continue
-                matching_files.append((payload_path, mtime_ns))
+        for payload_path in _dir_unit_files_index(payload_dir).get(unit_id, ()):
+            try:
+                mtime_ns = payload_path.stat().st_mtime_ns
+            except OSError:
+                continue
+            matching_files.append((payload_path, mtime_ns))
 
     cache_key = (
         unit_id,
@@ -291,14 +311,69 @@ def categorize_weapon(weapon: Weapon) -> str:
     if group_type is WeaponType.LGB:
         return "GBU / Guided Bombs"
 
-    text = f"{weapon.name} {weapon.clsid}".casefold()
+    # Match against display name first so rack/pylon prefixes in CLSIDs (e.g.
+    # CFT_L_CBU_103, F15EX_AIM-260A_CFT_F, AIM_120C-7_IRST_LEFT) never misclassify.
+    name = weapon.name.casefold()
+    clsid = weapon.clsid.casefold()
 
-    if _contains_any(text, ("fuel", "tank", "cft", "gal", "ptb", "drop tank")):
+    if _contains_any(name, ("mald", "tald", "adm-", "decoy", "cargo")):
+        return "Decoys & Special"
+
+    # Check A-A / A-G missiles & bombs before fuel/pod/gun keywords so e.g.
+    # "AIM-174B Gunslinger" or "AIM-120C + IRST POD" stay in A-A Missiles.
+    if _contains_any(
+        name, ("cbu-", "mk-20", "rockeye", "rbk-", "kmgu", "bl-755", "cluster")
+    ):
+        return "CBU / Cluster"
+
+    if _contains_any(
+        name,
+        (
+            "gbu-",
+            "sdb",
+            "jdam",
+            "ljdam",
+            "paveway",
+            "kab-",
+            "ls-6",
+            "spice",
+            "guided bomb",
+            "blu-107",
+        ),
+    ):
+        return "GBU / Guided Bombs"
+
+    if (
+        _contains_any(
+            name,
+            (
+                "aim-",
+                "iris-t",
+                "mica",
+                "pl-5",
+                "pl-8",
+                "pl-12",
+                "pl-15",
+                "meteor",
+                "magic",
+                "sidewinder",
+                "amraam",
+                "sparrow",
+                "phoenix",
+                "aam",
+            ),
+        )
+        or _R_SERIES_AA_RE.search(name) is not None
+    ):
+        return "A-A Missiles"
+
+    if _contains_any(name, ("fuel", "tank", "cft", "gal", "ptb", "drop tank")):
         return "Fuel Tanks"
 
-    # Check Pods & EW before missiles so AWW-13 / AAQ-13 / PIDS+ always land here.
+    # Check Pods & EW before A-G missiles so HTS ("HARM Targeting System") and
+    # Fantasmagoria ELINT stay in Pods & EW; A-A/CBU/GBU already matched above.
     if _contains_any(
-        text,
+        name,
         (
             "tgp",
             "targeting",
@@ -323,89 +398,44 @@ def categorize_weapon(weapon: Weapon) -> str:
             "smoke",
             "acmi",
             "tacts",
+            "elint",
             "pod",
         ),
     ):
         return "Pods & EW"
 
-    if _contains_any(
-        text, ("mald", "tald", "adm-", "decoy", "gun", "cannon", "guv", "sppu", "cargo")
-    ):
-        return "Decoys & Special"
-
-    if _contains_any(
-        text, ("cbu-", "mk-20", "rockeye", "rbk-", "kmgu", "bl-755", "cluster")
-    ):
-        return "CBU / Cluster"
-
-    # Check guided bombs before unguided bombs so JDAM/SDB/LJDAM stay grouped cleanly.
-    if _contains_any(
-        text,
-        (
-            "gbu-",
-            "sdb",
-            "jdam",
-            "ljdam",
-            "paveway",
-            "kab-",
-            "ls-6",
-            "spice",
-            "guided bomb",
-            "blu-107",
-        ),
-    ):
-        return "GBU / Guided Bombs"
-
     if (
         _contains_any(
-            text,
+            name,
             (
-                "aim-",
-                "iris-t",
-                "mica",
-                "pl-5",
-                "pl-8",
-                "pl-12",
-                "pl-15",
-                "meteor",
-                "magic",
-                "sidewinder",
-                "amraam",
-                "sparrow",
-                "phoenix",
-                "aam",
+                "agm-",
+                "kh-",
+                "as-",
+                "harpoon",
+                "slam",
+                "jassm",
+                "jsow",
+                "maverick",
+                "aargm",
+                "siaw",
+                "hellfire",
+                "brimstone",
+                "alarm",
+                "vikhr",
+                "ataka",
+                "shturm",
+                "scud",
+                "missile",
             ),
         )
-        or _R_SERIES_AA_RE.search(text) is not None
-    ):
-        return "A-A Missiles"
-
-    if _contains_any(
-        text,
-        (
-            "agm-",
-            "kh-",
-            "as-",
-            "harpoon",
-            "slam",
-            "jassm",
-            "jsow",
-            "maverick",
-            "harm",
-            "aargm",
-            "siaw",
-            "hellfire",
-            "brimstone",
-            "alarm",
-            "vikhr",
-            "ataka",
-            "shturm",
-            "asm",
-            "scud",
-            "missile",
-        ),
+        or _ASM_WORD_RE.search(name) is not None
     ):
         return "A-G Missiles"
+
+    if _GUN_WORD_RE.search(name) is not None:
+        return "Decoys & Special"
+
+    text = f"{name} {clsid}"
 
     if (
         _contains_any(
@@ -447,6 +477,10 @@ def categorize_weapon(weapon: Weapon) -> str:
         ),
     ):
         return "Unguided Bombs"
+
+    # Fallback CLSID check for pods whose display name omits "pod" (e.g. GPU-5, SUU-23, KG-600).
+    if "pod" in clsid:
+        return "Pods & EW"
 
     return "Other"
 
@@ -627,20 +661,6 @@ def build_weapon_menu_tree(weapons: Iterable[Weapon]) -> list[WeaponMenuNode]:
     return tree
 
 
-def group_weapons_by_category(
-    weapons: Iterable[Weapon],
-) -> List[Tuple[str, List[Weapon]]]:
-    """Group and alphabetically sort weapons by category in display order."""
-    buckets: Dict[str, List[Weapon]] = {cat: [] for cat in WEAPON_CATEGORIES}
-    for weapon in weapons:
-        buckets[categorize_weapon(weapon)].append(weapon)
-    return [
-        (cat, sorted(items, key=lambda w: w.name.casefold()))
-        for cat in WEAPON_CATEGORIES
-        if (items := buckets[cat])
-    ]
-
-
 def format_pylon_label(
     aircraft_dcs_id: str, pylon_number: int, allowed_weapons: Iterable[Weapon]
 ) -> str:
@@ -680,15 +700,43 @@ class QSearchableLoadoutComboBox(QComboBox):
         completer.setFilterMode(Qt.MatchFlag.MatchContains)
         completer.setCompletionMode(QCompleter.CompletionMode.PopupCompletion)
         self.setCompleter(completer)
+        line_edit = self.lineEdit()
+        if line_edit is not None:
+            line_edit.editingFinished.connect(self._sync_index_from_text)
+
+    def _sync_index_from_text(self) -> None:
+        text = self.currentText().strip()
+        if not text:
+            return
+        cur_idx = self.currentIndex()
+        if cur_idx >= 0 and self.itemText(cur_idx).strip() == text:
+            return
+        idx = self.findText(text, Qt.MatchFlag.MatchExactly)
+        if idx == -1:
+            idx = self.findText(text, Qt.MatchFlag.MatchFixedString)
+        if idx >= 0 and idx != cur_idx:
+            self.setCurrentIndex(idx)
+
+    def select_loadout_by_name(self, name: str) -> None:
+        """Select the matching item index so currentData stays synced with text."""
+        idx = self.findText(name, Qt.MatchFlag.MatchExactly)
+        if idx == -1:
+            idx = self.findText(name, Qt.MatchFlag.MatchFixedString)
+        if idx >= 0:
+            self.setCurrentIndex(idx)
+        else:
+            self.setCurrentText(name)
 
     def current_loadout(self) -> Optional[Loadout]:
-        """Return the currently selected Loadout, matching exact typed text if needed."""
-        data = self.currentData()
-        if isinstance(data, Loadout):
-            return data
+        """Return the displayed Loadout; return None for unmatched/cleared text."""
         text = self.currentText().strip()
         if not text:
             return None
+        cur_idx = self.currentIndex()
+        if cur_idx >= 0 and self.itemText(cur_idx).strip() == text:
+            data = self.currentData()
+            if isinstance(data, Loadout):
+                return data
         idx = self.findText(text, Qt.MatchFlag.MatchExactly)
         if idx == -1:
             idx = self.findText(text, Qt.MatchFlag.MatchFixedString)

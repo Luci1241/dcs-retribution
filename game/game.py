@@ -352,6 +352,10 @@ class Game:
         for tgo in self.theater.ground_objects:
             tgo.update_destruction_timer(self.turn)
 
+        # Apply irreversible OPFOR TGO repairs/rebuilds once per turn before
+        # initialize_turn computes threat zones and plans either coalition's ATO.
+        self.red.process_tgo_procurement(events)
+
         if not skipped:
             for cp in self.theater.player_points():
                 for front_line in cp.front_lines.values():

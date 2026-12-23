@@ -470,7 +470,16 @@ class Faction:
             inject_F15I()
             if AircraftType.named("F-15E Strike Eagle (Suite 4+)") in self.aircraft:
                 self.aircraft.add(AircraftType.named("F-15I Ra'am"))
-        if not mod_settings.f_16_idf:
+        f16v_enabled = getattr(mod_settings, "f16v_pobit", False)
+        if mod_settings.f_16_idf:
+            if f16v_enabled:
+                logging.warning(
+                    "Both f_16_idf and f16v_pobit are enabled, but both modify "
+                    "F-16C_50 stations 13-15. Keeping f_16_idf and disabling f16v_pobit."
+                )
+            eject_f16v_pobit()
+            inject_F16I()
+        else:
             self.remove_aircraft("F-16I")
             self.remove_aircraft("F-16D_52")
             self.remove_aircraft("F-16D_50")
@@ -479,12 +488,10 @@ class Faction:
             self.remove_aircraft("F-16D_Barak_30")
             self.remove_aircraft("F-16D_Barak_40")
             eject_F16I()
-        else:
-            inject_F16I()
-        if not getattr(mod_settings, "f16v_pobit", True):
-            eject_f16v_pobit()
-        else:
-            inject_f16v_pobit()
+            if f16v_enabled:
+                inject_f16v_pobit()
+            else:
+                eject_f16v_pobit()
         # F-4E expanded weapons mod
         if not mod_settings.f4e_expanded_weapons:
             eject_F4E()

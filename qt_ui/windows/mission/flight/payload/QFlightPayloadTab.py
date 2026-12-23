@@ -16,6 +16,7 @@ from game import Game
 from game.ato.flight import Flight
 from game.ato.flightmember import FlightMember
 from game.ato.loadouts import Loadout
+from qt_ui.blocksignals import block_signals
 from qt_ui.widgets.QLabeledWidget import QLabeledWidget
 from qt_ui.widgets.combos.QSquadronLiverySelector import SquadronLiverySelector
 from .QLoadoutEditor import QLoadoutEditor
@@ -31,16 +32,25 @@ from .weaponlasercodeselector import WeaponLaserCodeSelector
 class DcsLoadoutSelector(QSearchableLoadoutComboBox):
     def __init__(self, flight: Flight, member: FlightMember) -> None:
         super().__init__()
-        loadouts = allowed_ui_loadouts_for_aircraft(
-            flight.unit_type, current=member.loadout
+        loadouts = list(
+            allowed_ui_loadouts_for_aircraft(flight.unit_type, current=member.loadout)
         )
+        seen_names = {lo.name for lo in loadouts}
+        for roster_member in flight.roster.members:
+            if (
+                not roster_member.loadout.is_custom
+                and roster_member.loadout.name
+                and roster_member.loadout.name not in seen_names
+            ):
+                loadouts.append(roster_member.loadout)
+                seen_names.add(roster_member.loadout.name)
         for loadout in loadouts:
             self.addItem(loadout.name, loadout)
         self.setDisabled(member.loadout.is_custom)
         if member.loadout.is_custom:
-            self.setCurrentText(Loadout.default_for(flight).name)
+            self.select_loadout_by_name(Loadout.default_for(flight).name)
         else:
-            self.setCurrentText(member.loadout.name)
+            self.select_loadout_by_name(member.loadout.name)
 
 
 class FlightMemberSelector(QSpinBox):
@@ -226,14 +236,25 @@ class QFlightPayloadTab(QFrame):
         self.member_selector.setMaximum(self.flight.count)
 
     def reload_from_flight(self) -> None:
-        self.loadout_selector.setCurrentText(
-            self.member_selector.selected_member.loadout.name
+        member = self.member_selector.selected_member
+        name = (
+            Loadout.default_for(self.flight).name
+            if member.loadout.is_custom
+            else member.loadout.name
         )
+        with block_signals(self.loadout_selector):
+            self.loadout_selector.select_loadout_by_name(name)
 
     def rebind_to_selected_member(self) -> None:
         member = self.member_selector.selected_member
         self.property_editor.set_flight_member(member)
-        self.loadout_selector.setCurrentText(member.loadout.name)
+        name = (
+            Loadout.default_for(self.flight).name
+            if member.loadout.is_custom
+            else member.loadout.name
+        )
+        with block_signals(self.loadout_selector):
+            self.loadout_selector.select_loadout_by_name(name)
         self.loadout_selector.setDisabled(member.loadout.is_custom)
         self.livery_selector.setCurrentIndex(
             self.livery_selector.findData(member.livery)
@@ -263,7 +284,7 @@ class QFlightPayloadTab(QFrame):
         return loadout
 
     def current_loadout(self) -> Loadout:
-        loadout = self.loadout_selector.currentData()
+        loadout = self.loadout_selector.current_loadout()
         if loadout is None:
             return Loadout.empty_loadout()
         return loadout
@@ -293,8 +314,15 @@ class QFlightPayloadTab(QFrame):
 
     def on_saved_payload(self, payload_name: str) -> None:
         loadout = self.member_selector.selected_member.loadout
-        self.loadout_selector.addItem(payload_name, loadout)
-        self.loadout_selector.setCurrentIndex(self.loadout_selector.count() - 1)
+        existing_idx = self.loadout_selector.findText(
+            payload_name, Qt.MatchFlag.MatchExactly
+        )
+        if existing_idx >= 0:
+            self.loadout_selector.setItemData(existing_idx, loadout)
+            self.loadout_selector.setCurrentIndex(existing_idx)
+        else:
+            self.loadout_selector.addItem(payload_name, loadout)
+            self.loadout_selector.setCurrentIndex(self.loadout_selector.count() - 1)
 
     def on_same_loadout_toggled(self, checked: bool) -> None:
         self.flight.use_same_loadout_for_all_members = checked

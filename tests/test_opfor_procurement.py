@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import patch
@@ -7,6 +8,7 @@ from unittest.mock import patch
 from dcs.mapping import Point
 from dcs.terrain import Caucasus
 
+from game.data.units import UnitClass
 from game.game import Game
 from game.procurement import ProcurementAi
 from game.theater import Player
@@ -34,6 +36,10 @@ def _fake_tgo(
     *,
     destroyed_on_turn: int | None = None,
     rebuild_ready_turn: int | None = None,
+    sea_object: bool = False,
+    is_naval_control_point: bool = False,
+    purchasable: bool = True,
+    is_iads: bool = False,
 ) -> Any:
     tgo = SimpleNamespace(
         name=name,
@@ -42,6 +48,10 @@ def _fake_tgo(
         control_point=cp,
         destroyed_on_turn=destroyed_on_turn,
         rebuild_ready_turn=rebuild_ready_turn,
+        sea_object=sea_object,
+        is_naval_control_point=is_naval_control_point,
+        purchasable=purchasable,
+        is_iads=is_iads,
     )
 
     def _is_dead() -> bool:
@@ -51,15 +61,7 @@ def _fake_tgo(
         return [u for u in units if not u.alive]
 
     def _update_timer(turn: int) -> None:
-        if _is_dead() and len(units) > 0:
-            if tgo.destroyed_on_turn is None:
-                import random
-
-                tgo.destroyed_on_turn = turn
-                tgo.rebuild_ready_turn = turn + random.randint(4, 6)
-        else:
-            tgo.destroyed_on_turn = None
-            tgo.rebuild_ready_turn = None
+        TheaterGroundObject.update_destruction_timer(cast(Any, proxy), turn)
 
     tgo.units = units
     tgo.unit_count = len(units)
@@ -79,7 +81,8 @@ def _fake_tgo(
         def __setattr__(self, item: str, value: Any) -> None:
             setattr(tgo, item, value)
 
-    return _Proxy()
+    proxy = _Proxy()
+    return proxy
 
 
 def _make_stub_game(
@@ -111,6 +114,7 @@ def _make_stub_game(
         terrain=terrain,
     )
     air_wing = SimpleNamespace(
+        squadrons=red_squadrons or [],
         iter_squadrons=lambda: iter(red_squadrons or []),
     )
     coalition = SimpleNamespace(procurement_requests=set())
@@ -123,6 +127,11 @@ def _make_stub_game(
     game = SimpleNamespace(
         turn=turn,
         theater=theater,
+        settings=SimpleNamespace(
+            auto_procurement_balance_red=50,
+            frontline_reserves_factor_red=100,
+            reserves_procurement_target_red=10,
+        ),
         air_wing_for=lambda _p: air_wing,
         coalition_for=lambda _p: coalition,
         threat_zone_for=lambda _p: SimpleNamespace(threatened=lambda _pt: False),
@@ -139,25 +148,37 @@ def test_tgo_destruction_timer_random_4_to_6_and_legacy_setstate() -> None:
     assert obj.rebuild_ready_turn is None
 
     terrain = Caucasus()
-    dummy_cp = SimpleNamespace(name="CP")
     u = _fake_unit(50, alive=False, pos=Point(0, 0, terrain))
-    tgo = _fake_tgo("HARAMBE", "aa", Point(0, 0, terrain), [u], dummy_cp)
+
+    class _StubGroup:
+        def __init__(self, units: list[SimpleNamespace]) -> None:
+            self.units = units
+
+        @property
+        def unit_count(self) -> int:
+            return len(self.units)
+
+        @property
+        def alive_units(self) -> int:
+            return sum(1 for unit in self.units if unit.alive)
+
+    obj.groups = [cast(Any, _StubGroup([u]))]
 
     with patch("random.randint", return_value=5):
-        tgo.update_destruction_timer(20)
-    assert tgo.destroyed_on_turn == 20
-    assert tgo.rebuild_ready_turn == 25
+        obj.update_destruction_timer(20)
+    assert obj.destroyed_on_turn == 20
+    assert obj.rebuild_ready_turn == 25
 
     # Subsequent turns do not push out the timer.
     with patch("random.randint", return_value=6):
-        tgo.update_destruction_timer(21)
-    assert tgo.rebuild_ready_turn == 25
+        obj.update_destruction_timer(21)
+    assert obj.rebuild_ready_turn == 25
 
     # Reviving clears the timer.
     u.alive = True
-    tgo.update_destruction_timer(26)
-    assert tgo.destroyed_on_turn is None
-    assert tgo.rebuild_ready_turn is None
+    obj.update_destruction_timer(26)
+    assert obj.destroyed_on_turn is None
+    assert obj.rebuild_ready_turn is None
 
 
 def test_opfor_spending_priority_ground_then_air_then_destroyed_armor_then_aa() -> None:
@@ -228,13 +249,15 @@ def test_opfor_spending_priority_ground_then_air_then_destroyed_armor_then_aa() 
     faction = cast(Any, SimpleNamespace(frontline_units=[], artillery_units=[]))
     ai = ProcurementAi(game, Player.RED, faction, False, True, True)
 
-    # Budget = 95:
-    #   20 -> repair damaged armor unit
-    #   30 -> buy 1 replacement aircraft
-    #   40 -> rebuild destroyed SHOEBILL armor (leaves 5, not enough for HARAMBE=50)
+    # Phase 1 (finish_turn): spend_tgo_budget reserves 30 for the depleted squadron,
+    # repairs damaged armor (20), then rebuilds SHOEBILL armor (40), leaving HARAMBE (50).
+    # Phase 2 (initialize_turn): spend_budget buys the 1 replacement aircraft (30),
+    # leaving 5 and never mutating TGOs.
     with patch("game.procurement.ParkingType.from_squadron", return_value=None):
-        leftover = ai.spend_budget(95)
+        after_tgo = ai.spend_tgo_budget(95)
+        leftover = ai.spend_budget(after_tgo)
 
+    assert after_tgo == 35
     assert leftover == 5
     assert all(u.alive for u in damaged_armor.units)
     assert depleted_sq.pending_deliveries == 1
@@ -259,16 +282,177 @@ def test_opfor_does_not_replace_destroyed_tgo_before_cooldown_expires() -> None:
     faction = cast(Any, SimpleNamespace(frontline_units=[], artillery_units=[]))
     ai = ProcurementAi(game, Player.RED, faction, False, False, False)
 
-    leftover = ai.spend_budget(500)
+    leftover = ai.spend_tgo_budget(500)
     assert leftover == 500
     assert dead_aa.is_dead
 
     game.turn = 23
-    leftover = ai.spend_budget(500)
+    leftover = ai.spend_tgo_budget(500)
     assert leftover == 450
     assert not dead_aa.is_dead
     assert dead_aa.destroyed_on_turn is None
     assert dead_aa.rebuild_ready_turn is None
+
+
+def test_opfor_frontline_budget_share_does_not_starve_air_wing() -> None:
+    @dataclass(frozen=True)
+    class _StubGroundUnit:
+        price: int
+        unit_class: UnitClass
+
+    terrain = Caucasus()
+    unit_type = _StubGroundUnit(price=20, unit_class=UnitClass.TANK)
+    orders: list[dict[Any, int]] = []
+    red_cp = SimpleNamespace(
+        name="RED CP",
+        position=Point(10000, 0, terrain),
+        ground_objects=[],
+        has_active_frontline=True,
+        has_ground_unit_source=lambda _g: True,
+        frontline_unit_count_limit=10,
+        is_global=False,
+        can_recruit_ground_units=lambda _g: True,
+        allocated_ground_units=lambda _t: SimpleNamespace(
+            total=0, total_value=0, all={}
+        ),
+        allocated_aircraft=lambda _p: SimpleNamespace(total_value=0),
+        ground_unit_orders=SimpleNamespace(order=lambda d: orders.append(d)),
+        unclaimed_parking=lambda _p: 5,
+    )
+    sq_loc = SimpleNamespace(
+        position=Point(10000, 0, terrain), unclaimed_parking=lambda _p: 5
+    )
+
+    class _StubSquadron:
+        def __init__(self) -> None:
+            self.aircraft = SimpleNamespace(
+                price=50, helicopter=False, lha_capable=False
+            )
+            self.location = sq_loc
+            self.owned_aircraft = 0
+            self.max_size = 2
+            self.pending_deliveries = 0
+            self.pilot_limits_enabled = False
+            self.expected_pilots_next_turn = 10
+
+        @property
+        def expected_size_next_turn(self) -> int:
+            return self.owned_aircraft + self.pending_deliveries
+
+        @staticmethod
+        def has_aircraft_capacity_for(_n: int) -> bool:
+            return True
+
+    sq = _StubSquadron()
+    game, _msgs, _cleared = _make_stub_game(turn=5, red_tgos=[], red_squadrons=[sq])
+    game_any = cast(Any, game)
+    game_any.theater.controlpoints = [red_cp]
+    game_any.theater.enemy_points = lambda: [red_cp]
+    game_any.coalition_for(Player.RED).transfers = SimpleNamespace()
+    faction = cast(
+        Any,
+        SimpleNamespace(
+            frontline_units=[unit_type],
+            artillery_units=[],
+            all_aircrafts=[sq.aircraft],
+            has_access_to_unit_class=lambda _c: False,
+        ),
+    )
+    ai = ProcurementAi(game, Player.RED, faction, False, True, True)
+    with (
+        patch("game.procurement.ParkingType.from_squadron", return_value=None),
+        patch.object(ai, "most_needed_unit_class", return_value=UnitClass.TANK),
+    ):
+        leftover = ai.spend_budget(100)
+
+    # With 50/50 split on 100, frontline gets 50 (buys 2x20=40, returns 10 -> 60 left),
+    # then air wing gets 60 (buys 1x50=50, leaving 10).
+    assert sq.pending_deliveries == 1
+    assert len(orders) == 2
+    assert leftover == 10
+
+
+def test_opfor_initialize_turn_spend_budget_never_mutates_tgos() -> None:
+    terrain = Caucasus()
+    pos = Point(5000, 0, terrain)
+    dead_aa = _fake_tgo(
+        "HARAMBE",
+        "aa",
+        pos,
+        [_fake_unit(50, alive=False, pos=pos)],
+        None,
+        destroyed_on_turn=10,
+        rebuild_ready_turn=15,
+    )
+    game, _msgs, cleared = _make_stub_game(turn=20, red_tgos=[dead_aa])
+    faction = cast(Any, SimpleNamespace(frontline_units=[], artillery_units=[]))
+    ai = ProcurementAi(game, Player.RED, faction, False, True, True)
+
+    assert ai.spend_budget(500) == 500
+    assert ai.spend_budget(500) == 500
+    assert dead_aa.is_dead
+    assert not cleared
+
+
+def test_opfor_skips_naval_coastal_missile_and_non_repairable_units() -> None:
+    terrain = Caucasus()
+    pos = Point(5000, 0, terrain)
+    ship = _fake_tgo(
+        "DESTROYER",
+        "ship",
+        pos,
+        [_fake_unit(50, alive=False, pos=pos)],
+        None,
+        sea_object=True,
+        purchasable=False,
+        destroyed_on_turn=1,
+        rebuild_ready_turn=5,
+    )
+    coastal = _fake_tgo(
+        "COASTAL",
+        "coastal",
+        pos,
+        [_fake_unit(50, alive=False, pos=pos)],
+        None,
+        purchasable=False,
+        destroyed_on_turn=1,
+        rebuild_ready_turn=5,
+    )
+    missile = _fake_tgo(
+        "SCUD",
+        "missile",
+        pos,
+        [_fake_unit(50, alive=False, pos=pos)],
+        None,
+        purchasable=False,
+        destroyed_on_turn=1,
+        rebuild_ready_turn=5,
+    )
+    scenery = _fake_unit(0, alive=False, pos=pos, repairable=False)
+    vehicle = _fake_unit(40, alive=False, pos=pos, repairable=True)
+    armor = _fake_tgo(
+        "MIXED_ARMOR",
+        "armor",
+        pos,
+        [vehicle, scenery],
+        None,
+        destroyed_on_turn=1,
+        rebuild_ready_turn=5,
+    )
+
+    game, _msgs, _cleared = _make_stub_game(
+        turn=10, red_tgos=[ship, coastal, missile, armor]
+    )
+    faction = cast(Any, SimpleNamespace(frontline_units=[], artillery_units=[]))
+    ai = ProcurementAi(game, Player.RED, faction, False, True, False)
+
+    leftover = ai.spend_tgo_budget(500)
+    assert leftover == 460
+    assert ship.is_dead
+    assert coastal.is_dead
+    assert missile.is_dead
+    assert vehicle.alive
+    assert not scenery.alive
 
 
 def test_clear_destroyed_units_near_scrubs_local_wrecks_only() -> None:
@@ -307,6 +491,6 @@ def test_blue_procurement_does_not_auto_replace_tgos() -> None:
     faction = cast(Any, SimpleNamespace(frontline_units=[], artillery_units=[]))
     ai = ProcurementAi(game, Player.BLUE, faction, False, False, False)
 
-    leftover = ai.spend_budget(500)
+    leftover = ai.spend_tgo_budget(500)
     assert leftover == 500
     assert dead_aa.is_dead

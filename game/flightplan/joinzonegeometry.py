@@ -165,8 +165,10 @@ class JoinZoneGeometry:
         max_from_target = (
             home_to_target - nautical_miles(15).meters
             if home_to_target > ip_to_target + nautical_miles(35).meters
-            else None
+            else home_to_target
         )
+        if min_from_target >= max_from_target:
+            return None
 
         nav_mesh = self._coalition.nav_mesh
         path: list[Point] = [self._home_dcs, self._ip_dcs]
@@ -198,9 +200,7 @@ class JoinZoneGeometry:
         for frac in (0.55, 0.50, 0.60, 0.45, 0.65, 0.40, 0.70, 0.35):
             pt = point_at_fraction(frac)
             d_tgt = pt.distance_to_point(self._target)
-            if d_tgt <= min_from_target:
-                continue
-            if max_from_target is not None and d_tgt >= max_from_target:
+            if d_tgt <= min_from_target or d_tgt >= max_from_target:
                 continue
             candidates.append(pt)
 

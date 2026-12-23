@@ -371,7 +371,7 @@ class QPackageList(QListView):
         self.setItemDelegate(PackageDelegate(game_model))
         self.setIconSize(QSize(0, 0))
         self.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectItems)
-        self.proxy_model.rowsInserted.connect(self.on_new_packages)
+        self.ato_model.rowsInserted.connect(self.on_new_packages)
         self.doubleClicked.connect(self.on_double_click)
 
     def source_index(self, index: QModelIndex) -> QModelIndex:
@@ -380,8 +380,13 @@ class QPackageList(QListView):
         return self.proxy_model.mapToSource(index)
 
     def set_ato_model(self, model: AtoModel) -> None:
+        try:
+            self.ato_model.rowsInserted.disconnect(self.on_new_packages)
+        except RuntimeError:
+            pass
         self.ato_model = model
         self.proxy_model.setSourceModel(model)
+        self.ato_model.rowsInserted.connect(self.on_new_packages)
 
     @property
     def selected_item(self) -> Optional[Package]:
@@ -426,12 +431,14 @@ class QPackageList(QListView):
         self.ato_model.cancel_or_abort_package_at_index(src_index)
 
     def on_new_packages(self, _parent: QModelIndex, first: int, _last: int) -> None:
-        # Select the newly created pacakges. This should only ever happen due to
-        # the player saving a new package, so selecting it helps them view/edit
-        # it faster.
-        self.selectionModel().setCurrentIndex(
-            self.model().index(first, 0), QItemSelectionModel.SelectionFlag.Select
-        )
+        # Select newly created packages (connected to source ato_model so
+        # clearing filters never jumps selection to restored rows).
+        src_index = self.ato_model.index(first, 0)
+        proxy_index = self.proxy_model.mapFromSource(src_index)
+        if proxy_index.isValid():
+            self.selectionModel().setCurrentIndex(
+                proxy_index, QItemSelectionModel.SelectionFlag.Select
+            )
 
     def on_double_click(self, index: QModelIndex) -> None:
         if not index.isValid():
@@ -559,7 +566,7 @@ class QPackagePanel(QGroupBox):
         model.rowsInserted.connect(self.update_clear_buttons)
         model.rowsRemoved.connect(self.update_clear_buttons)
         model.modelReset.connect(self.update_clear_buttons)
-        model.client_slots_changed.connect(self.update_clear_buttons)
+        model.client_slots_changed.connect(self.on_client_slots_changed)
 
     def _disconnect_ato_model_signals(self, model: AtoModel) -> None:
         for signal, slot in (
@@ -567,12 +574,17 @@ class QPackagePanel(QGroupBox):
             (model.rowsInserted, self.update_clear_buttons),
             (model.rowsRemoved, self.update_clear_buttons),
             (model.modelReset, self.update_clear_buttons),
-            (model.client_slots_changed, self.update_clear_buttons),
+            (model.client_slots_changed, self.on_client_slots_changed),
         ):
             try:
                 signal.disconnect(slot)
             except RuntimeError:
                 pass
+
+    def on_client_slots_changed(self, *_args) -> None:
+        self.package_list.proxy_model.invalidateFilter()
+        self.update_clear_buttons()
+        self.on_current_changed()
 
     def set_ato_model(self, model: AtoModel) -> None:
         if model is self.ato_model:

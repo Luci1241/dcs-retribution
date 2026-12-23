@@ -78,9 +78,6 @@ class QPylonEditor(QWidget):
         self.allowed_weapons: list[Weapon] = sorted(
             weapons, key=operator.attrgetter("name")
         )
-        self._weapons_by_name: dict[str, Weapon] = {
-            w.name: w for w in self.allowed_weapons
-        }
         self._clean_weapon: Optional[Weapon] = None
 
         # Create layout
@@ -118,7 +115,6 @@ class QPylonEditor(QWidget):
     def _register_clean_weapon(self, weapon: Weapon) -> None:
         if self._clean_weapon is None:
             self._clean_weapon = weapon
-            self._weapons_by_name["Clean"] = weapon
             self.allowed_weapons = sorted(
                 [*self.allowed_weapons, weapon], key=operator.attrgetter("name")
             )
@@ -305,12 +301,6 @@ class QPylonEditor(QWidget):
                 target,
             )
         return self.weapon_from_loadout(loadout)
-
-    def matching_weapon_name(self, loadout: Loadout) -> str:
-        weapon = self.matching_weapon(loadout)
-        if weapon is None:
-            return "None"
-        return weapon.name
 
     def set_flight_member(self, flight_member: FlightMember) -> None:
         self.flight_member = flight_member

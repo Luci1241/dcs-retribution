@@ -1,7 +1,7 @@
-name: AGM-88E/F/J (F-16V PoBit)
+name: AGM-88E/F (F-16V PoBit)
 type: ARM
+year: 2010
 fallback: AGM-88C HARM
 clsids:
   - "{POBIT_F16V_AGM88E}"
   - "{POBIT_F16V_AGM88F}"
-  - "{POBIT_F16V_SIAW}"

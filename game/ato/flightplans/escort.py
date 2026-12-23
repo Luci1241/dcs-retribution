@@ -13,7 +13,7 @@ from .formationattack import (
 from .waypointbuilder import WaypointBuilder
 from .. import FlightType
 from ..packagewaypoints import PackageWaypoints
-from ...utils import feet
+from ...utils import feet, meters
 
 
 class EscortFlightPlan(FormationAttackFlightPlan):
@@ -57,25 +57,40 @@ class Builder(FormationAttackBuilder[EscortFlightPlan, FormationAttackLayout]):
             target.position = self.package.waypoints.join
         ingress.only_for_player = True
         target.only_for_player = True
+        pf = self.package.primary_flight
+        is_low_escort = self.flight.is_helo or (
+            pf is not None
+            and pf.flight_type in (FlightType.AIR_ASSAULT, FlightType.TRANSPORT)
+        )
+        target_dist = meters(
+            self.flight.departure.position.distance_to_point(
+                self.flight.package.target.position
+            )
+        )
+        transit_altitude = (
+            builder.get_cruise_altitude
+            if is_low_escort
+            else builder.get_transit_cruise_altitude(target_dist)
+        )
+
         hold = None
         if not (self.flight.is_helo or non_formation_escort):
-            hold = builder.hold(self._hold_point())
+            hold = builder.hold(self._hold_point(), transit_altitude)
 
         join_pos = (
             WaypointBuilder.perturb(self.package.waypoints.ingress, feet(500))
             if self.flight.is_helo
             else self.package.waypoints.join
         )
-        join = builder.join(join_pos)
+        join = builder.join(join_pos, transit_altitude)
 
-        split = builder.split(self._get_split())
+        split = builder.split(self._get_split(), transit_altitude)
 
         is_helo = builder.flight.is_helo
         initial = builder.escort_hold(
             target.position if is_helo else self.package.waypoints.initial,
         )
 
-        pf = self.package.primary_flight
         if pf and pf.flight_type in [FlightType.AIR_ASSAULT, FlightType.TRANSPORT]:
             layout = pf.flight_plan.layout
             assert isinstance(layout, AirAssaultLayout) or isinstance(
@@ -84,10 +99,12 @@ class Builder(FormationAttackBuilder[EscortFlightPlan, FormationAttackLayout]):
             if isinstance(layout, AirliftLayout):
                 ascent = layout.pickup_ascent or layout.drop_off_ascent
                 assert ascent is not None
-                join = builder.join(ascent.position)
+                join = builder.join(ascent.position, transit_altitude)
                 if layout.pickup and layout.drop_off_ascent:
-                    join = builder.join(layout.drop_off_ascent.position)
-            split = builder.split(layout.arrival.position)
+                    join = builder.join(
+                        layout.drop_off_ascent.position, transit_altitude
+                    )
+            split = builder.split(layout.arrival.position, transit_altitude)
             if layout.drop_off:
                 initial = builder.escort_hold(
                     layout.drop_off.position,
@@ -99,13 +116,13 @@ class Builder(FormationAttackBuilder[EscortFlightPlan, FormationAttackLayout]):
         nav_to = builder.nav_path(
             hold.position if hold else departure.position,
             join.position,
-            builder.get_cruise_altitude,
+            transit_altitude,
         )
 
         nav_from = builder.nav_path(
             refuel.position if refuel else split.position,
             self.flight.arrival.position,
-            builder.get_cruise_altitude,
+            transit_altitude,
         )
 
         return FormationAttackLayout(

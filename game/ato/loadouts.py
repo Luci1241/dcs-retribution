@@ -6,6 +6,7 @@ import logging
 from collections.abc import Iterable
 from typing import Iterator, Optional, TYPE_CHECKING, Type, Dict, Any
 
+from dcs.planes import F_16C_50
 from dcs.unittype import FlyingType
 
 from game.ato.flighttype import FlightType
@@ -13,6 +14,7 @@ from game.data.weapons import Pylon, Weapon, WeaponType
 from game.dcs.aircrafttype import AircraftType
 from game.factions.faction import Faction
 from game.persistency import prefer_liberation_payloads
+from pydcs_extensions.f16v_pobit import POBIT_WEAPON_CLSIDS, is_f16v_pobit_active
 
 if TYPE_CHECKING:
     from .flight import Flight
@@ -215,7 +217,7 @@ class Loadout:
         # }
         payloads = aircraft.dcs_unit_type.load_payloads()
         for payload in payloads.values():
-            if not cls.valid_payload(payload["pylons"]):
+            if not cls.valid_payload(payload["pylons"], aircraft.dcs_unit_type):
                 msg = f'Incompatible loadout for {aircraft} skipped: {payload["name"]}'
                 logging.warning(msg)
                 continue
@@ -235,16 +237,27 @@ class Loadout:
                 continue
 
     @staticmethod
-    def valid_payload(pylons: Dict[int, Dict[str, str]]) -> bool:
-        for p in pylons.values():
+    def valid_payload(
+        pylons: Dict[int, Dict[str, Any]],
+        dcs_unit_type: Optional[Type[FlyingType]] = None,
+    ) -> bool:
+        pobit_active = is_f16v_pobit_active()
+        for key, p in pylons.items():
             # An empty pylon is a pylon carrying nothing, not an unknown store.
             # Treating it as invalid threw away whole payloads: the Tornado IDS
             # "STRIKE" fit leaves stations 5-8 free, so the aircraft was planned
             # with no loadout at all rather than with its GBU-16s.
-            if not p["CLSID"]:
+            clsid = p["CLSID"]
+            if not clsid:
                 continue
-            if Weapon.with_clsid(p["CLSID"]) is None:
+            if Weapon.with_clsid(clsid) is None:
                 return False
+            if not pobit_active and clsid in POBIT_WEAPON_CLSIDS:
+                return False
+            if dcs_unit_type is F_16C_50:
+                p_num = p.get("num", key)
+                if p_num not in F_16C_50.pylons:
+                    return False
         return True
 
     @classmethod
@@ -326,7 +339,13 @@ class Loadout:
     ) -> Loadout:
         # Iterate through each possible payload type for a given aircraft.
         # Some aircraft have custom loadouts that in aren't the standard set.
-        for name in cls.default_loadout_names_for(task):
+        candidate_names = list(cls.default_loadout_names_for(task))
+        if dcs_unit_type is F_16C_50 and is_f16v_pobit_active():
+            pobit_names = [
+                f"{n} (PoBit)" for n in candidate_names if n.startswith("Retribution ")
+            ]
+            candidate_names = pobit_names + candidate_names
+        for name in candidate_names:
             # This operation is cached, but must be called before load_by_name will
             # work.
             dcs_unit_type.load_payloads()
@@ -334,8 +353,8 @@ class Loadout:
             if payload is not None:
                 if target:
                     payload = cls.adjust_payload_for_target(payload, target)
-                pylons = {i: {"CLSID": d["clsid"]} for i, d in payload}
-                if not cls.valid_payload(pylons):
+                pylons = {i: {"CLSID": d["clsid"], "num": i} for i, d in payload}
+                if not cls.valid_payload(pylons, dcs_unit_type):
                     aircraft = dcs_unit_type.id
                     msg = f"Incompatible loadout for {aircraft} skipped: {name}"
                     logging.warning(msg)

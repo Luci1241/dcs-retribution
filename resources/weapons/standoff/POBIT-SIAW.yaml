@@ -1,0 +1,6 @@
+name: SiAW / AGM-88J (F-16V PoBit)
+type: ARM
+year: 2024
+fallback: AGM-88C HARM
+clsids:
+  - "{POBIT_F16V_SIAW}"

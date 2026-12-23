@@ -3,11 +3,16 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import Any, cast
 
+from unittest.mock import patch
+
 from dcs.mapping import Point
 from dcs.terrain import Caucasus
 from shapely.geometry import MultiPolygon, Point as ShapelyPoint, Polygon
 
+from game.ato.flightplans.escort import Builder as EscortBuilder
 from game.ato.flightplans.waypointbuilder import WaypointBuilder
+from game.ato.flighttype import FlightType
+from game.ato.packagewaypoints import PackageWaypoints
 from game.coalition import Coalition
 from game.data.doctrine import ALL_DOCTRINES
 from game.flightplan.corridor import enemy_control_point_buffer
@@ -179,3 +184,150 @@ def test_transit_cruise_altitude_option_a_rules() -> None:
     assert make_builder(ww2, patrol_ft=32000).get_transit_cruise_altitude(
         nautical_miles(200)
     ) == feet(10000)
+
+
+def test_path_aligned_join_never_backtracks_behind_home() -> None:
+    terrain = Caucasus()
+    home = Point(0, 0, terrain)
+    target = Point(nautical_miles(45).meters, 0, terrain)
+    ip = Point(nautical_miles(15).meters, 0, terrain)
+    coalition, _ = _make_stub_coalition(terrain, [], MultiPolygon([]))
+    coalition_any = cast(Any, coalition)
+    # Simulate a navmesh path curving behind home so distances > 50 nm exist on path.
+    coalition_any.nav_mesh.shortest_path = lambda _a, _b: [
+        home,
+        Point(-nautical_miles(30).meters, 0, terrain),
+        ip,
+    ]
+    geom = JoinZoneGeometry(target, home, ip, coalition)
+    assert geom._path_aligned_join_point() is None
+
+
+def test_refine_ingress_and_split_skip_outside_navmesh_and_cap_astar() -> None:
+    terrain = Caucasus()
+    origin = Point(0, 0, terrain)
+    target = Point(nautical_miles(100).meters, 0, terrain)
+    baseline_ip = Point(nautical_miles(70).meters, 0, terrain)
+    coalition, _ = _make_stub_coalition(terrain, [], MultiPolygon([]))
+    coalition_any = cast(Any, coalition)
+    coalition_any.opponent.threat_zone.air_defenses = MultiPolygon([])
+
+    astar_calls = 0
+
+    def fake_shortest_path(a: Point, b: Point) -> list[Point]:
+        nonlocal astar_calls
+        astar_calls += 1
+        return [a, b]
+
+    # Only points with x <= 75 nm are inside the navmesh.
+    coalition_any.nav_mesh.localize = lambda pt: (
+        object() if pt.x <= nautical_miles(75).meters else None
+    )
+    coalition_any.nav_mesh.shortest_path = fake_shortest_path
+
+    ip = PackageWaypoints._refine_ingress_point(
+        origin, target, baseline_ip, coalition, MultiPolygon([])
+    )
+    assert ip.x <= nautical_miles(75).meters
+    assert astar_calls <= 4
+
+    split = PackageWaypoints._find_split_point(
+        origin, target, baseline_ip, coalition, MultiPolygon([])
+    )
+    assert split.x <= nautical_miles(75).meters
+
+
+def test_escort_uses_transit_altitude_for_long_range_strike() -> None:
+    terrain = Caucasus()
+    home = Point(0, 0, terrain)
+    target = Point(nautical_miles(150).meters, 0, terrain)
+    modern = next(d for d in ALL_DOCTRINES if d.name == "modern")
+    recorded_alts: list[Any] = []
+
+    class _FakeBuilder:
+        def __init__(self, flight: Any) -> None:
+            self.flight = flight
+
+        @property
+        def get_cruise_altitude(self) -> Any:
+            return feet(20000)
+
+        def get_transit_cruise_altitude(self, dist: Any) -> Any:
+            return feet(30000) if dist > nautical_miles(80) else feet(20000)
+
+        def escort(self, ingress: Any, _tgt: Any) -> tuple[Any, Any]:
+            return (
+                SimpleNamespace(position=ingress, only_for_player=False),
+                SimpleNamespace(position=target, only_for_player=False),
+            )
+
+        def hold(self, pos: Any, alt: Any = None) -> Any:
+            recorded_alts.append(("hold", alt))
+            return SimpleNamespace(position=pos)
+
+        def join(self, pos: Any, alt: Any = None) -> Any:
+            recorded_alts.append(("join", alt))
+            return SimpleNamespace(position=pos)
+
+        def split(self, pos: Any, alt: Any = None) -> Any:
+            recorded_alts.append(("split", alt))
+            return SimpleNamespace(position=pos)
+
+        def escort_hold(self, pos: Any) -> Any:
+            return SimpleNamespace(position=pos)
+
+        def nav_path(self, _a: Any, _b: Any, alt: Any = None) -> list[Any]:
+            recorded_alts.append(("nav_path", alt))
+            return []
+
+        def takeoff(self, _cp: Any) -> Any:
+            return SimpleNamespace(position=home)
+
+        def land(self, _cp: Any) -> Any:
+            return SimpleNamespace(position=home)
+
+        def divert(self, _cp: Any) -> Any:
+            return None
+
+        def bullseye(self) -> Any:
+            return SimpleNamespace(position=target)
+
+    strike_primary = SimpleNamespace(flight_type=FlightType.STRIKE)
+    package = SimpleNamespace(
+        waypoints=SimpleNamespace(
+            join=Point(nautical_miles(40).meters, 0, terrain),
+            ingress=Point(nautical_miles(120).meters, 0, terrain),
+            initial=Point(nautical_miles(140).meters, 0, terrain),
+            split=Point(nautical_miles(60).meters, 0, terrain),
+            refuel=Point(nautical_miles(30).meters, 0, terrain),
+        ),
+        target=SimpleNamespace(position=target),
+        primary_flight=strike_primary,
+    )
+    flight = SimpleNamespace(
+        is_helo=False,
+        departure=SimpleNamespace(position=home),
+        arrival=SimpleNamespace(position=home),
+        divert=None,
+        package=package,
+        coalition=SimpleNamespace(
+            doctrine=modern,
+            air_wing=SimpleNamespace(can_auto_plan=lambda _t: False),
+        ),
+    )
+    builder = object.__new__(EscortBuilder)
+    builder.flight = cast(Any, flight)
+    builder_any = cast(Any, builder)
+    builder_any._hold_point = lambda: Point(nautical_miles(15).meters, 0, terrain)
+    builder_any._get_split = lambda: package.waypoints.split
+
+    with patch("game.ato.flightplans.escort.WaypointBuilder", _FakeBuilder):
+        builder.layout()
+
+    assert recorded_alts == [
+        ("hold", feet(30000)),
+        ("join", feet(30000)),
+        ("split", feet(30000)),
+        ("nav_path", feet(30000)),
+        ("nav_path", feet(30000)),
+    ]

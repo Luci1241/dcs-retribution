@@ -30,6 +30,12 @@ class PackageWaypoints:
     refuel: Point
 
     @staticmethod
+    def _in_navmesh(point: Point, coalition: Coalition) -> bool:
+        if hasattr(coalition.nav_mesh, "localize"):
+            return coalition.nav_mesh.localize(point) is not None
+        return True
+
+    @staticmethod
     def _route_exposure_via_navmesh(
         origin: Point,
         candidate: Point,
@@ -65,6 +71,7 @@ class PackageWaypoints:
             return baseline_ip
 
         air_defenses = coalition.opponent.threat_zone.air_defenses
+        threat_zone = coalition.opponent.threat_zone.all
         baseline_dist = origin.distance_to_point(
             baseline_ip
         ) + baseline_ip.distance_to_point(target)
@@ -72,13 +79,16 @@ class PackageWaypoints:
             origin, baseline_ip, target, coalition, enemy_cp_poly
         )
 
-        best_ip = baseline_ip
-        best_score = baseline_score
+        # Pre-score ring candidates with cheap 2-segment exposure (zero A* calls),
+        # then verify at most the top 3 with navmesh shortest_path (<= 4 A* calls).
+        prescored: list[tuple[float, Point]] = []
         target_dist = origin.distance_to_point(target)
         for deg in range(0, 360, 15):
             cand = target.point_from_heading(deg, standoff)
             cand_sh = ShapelyPoint(cand.x, cand.y)
             if origin.distance_to_point(cand) > target_dist:
+                continue
+            if not PackageWaypoints._in_navmesh(cand, coalition):
                 continue
             if not air_defenses.is_empty and air_defenses.intersects(cand_sh):
                 continue
@@ -87,6 +97,17 @@ class PackageWaypoints:
             total_dist = origin.distance_to_point(cand) + standoff
             if total_dist > 1.35 * baseline_dist:
                 continue
+            rough_score = segment_exposure_score(
+                origin, cand, coalition, enemy_cp_poly, threat_zone=threat_zone
+            ) + segment_exposure_score(
+                cand, target, coalition, enemy_cp_poly, threat_zone=threat_zone
+            )
+            prescored.append((rough_score, cand))
+
+        prescored.sort(key=lambda item: item[0])
+        best_ip = baseline_ip
+        best_score = baseline_score
+        for _rough, cand in prescored[:3]:
             score = PackageWaypoints._route_exposure_via_navmesh(
                 origin, cand, target, coalition, enemy_cp_poly
             )
@@ -120,6 +141,8 @@ class PackageWaypoints:
         for offset in (-45.0, -30.0, -15.0, 15.0, 30.0, 45.0):
             cand = target.point_from_heading(base_heading + offset, base_dist)
             cand_sh = ShapelyPoint(cand.x, cand.y)
+            if not PackageWaypoints._in_navmesh(cand, coalition):
+                continue
             if not threat_zone.is_empty and threat_zone.intersects(cand_sh):
                 continue
             if not enemy_cp_poly.is_empty and enemy_cp_poly.intersects(cand_sh):

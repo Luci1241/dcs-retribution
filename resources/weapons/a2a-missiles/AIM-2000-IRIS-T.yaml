@@ -1,0 +1,5 @@
+name: AIM-2000 IRIS-T
+year: 2005
+fallback: AIM-9X
+clsids:
+  - "{POBIT_F16V_AIM2000}"   # AIM-2000 - IRIS-T, Short Range IR Guided Missile (F-16V PoBit)

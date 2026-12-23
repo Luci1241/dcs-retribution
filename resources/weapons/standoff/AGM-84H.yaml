@@ -7,3 +7,5 @@ clsids:
   - "{SUPERHORNET_PYLON_09_MB_SM_1X_AGM-84H}"   #  [ STA 09	  | SUU79 | LAU117 ] - 1x AGM-84H SLAM-ER (Expanded Response)
   - "{SUPERHORNET_PYLON_03_IB_SM_1X_AGM-84H}"   #  [ STA 04	  | SUU79 | BRU32   ] - 1x AGM-84H SLAM-ER (Expanded Response)
   - "{SUPERHORNET_PYLON_09_IB_SM_1X_AGM-84H}"   #  [ STA 08	  | SUU79 | BRU32   ] - 1x AGM-84H SLAM-ER (Expanded Response)
+  - "{POBIT_F16V_AGM84H}"   # AGM-84H SLAM-ER (F-16V PoBit)
+  - "{POBIT_F16V_AGM84K}"   # AGM-84K SLAM-ER (F-16V PoBit)

@@ -12,7 +12,14 @@ from game.data.weapons import Pylon, Weapon, WeaponType
 from game.dcs.aircrafttype import AircraftType
 from game.factions.faction import Faction
 from game.theater.start_generator import ModSettings
-from pydcs_extensions import eject_f16v_pobit, inject_f16v_pobit
+from pydcs_extensions import (
+    eject_F16I,
+    eject_f16v_pobit,
+    inject_F16I,
+    inject_f16v_pobit,
+)
+from pydcs_extensions.f16i_idf import f16i_idf as f16i_idf_mod
+from pydcs_extensions.f16v_pobit import POBIT_WEAPON_CLSIDS, is_f16v_pobit_active
 
 
 @pytest.fixture(autouse=True)
@@ -101,35 +108,14 @@ def test_f15ex_default_missile_truck_loadouts(
         assert loadout.pylons[5].clsid == expected_mrm_clsid
 
 
-def test_f16v_pobit_pylons_weapons_and_default_loadouts() -> None:
-    inject_f16v_pobit()
+def test_f16v_pobit_defaults_off_and_stock_f16_has_no_pobit_weapons() -> None:
+    assert ModSettings().f16v_pobit is False
+    eject_F16I()
+    eject_f16v_pobit()
+    assert not is_f16v_pobit_active()
+
     f16 = AircraftType.named("F-16CM Fighting Falcon (Block 50)")
-    assert {13, 14, 15}.issubset(F_16C_50.pylons)
-
-    cft = Weapon.with_clsid("{F16V_cft_03}")
-    aux = Weapon.with_clsid("{F16V_aux_02}")
-    pids = Weapon.with_clsid("{F16V_pids_plus_EWNS}")
-    siaw = Weapon.with_clsid("{POBIT_F16V_SIAW}")
-    sdb2 = Weapon.with_clsid("{F16V_BRU61_4*GBU53}")
-
-    assert cft is not None and Pylon.for_aircraft(f16, 13).can_equip(cft)
-    assert aux is not None and Pylon.for_aircraft(f16, 14).can_equip(aux)
-    assert pids is not None and Pylon.for_aircraft(f16, 15).can_equip(pids)
-    assert pids.has_settings()
-    assert aux.weapon_group.type is WeaponType.JAMMER
-    assert pids.weapon_group.type is WeaponType.JAMMER
-    assert siaw is not None and siaw.weapon_group.type is WeaponType.ARM
-    assert sdb2 is not None and sdb2.accepts_laser_code()
-
-    faction = Faction.from_dict(
-        {
-            "country": "USA",
-            "name": "F-16V test",
-            "aircrafts": ["F-16CM Fighting Falcon (Block 50)"],
-        }
-    )
-    faction.apply_mod_settings(ModSettings(f16v_pobit=True))
-    assert {13, 14, 15}.issubset(F_16C_50.pylons)
+    assert F_16C_50.pylons == set(range(1, 13))
 
     for task in (
         FlightType.BARCAP,
@@ -141,14 +127,138 @@ def test_f16v_pobit_pylons_weapons_and_default_loadouts() -> None:
         FlightType.ANTISHIP,
     ):
         loadout = Loadout.default_for_task_and_aircraft(task, f16.dcs_unit_type)
-        degraded = loadout.degrade_for_date(f16, date(2005, 7, 4), faction)
-        assert len(degraded.pylons) == len(loadout.pylons)
-        for pnum, weapon in degraded.pylons.items():
+        assert "(PoBit)" not in loadout.name
+        for pnum, weapon in loadout.pylons.items():
+            assert pnum <= 12
             assert weapon is not None
-            assert Pylon.for_aircraft(f16, pnum).can_equip(weapon)
+            assert weapon.clsid not in POBIT_WEAPON_CLSIDS
 
+    for lo in Loadout.iter_for_aircraft(f16):
+        assert "(PoBit)" not in lo.name
+        assert all(p <= 12 for p in lo.pylons)
+        assert all(
+            w is None or w.clsid not in POBIT_WEAPON_CLSIDS for w in lo.pylons.values()
+        )
+
+
+def test_f16v_pobit_pylons_weapons_and_default_loadouts() -> None:
+    inject_f16v_pobit()
     try:
+        assert is_f16v_pobit_active()
+        f16 = AircraftType.named("F-16CM Fighting Falcon (Block 50)")
+        assert {13, 14, 15}.issubset(F_16C_50.pylons)
+
+        cft = Weapon.with_clsid("{F16V_cft_03}")
+        aux = Weapon.with_clsid("{F16V_aux_02}")
+        pids = Weapon.with_clsid("{F16V_pids_plus_EWNS}")
+        pidsu_fum = Weapon.with_clsid("{POBIT_F16V_PIDSU_FUM}")
+        siaw = Weapon.with_clsid("{POBIT_F16V_SIAW}")
+        sdb2 = Weapon.with_clsid("{F16V_BRU61_4*GBU53}")
+        gbu12_2x = Weapon.with_clsid("{POBIT_F16V_BRU57_2_GBU12}")
+        gbu54 = Weapon.with_clsid("{POBIT_F16V_GBU54}")
+        ljdam_er = Weapon.with_clsid("{POBIT_F16V_LJDAM_ER}")
+
+        assert cft is not None and Pylon.for_aircraft(f16, 13).can_equip(cft)
+        assert aux is not None and Pylon.for_aircraft(f16, 14).can_equip(aux)
+        assert pids is not None and Pylon.for_aircraft(f16, 15).can_equip(pids)
+        assert pids.has_settings()
+        assert aux.weapon_group.type is WeaponType.JAMMER
+        assert pids.weapon_group.type is WeaponType.JAMMER
+        assert (
+            pidsu_fum is not None and pidsu_fum.weapon_group.type is WeaponType.JAMMER
+        )
+        assert siaw is not None and siaw.weapon_group.type is WeaponType.ARM
+        assert sdb2 is not None and sdb2.accepts_laser_code()
+        assert gbu12_2x is not None and gbu12_2x.weapon_group.type is WeaponType.LGB
+        assert gbu54 is not None and gbu54.weapon_group.type is WeaponType.LGB
+        assert ljdam_er is not None and ljdam_er.weapon_group.type is WeaponType.LGB
+
+        faction = Faction.from_dict(
+            {
+                "country": "USA",
+                "name": "F-16V test",
+                "aircrafts": ["F-16CM Fighting Falcon (Block 50)"],
+            }
+        )
+        faction.apply_mod_settings(ModSettings(f16v_pobit=True))
+        assert {13, 14, 15}.issubset(F_16C_50.pylons)
+
+        for task in (
+            FlightType.BARCAP,
+            FlightType.TARCAP,
+            FlightType.SEAD,
+            FlightType.DEAD,
+            FlightType.STRIKE,
+            FlightType.OCA_AIRCRAFT,
+            FlightType.ANTISHIP,
+        ):
+            loadout = Loadout.default_for_task_and_aircraft(task, f16.dcs_unit_type)
+            assert loadout.name == f"Retribution {task.value} (PoBit)"
+            degraded_2025 = loadout.degrade_for_date(f16, date(2025, 7, 4), faction)
+            assert len(degraded_2025.pylons) == len(loadout.pylons)
+            for pnum, weapon in degraded_2025.pylons.items():
+                assert weapon is not None
+                assert Pylon.for_aircraft(f16, pnum).can_equip(weapon)
+
+        # Date restriction in 2005 degrades 2024 SiAW to an era-appropriate ARM.
+        dead_loadout = Loadout.default_for_task_and_aircraft(
+            FlightType.DEAD, f16.dcs_unit_type
+        )
+        if any(
+            w and w.clsid == "{POBIT_F16V_SIAW}" for w in dead_loadout.pylons.values()
+        ):
+            degraded_2005 = dead_loadout.degrade_for_date(
+                f16, date(2005, 7, 4), faction
+            )
+            assert all(
+                w is None or w.clsid != "{POBIT_F16V_SIAW}"
+                for w in degraded_2005.pylons.values()
+            )
+
         faction.apply_mod_settings(ModSettings(f16v_pobit=False))
         assert not {13, 14, 15}.intersection(F_16C_50.pylons)
+        assert not is_f16v_pobit_active()
     finally:
+        eject_f16v_pobit()
+
+
+def test_f16i_idf_and_f16v_pobit_do_not_corrupt_each_other() -> None:
+    idf_p13_before = {
+        k for k in f16i_idf_mod.Pylon13.__dict__ if not k.startswith("__")
+    }
+    idf_p14_before = {
+        k for k in f16i_idf_mod.Pylon14.__dict__ if not k.startswith("__")
+    }
+    idf_p15_before = {
+        k for k in f16i_idf_mod.Pylon15.__dict__ if not k.startswith("__")
+    }
+    try:
+        # Even if both injectors are called directly, f16i_idf classes stay untouched.
+        inject_F16I()
         inject_f16v_pobit()
+        assert {
+            k for k in f16i_idf_mod.Pylon13.__dict__ if not k.startswith("__")
+        } == idf_p13_before
+        assert {
+            k for k in f16i_idf_mod.Pylon14.__dict__ if not k.startswith("__")
+        } == idf_p14_before
+        assert {
+            k for k in f16i_idf_mod.Pylon15.__dict__ if not k.startswith("__")
+        } == idf_p15_before
+
+        # apply_mod_settings keeps f_16_idf and ejects f16v_pobit when both are set.
+        faction = Faction.from_dict(
+            {
+                "country": "Israel",
+                "name": "IDF conflict test",
+                "aircrafts": ["F-16CM Fighting Falcon (Block 50)"],
+            }
+        )
+        faction.apply_mod_settings(ModSettings(f_16_idf=True, f16v_pobit=True))
+        assert not is_f16v_pobit_active()
+        p13 = getattr(F_16C_50, "Pylon13")
+        assert p13 is f16i_idf_mod.Pylon13
+        assert {k for k in p13.__dict__ if not k.startswith("__")} == idf_p13_before
+    finally:
+        eject_f16v_pobit()
+        eject_F16I()

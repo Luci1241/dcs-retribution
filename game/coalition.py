@@ -222,6 +222,21 @@ class Coalition:
                         self, self.game.settings.desired_player_mission_duration
                     ).schedule_missions(now)
 
+    def process_tgo_procurement(self, events: GameUpdateEvents) -> None:
+        """Apply irreversible OPFOR TGO repairs/rebuilds once per turn in finish_turn."""
+        if self.player.is_blue or self.game.turn <= 0:
+            return
+        procurement = ProcurementAi(
+            self.game,
+            self.player,
+            self.faction,
+            manage_runways=True,
+            manage_front_line=True,
+            manage_aircraft=True,
+            events=events,
+        )
+        self.budget = procurement.spend_tgo_budget(self.budget)
+
     def plan_procurement(self, events: Optional[GameUpdateEvents] = None) -> None:
         # The first turn needs to buy a *lot* of aircraft to fill CAPs, so it gets much
         # more of the budget that turn. Otherwise budget (after repairs) is split evenly
@@ -248,8 +263,6 @@ class Coalition:
             events=events,
         )
         self.budget = procurement.spend_budget(self.budget)
-        if procurement.tgos_modified and events is not None:
-            self.game.compute_threat_zones(events)
 
     def add_procurement_request(self, request: AircraftProcurementRequest) -> None:
         self.procurement_requests.add(request)
