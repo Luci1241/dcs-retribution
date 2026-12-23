@@ -33,7 +33,14 @@ from game.dcs.countries import country_with_name
 from game.dcs.groundunittype import GroundUnitType
 from game.dcs.shipunittype import ShipUnitType
 from game.dcs.unittype import UnitType
-from pydcs_extensions import inject_F15I, eject_F15I, eject_F4E, inject_F4E
+from pydcs_extensions import (
+    eject_F15I,
+    eject_F4E,
+    eject_f16v_pobit,
+    inject_F15I,
+    inject_F4E,
+    inject_f16v_pobit,
+)
 from pydcs_extensions.f16i_idf.f16i_idf import inject_F16I, eject_F16I
 
 if TYPE_CHECKING:
@@ -452,6 +459,9 @@ class Faction:
             self.remove_aircraft("VSN_F9F")
         if not mod_settings.f15d_baz:
             self.remove_aircraft("F-15D")
+        if not mod_settings.f15ex:
+            self.remove_aircraft("F15EX")
+            self.remove_aircraft("F15EX_CFT")
         if not mod_settings.f_15_idf:
             eject_F15I()
             if AircraftType.named("F-15I Ra'am") in self.aircraft:
@@ -471,6 +481,10 @@ class Faction:
             eject_F16I()
         else:
             inject_F16I()
+        if not getattr(mod_settings, "f16v_pobit", True):
+            eject_f16v_pobit()
+        else:
+            inject_f16v_pobit()
         # F-4E expanded weapons mod
         if not mod_settings.f4e_expanded_weapons:
             eject_F4E()

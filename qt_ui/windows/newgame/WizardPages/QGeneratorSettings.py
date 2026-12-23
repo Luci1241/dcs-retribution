@@ -114,10 +114,14 @@ class GeneratorOptions(QtWidgets.QWizardPage):
         self.registerField("f9f_panther", self.f9f_panther)
         self.f15d_baz = QtWidgets.QCheckBox()
         self.registerField("f15d_baz", self.f15d_baz)
+        self.f15ex = QtWidgets.QCheckBox()
+        self.registerField("f15ex", self.f15ex)
         self.f_15_idf = QtWidgets.QCheckBox()
         self.registerField("f_15_idf", self.f_15_idf)
         self.f_16_idf = QtWidgets.QCheckBox()
         self.registerField("f_16_idf", self.f_16_idf)
+        self.f16v_pobit = QtWidgets.QCheckBox()
+        self.registerField("f16v_pobit", self.f16v_pobit)
         self.fa_18efg = QtWidgets.QCheckBox()
         self.registerField("fa_18efg", self.fa_18efg)
         self.fa18ef_tanker = QtWidgets.QCheckBox()
@@ -240,8 +244,10 @@ class GeneratorOptions(QtWidgets.QWizardPage):
             ("F-105 Thunderchief (v2.7.12.23x)", self.f105_thunderchief),
             ("F-106 Delta Dart (v2.9.4.101)", self.f106_deltadart),
             ("F-15D Baz (v1.0)", self.f15d_baz),
+            ("F-15EX Eagle II (Spino & virhed)", self.f15ex),
             ("F-15I Ra'am (v1.0 by IDF Mods Project)", self.f_15_idf),
             ("F-16I Sufa & F-16D (v3.6 by IDF Mods Project)", self.f_16_idf),
+            ("F-16V Viper Upgrade (PoBit v3.2)", self.f16v_pobit),
             ("F-22A Raptor (v2.0.0 released May 2025)", self.f22_raptor),
             ("F-35A/B/C Lightning II (v2.9.2.103 FC3 EFM)", self.vsnf35),
             ("F-4B/C Phantom II (2.8.7.204)", self.f4bc_phantom),
@@ -322,8 +328,10 @@ class GeneratorOptions(QtWidgets.QWizardPage):
         self.f4bc_phantom.setChecked(s.get("f4bc_phantom", False))
         self.f4e_expanded_weapons.setChecked(s.get("f4e_expanded_weapons", False))
         self.f15d_baz.setChecked(s.get("f15d_baz", False))
+        self.f15ex.setChecked(s.get("f15ex", False))
         self.f_15_idf.setChecked(s.get("f_15_idf", False))
         self.f_16_idf.setChecked(s.get("f_16_idf", False))
+        self.f16v_pobit.setChecked(s.get("f16v_pobit", True))
         self.fa_18efg.setChecked(s.get("fa_18efg", False))
         self.f22_raptor.setChecked(s.get("f22_raptor", False))
         self.f84g_thunderjet.setChecked(s.get("f84g_thunderjet", False))

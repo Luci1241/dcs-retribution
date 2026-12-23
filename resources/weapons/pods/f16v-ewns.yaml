@@ -1,0 +1,8 @@
+name: F-16V EWNS / AUX / PIDS+
+type: JAMMER
+clsids:
+  - "{F16V_pids_plus_EWNS}"
+  - "{F16V_aux_02}"
+  - "{POBIT_F16V_AUX_TYPE2}"
+  - "{POBIT_F16V_AUX_TYPE3}"
+  - "{F16V_aux_2ecm_original}"

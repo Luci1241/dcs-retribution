@@ -83,8 +83,10 @@ class ModSettings:
     f4e_expanded_weapons: bool = False
     f9f_panther: bool = False
     f15d_baz: bool = False
+    f15ex: bool = False
     f_15_idf: bool = False
     f_16_idf: bool = False
+    f16v_pobit: bool = True
     fa_18efg: bool = False
     fa18ef_tanker: bool = False
     f22_raptor: bool = False

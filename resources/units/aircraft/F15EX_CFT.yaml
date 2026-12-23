@@ -1,0 +1,16 @@
+description: Boeing F-15EX Eagle II with conformal fuel tanks, as registered by the Spino/virhed mod.
+introduced: 2024
+manufacturer: Boeing
+origin: USA
+price: 31
+role: Air-Superiority Fighter
+max_range: 500
+has_built_in_ecm: true
+variants:
+  F-15EX (CFTs): {}
+tasks:
+  BARCAP: 440
+  TARCAP: 340
+  Escort: 250
+  Fighter sweep: 270
+  Intercept: 440

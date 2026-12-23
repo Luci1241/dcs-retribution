@@ -1,0 +1,168 @@
+{
+  "country": "USA",
+  "name": "USA [CH] Eagle II 2025",
+  "description": "<p>Modern USA faction featuring the F-15EX Eagle II, F-22A Raptor, a broad selection of CurrentHill USA ground assets, and AI support aircraft. Requires the CurrentHill USA asset pack, F-15EX V3 by Spino/virhed, and F-22A by Grinnelli Designs. CurrentHill ships are intentionally excluded.</p>",
+  "authors": "Custom faction",
+  "locales": [
+    "en_US"
+  ],
+  "aircrafts": [
+    "[CH] B-21",
+    "A-10C Thunderbolt II (Suite 3)",
+    "A-10C Thunderbolt II (Suite 7)",
+    "AH-64D Apache Longbow",
+    "AV-8B Harrier II Night Attack",
+    "B-1B Lancer",
+    "B-52H Stratofortress",
+    "C-130",
+    "C-130J-30",
+    "C-130J-30 Super Hercules",
+    "C-17A",
+    "CH-47F Block I",
+    "CH-53E",
+    "EA-18G Growler",
+    "F-15C Eagle",
+    "F-15E Strike Eagle (Suite 4+)",
+    "F-15EX",
+    "F-15EX (CFTs)",
+    "F-16CM Fighting Falcon (Block 50)",
+    "F-16D Fighting Falcon (Block 50)",
+    "F-16D Fighting Falcon (Block 50+)",
+    "F-16D Fighting Falcon (Block 52)",
+    "F-16D Fighting Falcon (Block 52+)",
+    "F-22A Raptor",
+    "F/A-18C Hornet (Lot 20)",
+    "F/A-18E Super Hornet",
+    "F/A-18F Super Hornet",
+    "UH-60L"
+  ],
+  "awacs": [
+    "E-2D Advanced Hawkeye",
+    "E-3A"
+  ],
+  "tankers": [
+    "F/A-18E Tanker",
+    "KC-130",
+    "KC-135 Stratotanker",
+    "KC-135 Stratotanker MPRS"
+  ],
+  "frontline_units": [
+    "[CH] M10 LT",
+    "[CH] M1A2 SEPv3 MBT",
+    "[CH] M2A3 IFV",
+    "[CH] M551 LT",
+    "[CH] Oshkosh L-ATV (M2)",
+    "[CH] Oshkosh L-ATV (Mk19)",
+    "[CH] Oshkosh M-ATV MRAP (Mk19)",
+    "APC MRAP M-ATV [CH]",
+    "IFV M1130 Stryker CV [CH]",
+    "LAV-25",
+    "M1045 HMMWV (BGM-71 TOW)",
+    "M1126 Stryker ICV (M2 HMG)",
+    "M1128 Stryker Mobile Gun System",
+    "M1134 Stryker ATGM (BGM-71 TOW)"
+  ],
+  "artillery_units": [
+    "[CH] M270A1 MLRS (GLSDB)",
+    "[CH] M270A1 MLRS (GMLRS)",
+    "[CH] M777 LTH M795",
+    "[CH] M777 LTH M795 (MTVR)",
+    "[CH] M777 LTH M982 Excalibur",
+    "[CH] M777 LTH M982 Excalibur (MTVR)",
+    "M109A6 Paladin",
+    "MLRS M142 HIMARS ATACMS CM [CH]",
+    "MLRS M142 HIMARS ATACMS HE [CH]",
+    "MLRS M142 HIMARS GMLRS CM [CH]",
+    "MLRS M142 HIMARS GMLRS HE [CH]"
+  ],
+  "logistics_units": [
+    "[CH] Oshkosh HEMTT M977",
+    "[CH] Oshkosh HEMTT M983",
+    "[CH] Oshkosh MTVR MK23",
+    "Truck M1083 A1P2 MTV [CH]"
+  ],
+  "infantry_units": [
+    "[CH] FGM-148 ATGM Soldier",
+    "[CH] FIM-92K Stinger Soldier",
+    "[CH] M120 120 mm Mortar",
+    "[CH] M136 AT Soldier",
+    "[CH] M2 HMG Soldier",
+    "[CH] M240 GPMG Soldier",
+    "[CH] M249 LMG Soldier",
+    "[CH] M4 AR Soldier",
+    "[CH] M4/M203 AR/GL Soldier",
+    "[CH] M82 AMR Soldier",
+    "[CH] Mk19 AGL Soldier"
+  ],
+  "preset_groups": [
+    "MIM-104 Patriot (Mobile)",
+    "MIM-104 Patriot (Stationary)",
+    "NASAMS 3",
+    "NASAMS AIM-120C",
+    "THAAD"
+  ],
+  "air_defense_units": [
+    "[CH] Centurion C-RAM",
+    "[CH] LAV-AD SPAAGM",
+    "[CH] MIM-104 AN/MPQ-53 STR (KAT1)",
+    "[CH] MIM-104 AN/MPQ-65 STR (HEMTT)",
+    "[CH] MIM-104 AN/MPQ-65 STR (stationary)",
+    "[CH] MIM-104 AN/MPQ-65A STR (HEMTT)",
+    "[CH] MIM-104 AN/MPQ-65A STR (stationary)",
+    "[CH] MIM-104 ECS (HEMTT)",
+    "[CH] MIM-104 ECS (HX)",
+    "[CH] MIM-104 EPP (HEMTT)",
+    "[CH] MIM-104 EPP (HX)",
+    "[CH] MIM-104 LTAMDS STR (HEMTT)",
+    "[CH] MIM-104 LTAMDS STR (stationary)",
+    "[CH] MIM-104 M901 PAC-2 GEM LN (KAT1)",
+    "[CH] MIM-104 M903 PAC-2 GEM/T LN (HEMTT)",
+    "[CH] MIM-104 M903 PAC-2 GEM/T LN (stationary)",
+    "[CH] MIM-104 M903 PAC-3 MSE LN (HEMTT)",
+    "[CH] MIM-104 M903 PAC-3 MSE LN (stationary)",
+    "[CH] NASAMS 3 CP",
+    "[CH] NASAMS 3 LCHR LN (AIM-9X-2)",
+    "[CH] NASAMS 3 LCHR LN (AMRAAM-ER)",
+    "[CH] NASAMS 3 SR",
+    "[CH] THAAD AN/TPY-2 STR",
+    "[CH] THAAD M1120 LN",
+    "[CH] THAAD TFCC",
+    "EWR AN/FPS-117 Radar"
+  ],
+  "naval_units": [
+    "CG Ticonderoga",
+    "CVN-74 John C. Stennis",
+    "DDG Arleigh Burke IIa",
+    "FFG Oliver Hazard Perry",
+    "LHA-1 Tarawa"
+  ],
+  "missiles": [
+    "[CH] M270A1 MLRS (ATACMS)"
+  ],
+  "has_jtac": true,
+  "jtac_unit": "MQ-9 Reaper",
+  "doctrine": "modern",
+  "building_set": "default",
+  "liveries_overrides": {},
+  "liveries_overrides_ground_forces": {},
+  "unrestricted_satnav": true,
+  "requirements": {
+    "CurrentHill USA Asset Pack": "https://www.currenthill.com/usa",
+    "F-15EX V3 by Spino/virhed": "https://www.digitalcombatsimulator.com/en/files/",
+    "F-22A by Grinnelli Designs": "https://grinnellidesigns.com/"
+  },
+  "carrier_names": [
+    "CVN-71 Theodore Roosevelt",
+    "CVN-72 Abraham Lincoln",
+    "CVN-73 George Washington",
+    "CVN-74 John C. Stennis",
+    "CVN-75 Harry S. Truman"
+  ],
+  "helicopter_carrier_names": [
+    "LHA-1 Tarawa",
+    "LHA-2 Saipan",
+    "LHA-3 Belleau Wood",
+    "LHA-4 Nassau",
+    "LHA-5 Peleliu"
+  ]
+}
