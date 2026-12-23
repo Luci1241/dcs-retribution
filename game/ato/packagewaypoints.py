@@ -5,14 +5,16 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from dcs import Point
+from shapely.geometry import MultiPolygon, Point as ShapelyPoint
 
 from game.ato.flightplans.waypointbuilder import WaypointBuilder
 from game.flightplan import JoinZoneGeometry
+from game.flightplan.corridor import enemy_control_point_buffer, segment_exposure_score
 from game.flightplan.ipsolver import IpSolver
 from game.flightplan.refuelzonegeometry import RefuelZoneGeometry
+from game.navmesh import NavMeshError
 from game.persistency import waypoint_debug_directory
-from game.utils import dcs_to_shapely_point
-from game.utils import nautical_miles
+from game.utils import dcs_to_shapely_point, nautical_miles
 
 if TYPE_CHECKING:
     from game.ato import Package
@@ -28,12 +30,111 @@ class PackageWaypoints:
     refuel: Point
 
     @staticmethod
+    def _route_exposure_via_navmesh(
+        origin: Point,
+        candidate: Point,
+        target: Point,
+        coalition: Coalition,
+        enemy_cp_poly: MultiPolygon,
+    ) -> float:
+        threat_zone = coalition.opponent.threat_zone.all
+        try:
+            path = coalition.nav_mesh.shortest_path(origin, candidate)
+        except NavMeshError:
+            path = [origin, candidate]
+        score = 0.0
+        for a, b in zip(path, path[1:]):
+            score += segment_exposure_score(
+                a, b, coalition, enemy_cp_poly, threat_zone=threat_zone
+            )
+        score += segment_exposure_score(
+            candidate, target, coalition, enemy_cp_poly, threat_zone=threat_zone
+        )
+        return score
+
+    @staticmethod
+    def _refine_ingress_point(
+        origin: Point,
+        target: Point,
+        baseline_ip: Point,
+        coalition: Coalition,
+        enemy_cp_poly: MultiPolygon,
+    ) -> Point:
+        standoff = target.distance_to_point(baseline_ip)
+        if standoff <= 0:
+            return baseline_ip
+
+        air_defenses = coalition.opponent.threat_zone.air_defenses
+        baseline_dist = origin.distance_to_point(
+            baseline_ip
+        ) + baseline_ip.distance_to_point(target)
+        baseline_score = PackageWaypoints._route_exposure_via_navmesh(
+            origin, baseline_ip, target, coalition, enemy_cp_poly
+        )
+
+        best_ip = baseline_ip
+        best_score = baseline_score
+        for deg in range(0, 360, 30):
+            cand = target.point_from_heading(deg, standoff)
+            cand_sh = ShapelyPoint(cand.x, cand.y)
+            if not air_defenses.is_empty and air_defenses.intersects(cand_sh):
+                continue
+            if not enemy_cp_poly.is_empty and enemy_cp_poly.intersects(cand_sh):
+                continue
+            total_dist = origin.distance_to_point(cand) + standoff
+            if total_dist > 1.35 * baseline_dist:
+                continue
+            score = PackageWaypoints._route_exposure_via_navmesh(
+                origin, cand, target, coalition, enemy_cp_poly
+            )
+            if score < best_score * 0.92:
+                best_score = score
+                best_ip = cand
+
+        return best_ip
+
+    @staticmethod
+    def _find_split_point(
+        origin: Point,
+        target: Point,
+        join_point: Point,
+        coalition: Coalition,
+        enemy_cp_poly: MultiPolygon,
+    ) -> Point:
+        threat_zone = coalition.opponent.threat_zone.all
+        base_dist = target.distance_to_point(join_point)
+        base_heading = target.heading_between_point(join_point)
+
+        def score_pt(pt: Point) -> float:
+            return segment_exposure_score(
+                target, pt, coalition, enemy_cp_poly, threat_zone=threat_zone
+            ) + segment_exposure_score(
+                pt, origin, coalition, enemy_cp_poly, threat_zone=threat_zone
+            )
+
+        best_pt = join_point
+        best_score = score_pt(join_point)
+        for offset in (-45.0, -30.0, -15.0, 15.0, 30.0, 45.0):
+            cand = target.point_from_heading(base_heading + offset, base_dist)
+            cand_sh = ShapelyPoint(cand.x, cand.y)
+            if not threat_zone.is_empty and threat_zone.intersects(cand_sh):
+                continue
+            if not enemy_cp_poly.is_empty and enemy_cp_poly.intersects(cand_sh):
+                continue
+            score = score_pt(cand)
+            if score < best_score * 0.92:
+                best_score = score
+                best_pt = cand
+
+        return best_pt
+
+    @staticmethod
     def create(
         package: Package, coalition: Coalition, dump_debug_info: bool
     ) -> PackageWaypoints:
         origin = package.departure_closest_to_target()
 
-        # Start by picking the best IP for the attack.
+        # Start by picking the best IP for the attack (IpSolver untouched for fuzz tests).
         ip_solver = IpSolver(
             dcs_to_shapely_point(origin.position),
             dcs_to_shapely_point(package.target.position),
@@ -47,8 +148,18 @@ class PackageWaypoints:
         if dump_debug_info:
             ip_solver.dump_debug_info()
 
-        ingress_point = origin.position.new_in_same_map(
+        baseline_ingress = origin.position.new_in_same_map(
             ingress_point_shapely.x, ingress_point_shapely.y
+        )
+        enemy_cp_poly = enemy_control_point_buffer(
+            coalition, exclude_near=origin.position
+        )
+        ingress_point = PackageWaypoints._refine_ingress_point(
+            origin.position,
+            package.target.position,
+            baseline_ingress,
+            coalition,
+            enemy_cp_poly,
         )
 
         tgt_point = package.target.position
@@ -61,10 +172,13 @@ class PackageWaypoints:
             coalition,
         ).find_best_join_point()
 
-        # Join/split are derived from this base join_point. JoinZoneGeometry
-        # fixes the base join distance between 35% and 36% of the home-to-target
-        # leg, and WaypointBuilder.perturb then applies a small offset to
-        # produce the final join/split waypoints.
+        split_point = PackageWaypoints._find_split_point(
+            origin.position,
+            package.target.position,
+            join_point,
+            coalition,
+            enemy_cp_poly,
+        )
 
         refuel_point = RefuelZoneGeometry(
             origin.position,
@@ -72,14 +186,11 @@ class PackageWaypoints:
             coalition,
         ).find_best_refuel_point()
 
-        # And the split point based on the best route from the IP. Since that's no
-        # different than the best route *to* the IP, this is the same as the join point.
-        # TODO: Estimate attack completion point based on the IP and split from there?
         return PackageWaypoints(
             WaypointBuilder.perturb(join_point),
             ingress_point,
             initial_point,
-            WaypointBuilder.perturb(join_point),
+            WaypointBuilder.perturb(split_point),
             refuel_point,
         )
 

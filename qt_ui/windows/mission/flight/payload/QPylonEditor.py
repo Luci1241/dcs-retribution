@@ -19,7 +19,43 @@ from game.ato.flightmember import FlightMember
 from game.ato.loadouts import Loadout
 from game.data.weapons import Pylon, Weapon
 from .QWeaponSettingsDialog import QWeaponSettingsDialog
-from .loadout_helpers import group_weapons_by_category
+from .loadout_helpers import WeaponMenuNode, build_weapon_menu_tree
+
+_WEAPON_BUTTON_STYLE = """
+QPushButton {
+    text-align: left;
+    padding: 4px 10px;
+    border: 1px solid #3B4656;
+    border-radius: 2px;
+    background: #1D2731;
+    color: #FFFFFF;
+}
+QPushButton:hover {
+    border-color: #3592C4;
+}
+QPushButton:disabled {
+    color: #B7C0C6;
+    background: #435466;
+    border: 1px solid #3B4656;
+}
+"""
+
+_SETTINGS_BUTTON_STYLE = """
+QPushButton {
+    border: 1px solid #3B4656;
+    border-radius: 2px;
+    background: #1D2731;
+    color: #FFFFFF;
+}
+QPushButton:hover {
+    border-color: #3592C4;
+}
+QPushButton:disabled {
+    color: #B7C0C6;
+    background: #435466;
+    border: 1px solid #3B4656;
+}
+"""
 
 
 class QPylonEditor(QWidget):
@@ -54,7 +90,7 @@ class QPylonEditor(QWidget):
 
         # DCS-style cascading weapon picker button (left-click or right-click)
         self.weapon_button = QPushButton("None")
-        self.weapon_button.setStyleSheet("text-align: left; padding-left: 8px;")
+        self.weapon_button.setStyleSheet(_WEAPON_BUTTON_STYLE)
         self.weapon_button.setToolTip(
             "Click or right-click to select weapon by category or search"
         )
@@ -67,6 +103,7 @@ class QPylonEditor(QWidget):
         self.settings_button = QPushButton()
         self.settings_button.setIcon(QIcon.fromTheme("preferences-system"))
         self.settings_button.setText("⚙")  # Gear emoji as fallback
+        self.settings_button.setStyleSheet(_SETTINGS_BUTTON_STYLE)
         self.settings_button.setMaximumWidth(30)
         self.settings_button.setToolTip("Configure weapon settings")
         self.settings_button.clicked.connect(self.open_settings_dialog)
@@ -137,21 +174,18 @@ class QPylonEditor(QWidget):
 
         cat_sep = menu.addSeparator()
 
-        grouped = group_weapons_by_category(self.allowed_weapons)
-        use_direct_list = len(grouped) == 1 and len(self.allowed_weapons) <= 6
+        tree = build_weapon_menu_tree(self.allowed_weapons)
+        use_direct_list = len(tree) == 1 and len(self.allowed_weapons) <= 6
 
         browse_actions: list[QAction] = []
         if use_direct_list:
-            for weapon in grouped[0][1]:
+            for weapon in self.allowed_weapons:
                 action = self._make_weapon_action(menu, weapon)
                 menu.addAction(action)
                 browse_actions.append(action)
         else:
-            for category, weapons in grouped:
-                submenu = menu.addMenu(category)
-                for weapon in weapons:
-                    submenu.addAction(self._make_weapon_action(submenu, weapon))
-                browse_actions.append(submenu.menuAction())
+            for node in tree:
+                browse_actions.append(self._add_menu_node(menu, node))
 
         search_actions: list[tuple[str, QAction]] = []
         for weapon in self.allowed_weapons:
@@ -198,6 +232,16 @@ class QPylonEditor(QWidget):
         search_edit.returnPressed.connect(select_first_match)
         QTimer.singleShot(0, search_edit.setFocus)
         return menu
+
+    def _add_menu_node(self, parent: QMenu, node: WeaponMenuNode) -> QAction:
+        if node.weapon is not None:
+            action = self._make_weapon_action(parent, node.weapon)
+            parent.addAction(action)
+            return action
+        submenu = parent.addMenu(node.label)
+        for child in node.children:
+            self._add_menu_node(submenu, child)
+        return submenu.menuAction()
 
     def _make_weapon_action(self, parent: QMenu, weapon: Weapon) -> QAction:
         action = QAction(weapon.name, parent)

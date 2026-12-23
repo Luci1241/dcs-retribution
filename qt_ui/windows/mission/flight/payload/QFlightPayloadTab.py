@@ -223,7 +223,7 @@ class QFlightPayloadTab(QFrame):
         self.setLayout(layout)
 
     def resize_for_flight(self) -> None:
-        self.member_selector.setMaximum(self.flight.count - 1)
+        self.member_selector.setMaximum(self.flight.count)
 
     def reload_from_flight(self) -> None:
         self.loadout_selector.setCurrentText(

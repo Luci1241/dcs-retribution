@@ -5,16 +5,58 @@ from typing import TYPE_CHECKING
 import shapely.ops
 from dcs import Point
 from shapely.geometry import (
+    LineString,
     MultiLineString,
     MultiPolygon,
     Point as ShapelyPoint,
     Polygon,
 )
+from shapely.geometry.base import BaseGeometry
 
+from game.flightplan.corridor import (
+    as_multipolygon,
+    enemy_control_point_buffer,
+    segment_exposure_score,
+)
 from game.utils import nautical_miles
 
 if TYPE_CHECKING:
     from game.coalition import Coalition
+
+
+def _sample_geometry_points(geom: BaseGeometry, count: int = 12) -> list[ShapelyPoint]:
+    """Sample representative points along a line or polygon boundary."""
+    pts: list[ShapelyPoint] = []
+    if geom.is_empty:
+        return pts
+    if isinstance(geom, ShapelyPoint):
+        return [geom]
+
+    lines: list[LineString] = []
+    if isinstance(geom, LineString):
+        lines.append(geom)
+    elif isinstance(geom, MultiLineString):
+        lines.extend(geom.geoms)
+    elif isinstance(geom, (Polygon, MultiPolygon)):
+        boundary = geom.boundary
+        if isinstance(boundary, LineString):
+            lines.append(boundary)
+        elif isinstance(boundary, MultiLineString):
+            lines.extend(boundary.geoms)
+
+    if not lines:
+        return [geom.representative_point()]
+
+    total_len = sum(line.length for line in lines)
+    if total_len <= 0:
+        return [lines[0].interpolate(0)]
+
+    for line in lines:
+        share = max(2, round(count * line.length / total_len))
+        for i in range(share):
+            frac = i / max(1, share - 1)
+            pts.append(line.interpolate(frac, normalized=True))
+    return pts
 
 
 class JoinZoneGeometry:
@@ -22,31 +64,25 @@ class JoinZoneGeometry:
 
     The zones themselves are stored in the class rather than just the resulting join
     point so that the zones can be drawn in the map for debugging purposes.
-    Join placement is additionally randomized to keep join points closer to home than
-    the target (25% to 40% of the home-to-target distance).
+    Join placement stays between 25% and 45% of the home-to-target distance, with
+    3-tier fallbacks when large SAM bubbles cover the corridor.
     """
 
     def __init__(
         self, target: Point, home: Point, ip: Point, coalition: Coalition
     ) -> None:
         self._target = target
-        # Normal join placement is based on the path from home to the IP. If no path is
-        # found it means that the target is on a direct path. In that case we instead
-        # want to enforce that the join point is:
-        #
-        # * Not closer to the target than the IP.
-        # * Not too close to the home airfield.
-        # * Not threatened.
-        # * A minimum distance from the IP.
-        # * Not too sharp a turn at the ingress point.
+        self._home_dcs = home
+        self._ip_dcs = ip
+        self._coalition = coalition
         self.ip = ShapelyPoint(ip.x, ip.y)
         self.threat_zone = coalition.opponent.threat_zone.all
+        self.enemy_cp_poly = enemy_control_point_buffer(coalition, exclude_near=home)
         self.home = ShapelyPoint(home.x, home.y)
 
-        # Randomize join distance between 25% and 40% of the home-to-target leg.
         total_distance = home.distance_to_point(target)
-        min_join_distance = total_distance * 0.35
-        max_join_distance = total_distance * 0.36
+        min_join_distance = total_distance * 0.25
+        max_join_distance = total_distance * 0.45
         self.min_distance_bubble = self.home.buffer(min_join_distance)
         self.max_distance_bubble = self.home.buffer(max_join_distance)
         self.distance_ring = self.max_distance_bubble.difference(
@@ -54,33 +90,16 @@ class JoinZoneGeometry:
         )
 
         self.ip_bubble = self.ip.buffer(coalition.doctrine.join_distance.meters)
-
         ip_distance = ip.distance_to_point(target)
         self.target_bubble = ShapelyPoint(target.x, target.y).buffer(ip_distance)
-
-        # The minimum distance between the home location and the IP.
         min_distance_from_home = nautical_miles(5)
-
         self.home_bubble = self.home.buffer(min_distance_from_home.meters)
 
-        excluded_zones = shapely.ops.unary_union(
-            [self.ip_bubble, self.target_bubble, self.threat_zone]
-        )
-
-        if not isinstance(excluded_zones, MultiPolygon):
-            excluded_zones = MultiPolygon([excluded_zones])
-        self.excluded_zones = excluded_zones
-
         ip_heading = target.heading_between_point(ip)
-
-        # Arbitrarily large since this is later constrained by the map boundary, and
-        # we'll be picking a location close to the IP anyway. Just used to avoid real
-        # distance calculations to project to the map edge.
         large_distance = nautical_miles(400).meters
         turn_limit = 40
         ip_limit_ccw = ip.point_from_heading(ip_heading - turn_limit, large_distance)
         ip_limit_cw = ip.point_from_heading(ip_heading + turn_limit, large_distance)
-
         ip_direction_limit_wedge = Polygon(
             [
                 (ip.x, ip.y),
@@ -89,40 +108,81 @@ class JoinZoneGeometry:
             ]
         )
 
-        permissible_zones = (
-            ip_direction_limit_wedge.difference(self.excluded_zones)
-            .difference(self.home_bubble)
-            .intersection(self.distance_ring)
-        )
-        if permissible_zones.is_empty:
-            permissible_zones = MultiPolygon([])
-        if not isinstance(permissible_zones, MultiPolygon):
-            permissible_zones = MultiPolygon([permissible_zones])
-        self.permissible_zones = permissible_zones
+        def build_tier(
+            exclusions: list[BaseGeometry],
+        ) -> tuple[MultiPolygon, MultiPolygon, MultiLineString]:
+            excluded = as_multipolygon(shapely.ops.unary_union(exclusions))
+            permissible = as_multipolygon(
+                ip_direction_limit_wedge.difference(excluded)
+                .difference(self.home_bubble)
+                .intersection(self.distance_ring)
+            )
+            preferred_raw = (
+                ip_direction_limit_wedge.intersection(excluded.boundary)
+                .difference(self.home_bubble)
+                .intersection(self.distance_ring)
+            )
+            if preferred_raw.is_empty:
+                preferred = MultiLineString([])
+            elif isinstance(preferred_raw, MultiLineString):
+                preferred = preferred_raw
+            elif isinstance(preferred_raw, LineString):
+                preferred = MultiLineString([preferred_raw])
+            else:
+                lines = [
+                    g
+                    for g in getattr(preferred_raw, "geoms", ())
+                    if isinstance(g, LineString)
+                ]
+                preferred = MultiLineString(lines)
+            return excluded, permissible, preferred
 
-        preferred_lines = (
-            ip_direction_limit_wedge.intersection(self.excluded_zones.boundary)
-            .difference(self.home_bubble)
-            .intersection(self.distance_ring)
+        # Tier 1: Avoid threat_zone AND enemy CP standoff buffer.
+        excluded, permissible, preferred = build_tier(
+            [self.ip_bubble, self.target_bubble, self.threat_zone, self.enemy_cp_poly]
         )
+        if preferred.is_empty and permissible.is_empty:
+            # Tier 2: Original upstream behavior (ignore enemy CP buffer).
+            excluded, permissible, preferred = build_tier(
+                [self.ip_bubble, self.target_bubble, self.threat_zone]
+            )
+        if preferred.is_empty and permissible.is_empty:
+            # Tier 3: Giant SAM fallback (keep JOIN outside enemy CPs at least).
+            excluded, permissible, preferred = build_tier(
+                [self.ip_bubble, self.target_bubble, self.enemy_cp_poly]
+            )
 
-        if preferred_lines.is_empty:
-            preferred_lines = MultiLineString([])
-        if not isinstance(preferred_lines, MultiLineString):
-            preferred_lines = MultiLineString([preferred_lines])
-        self.preferred_lines = preferred_lines
+        self.excluded_zones: MultiPolygon = excluded
+        self.permissible_zones: MultiPolygon = permissible
+        self.preferred_lines: MultiLineString = preferred
 
     def find_best_join_point(self) -> Point:
-        # Choose the best available geometry for nearest point computation.
-        # Prefer preferred_lines when available; fall back to permissible_zones.
         if not self.preferred_lines.is_empty:
-            search_geometry = self.preferred_lines
+            search_geometry: BaseGeometry = self.preferred_lines
         elif not self.permissible_zones.is_empty:
             search_geometry = self.permissible_zones
         else:
-            # No usable geometry; fall back deterministically to the IP position.
             join = self.ip
             return self._target.new_in_same_map(join.x, join.y)
 
-        join, _ = shapely.ops.nearest_points(search_geometry, self.ip)
-        return self._target.new_in_same_map(join.x, join.y)
+        nearest_join, _ = shapely.ops.nearest_points(search_geometry, self.ip)
+        candidates = [nearest_join, *_sample_geometry_points(search_geometry, count=12)]
+
+        def score(pt: ShapelyPoint) -> float:
+            dcs_pt = self._target.new_in_same_map(pt.x, pt.y)
+            return segment_exposure_score(
+                self._home_dcs,
+                dcs_pt,
+                self._coalition,
+                self.enemy_cp_poly,
+                threat_zone=self.threat_zone,
+            ) + segment_exposure_score(
+                dcs_pt,
+                self._ip_dcs,
+                self._coalition,
+                self.enemy_cp_poly,
+                threat_zone=self.threat_zone,
+            )
+
+        best = min(candidates, key=score)
+        return self._target.new_in_same_map(best.x, best.y)

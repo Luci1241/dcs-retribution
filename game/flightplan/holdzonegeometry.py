@@ -6,6 +6,7 @@ import shapely.ops
 from dcs import Point
 from shapely.geometry import MultiPolygon, Point as ShapelyPoint, Polygon
 
+from game.flightplan.corridor import as_multipolygon, enemy_control_point_buffer
 from game.utils import nautical_miles
 
 if TYPE_CHECKING:
@@ -30,6 +31,8 @@ class HoldZoneGeometry:
         theater: ConflictTheater,
     ) -> None:
         self._target = target
+        self._home_dcs = home
+        self._hold_distance = coalition.doctrine.hold_distance
         # Hold points are placed one of two ways. Either approach guarantees:
         #
         # * Safe hold point.
@@ -41,17 +44,13 @@ class HoldZoneGeometry:
         #    also keeps the hold point close to the departure airfield.
         #
         # 2. Alternatively, if the entire home zone is excluded by the above criteria,
-        #    as neat the departure airfield as possible within a minimum distance from
-        #    the join point, with a restricted turn angle at the join point. This
-        #    handles the case where we need to backtrack from the departure airfield and
-        #    the join point to place the hold point, but the turn angle limit restricts
-        #    the maximum distance of the backtrack while maintaining the direction of
-        #    the flight plan.
+        #    as near the departure airfield as possible within a minimum distance from
+        #    the join point, with a restricted turn angle at the join point.
         self.threat_zone = coalition.opponent.threat_zone.all
+        self.enemy_cp_poly = enemy_control_point_buffer(coalition, exclude_near=home)
         self.home = ShapelyPoint(home.x, home.y)
 
         self.join = ShapelyPoint(join.x, join.y)
-
         self.join_bubble = self.join.buffer(coalition.doctrine.push_distance.meters)
 
         join_to_target_distance = join.distance_to_point(target)
@@ -59,20 +58,9 @@ class HoldZoneGeometry:
             join_to_target_distance
         )
 
-        self.home_bubble = self.home.buffer(coalition.doctrine.hold_distance.meters)
-
-        excluded_zones = shapely.ops.unary_union(
-            [self.join_bubble, self.target_bubble, self.threat_zone]
-        )
-        if not isinstance(excluded_zones, MultiPolygon):
-            excluded_zones = MultiPolygon([excluded_zones])
-        self.excluded_zones = excluded_zones
+        self.home_bubble = self.home.buffer(self._hold_distance.meters)
 
         join_heading = ip.heading_between_point(join)
-
-        # Arbitrarily large since this is later constrained by the map boundary, and
-        # we'll be picking a location close to the IP anyway. Just used to avoid real
-        # distance calculations to project to the map edge.
         large_distance = nautical_miles(400).meters
         turn_limit = 40
         join_limit_ccw = join.point_from_heading(
@@ -81,7 +69,6 @@ class HoldZoneGeometry:
         join_limit_cw = join.point_from_heading(
             join_heading + turn_limit, large_distance
         )
-
         join_direction_limit_wedge = Polygon(
             [
                 (join.x, join.y),
@@ -89,21 +76,53 @@ class HoldZoneGeometry:
                 (join_limit_cw.x, join_limit_cw.y),
             ]
         )
-
-        permissible_zones = (
-            coalition.nav_mesh.map_bounds(theater)
-            .intersection(join_direction_limit_wedge)
-            .difference(self.excluded_zones)
-            .difference(self.home_bubble)
+        map_wedge = coalition.nav_mesh.map_bounds(theater).intersection(
+            join_direction_limit_wedge
         )
-        if not isinstance(permissible_zones, MultiPolygon):
-            permissible_zones = MultiPolygon([permissible_zones])
-        self.permissible_zones = permissible_zones
+
+        # Tier 1: Avoid threat_zone AND enemy CP standoff buffer.
+        excluded_tier1 = as_multipolygon(
+            shapely.ops.unary_union(
+                [
+                    self.join_bubble,
+                    self.target_bubble,
+                    self.threat_zone,
+                    self.enemy_cp_poly,
+                ]
+            )
+        )
+        permissible_tier1 = as_multipolygon(
+            map_wedge.difference(excluded_tier1).difference(self.home_bubble)
+        )
+        preferred_tier1 = self.home_bubble.boundary.difference(excluded_tier1)
+
+        if not preferred_tier1.is_empty or not permissible_tier1.is_empty:
+            self.excluded_zones: MultiPolygon = excluded_tier1
+            self.permissible_zones: MultiPolygon = permissible_tier1
+            self.preferred_lines = preferred_tier1
+            return
+
+        # Tier 2: Original upstream behavior (ignore enemy CP buffer).
+        self.excluded_zones = as_multipolygon(
+            shapely.ops.unary_union(
+                [self.join_bubble, self.target_bubble, self.threat_zone]
+            )
+        )
+        self.permissible_zones = as_multipolygon(
+            map_wedge.difference(self.excluded_zones).difference(self.home_bubble)
+        )
         self.preferred_lines = self.home_bubble.boundary.difference(self.excluded_zones)
 
     def find_best_hold_point(self) -> Point:
-        if self.preferred_lines.is_empty:
-            hold, _ = shapely.ops.nearest_points(self.permissible_zones, self.home)
-        else:
+        if not self.preferred_lines.is_empty:
             hold, _ = shapely.ops.nearest_points(self.preferred_lines, self.join)
-        return self._target.new_in_same_map(hold.x, hold.y)
+            return self._target.new_in_same_map(hold.x, hold.y)
+        if not self.permissible_zones.is_empty:
+            hold, _ = shapely.ops.nearest_points(self.permissible_zones, self.home)
+            return self._target.new_in_same_map(hold.x, hold.y)
+
+        # Tier 3 (SM-6 / SA-5 crash guard): hold opposite target from home.
+        away_heading = self._target.heading_between_point(self._home_dcs)
+        return self._home_dcs.point_from_heading(
+            away_heading, self._hold_distance.meters
+        )

@@ -8,10 +8,13 @@ from game.data.weapons import Weapon, WeaponType
 from qt_ui.windows.mission.flight.payload.loadout_helpers import (
     WEAPON_CATEGORIES,
     allowed_ui_loadouts_for_aircraft,
+    build_weapon_menu_tree,
     categorize_weapon,
+    extract_weapon_family,
     format_pylon_label,
     group_weapons_by_category,
     user_and_retribution_payload_names,
+    weapon_menu_path,
 )
 
 
@@ -177,3 +180,51 @@ return unitPayloads
     ):
         fallback_result = allowed_ui_loadouts_for_aircraft(empty_aircraft)
         assert [lo.name for lo in fallback_result] == ["DCS Stock Preset"]
+
+
+def test_weapon_menu_tree_cascades_like_dcs_me() -> None:
+    stores = [
+        _fake_weapon("GBU-10 - 2000lb Laser Guided Bomb", "{GBU10}", WeaponType.LGB),
+        _fake_weapon("BRU-61/A with 1 x GBU-53/B SDB II", "{SDB2_1}"),
+        _fake_weapon("BRU-61/A with 2 x GBU-53/B SDB II", "{SDB2_2}"),
+        _fake_weapon("BRU-61/A with 3 x GBU-53/B SDB II", "{SDB2_3}"),
+        _fake_weapon("BRU-61/A with 4 x GBU-53/B SDB II", "{SDB2_4}"),
+        _fake_weapon(
+            "BDU-50LGB - 500lb Laser Guided Inert Practice Bomb LD", "{BDU50}"
+        ),
+        _fake_weapon("CBU-97 - 10 x SFW Cluster Bomb", "{CBU97}"),
+        _fake_weapon("AIM-260A - Active Radar AAM", "{AIM260_1}"),
+        _fake_weapon("AMBER 2x AIM-260A - Active Radar AAM", "{AIM260_2}"),
+        _fake_weapon("AN/AAQ-33 - Advanced Targeting Pod", "{AAQ33}", WeaponType.TGP),
+        _fake_weapon("ALQ-184 - ECM Pod", "{ALQ184}", WeaponType.JAMMER),
+    ]
+
+    assert weapon_menu_path(stores[5]) == ("BOMBS", "Training")
+    assert extract_weapon_family(stores[1]) == "GBU-53/B SDB II"
+    assert extract_weapon_family(stores[8]) == "AIM-260A"
+
+    tree = build_weapon_menu_tree(stores)
+    by_top = {node.label: node for node in tree}
+    assert list(by_top.keys()) == ["AA MISSILES", "BOMBS", "PODS"]
+
+    aa_items = {node.label: node for node in by_top["AA MISSILES"].children}
+    assert "AIM-260A (2)" in aa_items
+    assert len(aa_items["AIM-260A (2)"].children) == 2
+
+    bombs_by_sub = {node.label: node for node in by_top["BOMBS"].children}
+    assert list(bombs_by_sub.keys()) == ["CBU", "GBU", "Training"]
+
+    gbu_by_label = {node.label: node for node in bombs_by_sub["GBU"].children}
+    # Single-variant GBU-10 stays flat; 4-variant SDB II collapses into submenu.
+    assert "GBU-10 - 2000lb Laser Guided Bomb" in gbu_by_label
+    assert gbu_by_label["GBU-10 - 2000lb Laser Guided Bomb"].weapon is not None
+    assert "GBU-53/B SDB II (4)" in gbu_by_label
+    assert [c.label for c in gbu_by_label["GBU-53/B SDB II (4)"].children] == [
+        "BRU-61/A with 1 x GBU-53/B SDB II",
+        "BRU-61/A with 2 x GBU-53/B SDB II",
+        "BRU-61/A with 3 x GBU-53/B SDB II",
+        "BRU-61/A with 4 x GBU-53/B SDB II",
+    ]
+
+    pods_by_sub = {node.label: node for node in by_top["PODS"].children}
+    assert list(pods_by_sub.keys()) == ["Targeting / NAV", "EW / ECM"]
