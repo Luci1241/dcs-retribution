@@ -11,7 +11,7 @@ from dcs import Point
 
 from game.flightplan import HoldZoneGeometry
 from game.theater import MissionTarget
-from game.utils import nautical_miles, Speed, feet
+from game.utils import meters, nautical_miles, Speed, feet
 from .flightplan import FlightPlan
 from .formation import FormationFlightPlan, FormationLayout
 from .ibuilder import IBuilder
@@ -190,15 +190,22 @@ class FormationAttackBuilder(IBuilder[FlightPlanT, LayoutT], ABC):
                 )
             )
 
+        target_dist = meters(
+            self.flight.departure.position.distance_to_point(
+                self.flight.package.target.position
+            )
+        )
+        transit_altitude = builder.get_transit_cruise_altitude(target_dist)
+
         hold = None
         if not self.flight.is_helo:
-            hold = builder.hold(self._hold_point())
+            hold = builder.hold(self._hold_point(), transit_altitude)
         join_pos = self.package.waypoints.join
         if self.flight.is_helo:
             join_pos = self.package.waypoints.ingress
             join_pos = WaypointBuilder.perturb(join_pos, feet(500))
-        join = builder.join(join_pos)
-        split = builder.split(self._get_split())
+        join = builder.join(join_pos, transit_altitude)
+        split = builder.split(self._get_split(), transit_altitude)
         refuel = self._build_refuel(builder)
 
         ingress = builder.ingress(
@@ -213,12 +220,15 @@ class FormationAttackBuilder(IBuilder[FlightPlanT, LayoutT], ABC):
 
         lineup = None
         if self.flight.flight_type == FlightType.STRIKE:
-            hdg = self.package.target.position.heading_between_point(ingress.position)
+            target_pos = self.package.target.position
+            hdg = target_pos.heading_between_point(ingress.position)
             pos = ingress.position.point_from_heading(hdg, nautical_miles(10).meters)
-            lineup = builder.nav(pos, builder.get_combat_altitude)
+            if join.position.distance_to_point(target_pos) > (
+                pos.distance_to_point(target_pos) + nautical_miles(2).meters
+            ):
+                lineup = builder.nav(pos, builder.get_combat_altitude)
 
         is_helo = self.flight.is_helo
-        ingress_egress_altitude = builder.get_combat_altitude
         use_agl_ingress_egress = is_helo
 
         return FormationAttackLayout(
@@ -227,7 +237,7 @@ class FormationAttackBuilder(IBuilder[FlightPlanT, LayoutT], ABC):
             nav_to=builder.nav_path(
                 hold.position if hold else self.flight.departure.position,
                 join.position if join else ingress.position,
-                ingress_egress_altitude,
+                transit_altitude,
                 use_agl_ingress_egress,
             ),
             join=join,
@@ -240,7 +250,7 @@ class FormationAttackBuilder(IBuilder[FlightPlanT, LayoutT], ABC):
             nav_from=builder.nav_path(
                 refuel.position if refuel else split.position,
                 self.flight.arrival.position,
-                ingress_egress_altitude,
+                transit_altitude,
                 use_agl_ingress_egress,
             ),
             arrival=builder.land(self.flight.arrival),

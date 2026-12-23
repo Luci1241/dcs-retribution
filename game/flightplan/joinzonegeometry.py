@@ -18,6 +18,7 @@ from game.flightplan.corridor import (
     enemy_control_point_buffer,
     segment_exposure_score,
 )
+from game.navmesh import NavMeshError
 from game.utils import nautical_miles
 
 if TYPE_CHECKING:
@@ -156,12 +157,107 @@ class JoinZoneGeometry:
         self.permissible_zones: MultiPolygon = permissible
         self.preferred_lines: MultiLineString = preferred
 
+    def _path_aligned_join_point(self) -> Point | None:
+        """Pick a JOIN along the home -> IP path that monotonically closes on target."""
+        home_to_target = self._home_dcs.distance_to_point(self._target)
+        ip_to_target = self._ip_dcs.distance_to_point(self._target)
+        min_from_target = ip_to_target + nautical_miles(20).meters
+        max_from_target = (
+            home_to_target - nautical_miles(15).meters
+            if home_to_target > ip_to_target + nautical_miles(35).meters
+            else None
+        )
+
+        nav_mesh = self._coalition.nav_mesh
+        path: list[Point] = [self._home_dcs, self._ip_dcs]
+        if hasattr(nav_mesh, "shortest_path"):
+            try:
+                solved = nav_mesh.shortest_path(self._home_dcs, self._ip_dcs)
+                if len(solved) >= 2:
+                    path = solved
+            except NavMeshError:
+                pass
+
+        seg_lengths = [a.distance_to_point(b) for a, b in zip(path, path[1:])]
+        total_len = sum(seg_lengths)
+        if total_len <= 0:
+            return None
+
+        def point_at_fraction(frac: float) -> Point:
+            dist_left = total_len * frac
+            for a, b, seg_len in zip(path, path[1:], seg_lengths):
+                if seg_len <= 0:
+                    continue
+                if dist_left <= seg_len:
+                    hdg = a.heading_between_point(b)
+                    return a.point_from_heading(hdg, dist_left)
+                dist_left -= seg_len
+            return path[-1]
+
+        candidates: list[Point] = []
+        for frac in (0.55, 0.50, 0.60, 0.45, 0.65, 0.40, 0.70, 0.35):
+            pt = point_at_fraction(frac)
+            d_tgt = pt.distance_to_point(self._target)
+            if d_tgt <= min_from_target:
+                continue
+            if max_from_target is not None and d_tgt >= max_from_target:
+                continue
+            candidates.append(pt)
+
+        if not candidates:
+            return None
+
+        def score(dcs_pt: Point) -> float:
+            return segment_exposure_score(
+                self._home_dcs,
+                dcs_pt,
+                self._coalition,
+                self.enemy_cp_poly,
+                threat_zone=self.threat_zone,
+            ) + segment_exposure_score(
+                dcs_pt,
+                self._ip_dcs,
+                self._coalition,
+                self.enemy_cp_poly,
+                threat_zone=self.threat_zone,
+            )
+
+        tier1 = [
+            pt
+            for pt in candidates
+            if (
+                self.threat_zone.is_empty
+                or not self.threat_zone.intersects(ShapelyPoint(pt.x, pt.y))
+            )
+            and (
+                self.enemy_cp_poly.is_empty
+                or not self.enemy_cp_poly.intersects(ShapelyPoint(pt.x, pt.y))
+            )
+        ]
+        if tier1:
+            return min(tier1, key=score)
+
+        tier2 = [
+            pt
+            for pt in candidates
+            if self.enemy_cp_poly.is_empty
+            or not self.enemy_cp_poly.intersects(ShapelyPoint(pt.x, pt.y))
+        ]
+        if tier2:
+            return min(tier2, key=score)
+
+        return min(candidates, key=score)
+
     def find_best_join_point(self) -> Point:
         if not self.preferred_lines.is_empty:
             search_geometry: BaseGeometry = self.preferred_lines
         elif not self.permissible_zones.is_empty:
             search_geometry = self.permissible_zones
         else:
+            # Tier 4: Path-aligned monotonic JOIN before collapsing onto IP.
+            aligned = self._path_aligned_join_point()
+            if aligned is not None:
+                return aligned
             join = self.ip
             return self._target.new_in_same_map(join.x, join.y)
 

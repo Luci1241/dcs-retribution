@@ -73,6 +73,18 @@ class WaypointBuilder:
     def get_combat_altitude(self) -> Distance:
         return self.get_altitude(self.flight.unit_type.preferred_combat_altitude)
 
+    def get_transit_cruise_altitude(self, target_distance: Distance) -> Distance:
+        """Step fast jets up to FL280-320 for long-range transits (> 80 nm)."""
+        if self.is_helo:
+            return self.get_combat_altitude
+        if target_distance <= nautical_miles(80):
+            return self.get_cruise_altitude
+        patrol_alt = self.flight.unit_type.preferred_patrol_altitude
+        if patrol_alt >= feet(24000):
+            desired = max(feet(28000), patrol_alt)
+            return self.get_altitude(desired)
+        return self.get_cruise_altitude
+
     def get_altitude(self, alt: Distance) -> Distance:
         randomized_alt = feet(round(alt.feet + self.flight.plane_altitude_offset))
         altitude = max(
@@ -183,32 +195,41 @@ class WaypointBuilder:
             only_for_player=True,
         )
 
-    def hold(self, position: Point) -> FlightWaypoint:
+    def hold(
+        self, position: Point, altitude: Optional[Distance] = None
+    ) -> FlightWaypoint:
+        alt = (
+            (self.get_cruise_altitude if self.is_helo else self.get_combat_altitude)
+            if altitude is None
+            else altitude
+        )
         alt_type: AltitudeReference = "BARO"
-        if self.is_helo or self.get_combat_altitude.feet <= AGL_TRANSITION_ALT:
+        if self.is_helo or alt.feet <= AGL_TRANSITION_ALT:
             alt_type = "RADIO"
 
         return FlightWaypoint(
             "HOLD",
             FlightWaypointType.LOITER,
             position,
-            # TODO: dedicated altitude setting for holding
-            self.get_cruise_altitude if self.is_helo else self.get_combat_altitude,
+            alt,
             alt_type,
             description="Wait until push time",
             pretty_name="Hold",
         )
 
-    def join(self, position: Point) -> FlightWaypoint:
+    def join(
+        self, position: Point, altitude: Optional[Distance] = None
+    ) -> FlightWaypoint:
+        alt = self.get_cruise_altitude if altitude is None else altitude
         alt_type: AltitudeReference = "BARO"
-        if self.is_helo or self.get_cruise_altitude.feet <= AGL_TRANSITION_ALT:
+        if self.is_helo or alt.feet <= AGL_TRANSITION_ALT:
             alt_type = "RADIO"
 
         return FlightWaypoint(
             "JOIN",
             FlightWaypointType.JOIN,
             position,
-            self.get_cruise_altitude,
+            alt,
             alt_type,
             description="Rendezvous with package",
             pretty_name="Join",
@@ -229,16 +250,19 @@ class WaypointBuilder:
             pretty_name="Refuel",
         )
 
-    def split(self, position: Point) -> FlightWaypoint:
+    def split(
+        self, position: Point, altitude: Optional[Distance] = None
+    ) -> FlightWaypoint:
+        alt = self.get_combat_altitude if altitude is None else altitude
         alt_type: AltitudeReference = "BARO"
-        if self.is_helo or self.get_combat_altitude.feet <= AGL_TRANSITION_ALT:
+        if self.is_helo or alt.feet <= AGL_TRANSITION_ALT:
             alt_type = "RADIO"
 
         return FlightWaypoint(
             "SPLIT",
             FlightWaypointType.SPLIT,
             position,
-            self.get_combat_altitude,
+            alt,
             alt_type,
             description="Depart from package",
             pretty_name="Split",

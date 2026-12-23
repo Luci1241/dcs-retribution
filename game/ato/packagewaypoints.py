@@ -74,9 +74,12 @@ class PackageWaypoints:
 
         best_ip = baseline_ip
         best_score = baseline_score
-        for deg in range(0, 360, 30):
+        target_dist = origin.distance_to_point(target)
+        for deg in range(0, 360, 15):
             cand = target.point_from_heading(deg, standoff)
             cand_sh = ShapelyPoint(cand.x, cand.y)
+            if origin.distance_to_point(cand) > target_dist:
+                continue
             if not air_defenses.is_empty and air_defenses.intersects(cand_sh):
                 continue
             if not enemy_cp_poly.is_empty and enemy_cp_poly.intersects(cand_sh):

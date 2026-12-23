@@ -7,6 +7,7 @@ from dcs.mapping import Point
 from dcs.terrain import Caucasus
 from shapely.geometry import MultiPolygon, Point as ShapelyPoint, Polygon
 
+from game.ato.flightplans.waypointbuilder import WaypointBuilder
 from game.coalition import Coalition
 from game.data.doctrine import ALL_DOCTRINES
 from game.flightplan.corridor import enemy_control_point_buffer
@@ -14,7 +15,7 @@ from game.flightplan.holdzonegeometry import HoldZoneGeometry
 from game.flightplan.joinzonegeometry import JoinZoneGeometry
 from game.flightplan.refuelzonegeometry import RefuelZoneGeometry
 from game.theater import ConflictTheater, Player
-from game.utils import nautical_miles
+from game.utils import feet, nautical_miles
 
 
 def _make_stub_coalition(
@@ -106,3 +107,75 @@ def test_hold_and_join_survive_giant_sm6_threat_bubble() -> None:
     ).find_best_hold_point()
     assert hold is not None
     assert hold.distance_to_point(home) >= nautical_miles(5).meters
+
+
+def test_path_aligned_join_does_not_collapse_onto_flank_ip() -> None:
+    terrain = Caucasus()
+    home = Point(0, 0, terrain)
+    target = Point(0, nautical_miles(250).meters, terrain)
+    # Flank IP 45 nm west of target: wedge along target -> IP points west and misses ring.
+    flank_ip = Point(-nautical_miles(45).meters, nautical_miles(250).meters, terrain)
+    coalition, _ = _make_stub_coalition(terrain, [], MultiPolygon([]))
+
+    join = JoinZoneGeometry(target, home, flank_ip, coalition).find_best_join_point()
+    # JOIN must sit well ahead of IP (and closer to target than home).
+    assert (
+        join.distance_to_point(target)
+        > flank_ip.distance_to_point(target) + nautical_miles(20).meters
+    )
+    assert join.distance_to_point(target) < home.distance_to_point(target)
+
+
+def test_transit_cruise_altitude_option_a_rules() -> None:
+    modern = next(d for d in ALL_DOCTRINES if d.name == "modern")
+    coldwar = next(d for d in ALL_DOCTRINES if d.name == "coldwar")
+    ww2 = next(d for d in ALL_DOCTRINES if d.name == "ww2")
+
+    def make_builder(
+        doctrine: Any,
+        *,
+        is_helo: bool = False,
+        cruise_ft: float = 20000,
+        patrol_ft: float = 24000,
+        combat_ft: float = 20000,
+        offset_ft: float = 0,
+    ) -> WaypointBuilder:
+        unit_type = SimpleNamespace(
+            preferred_cruise_altitude=feet(cruise_ft),
+            preferred_patrol_altitude=feet(patrol_ft),
+            preferred_combat_altitude=feet(combat_ft),
+        )
+        coalition = SimpleNamespace(
+            doctrine=doctrine,
+            opponent=SimpleNamespace(threat_zone=None),
+            nav_mesh=None,
+            bullseye=None,
+            game=SimpleNamespace(settings=SimpleNamespace(heli_combat_alt_agl=150)),
+        )
+        flight = SimpleNamespace(
+            coalition=coalition,
+            is_helo=is_helo,
+            unit_type=unit_type,
+            plane_altitude_offset=offset_ft,
+        )
+        return WaypointBuilder(cast(Any, flight))
+
+    hornet = make_builder(modern, patrol_ft=24000)
+    assert hornet.get_transit_cruise_altitude(nautical_miles(60)) == feet(20000)
+    assert hornet.get_transit_cruise_altitude(nautical_miles(200)) == feet(28000)
+
+    eagle_ex = make_builder(modern, patrol_ft=32000, offset_ft=1000)
+    assert eagle_ex.get_transit_cruise_altitude(nautical_miles(200)) == feet(33000)
+
+    a10 = make_builder(modern, cruise_ft=15000, patrol_ft=11000, combat_ft=10000)
+    assert a10.get_transit_cruise_altitude(nautical_miles(200)) == feet(15000)
+
+    helo = make_builder(modern, is_helo=True, patrol_ft=10000)
+    assert helo.get_transit_cruise_altitude(nautical_miles(200)) == feet(150)
+
+    assert make_builder(coldwar, patrol_ft=32000).get_transit_cruise_altitude(
+        nautical_miles(200)
+    ) == feet(25000)
+    assert make_builder(ww2, patrol_ft=32000).get_transit_cruise_altitude(
+        nautical_miles(200)
+    ) == feet(10000)
