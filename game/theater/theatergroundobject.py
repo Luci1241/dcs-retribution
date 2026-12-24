@@ -95,15 +95,33 @@ class TheaterGroundObject(MissionTarget, SidcDescribable, ABC):
         state.setdefault("rebuild_ready_turn", None)
         self.__dict__.update(state)
 
-    def update_destruction_timer(self, current_turn: int) -> None:
-        """Stamp destroyed TGOs with a random 4-6 turn rebuild delay; clear if alive."""
+    def update_destruction_timer(
+        self, current_turn: int, min_turns: int = 6, max_turns: int = 9
+    ) -> None:
+        """Stamp destroyed TGOs with a random rebuild delay; clear if alive."""
+        lo = min(min_turns, max_turns)
+        hi = max(min_turns, max_turns)
         if self.is_dead and self.unit_count > 0:
             if self.destroyed_on_turn is None:
                 self.destroyed_on_turn = current_turn
-                self.rebuild_ready_turn = current_turn + random.randint(4, 6)
+                self.rebuild_ready_turn = current_turn + random.randint(lo, hi)
         else:
             self.destroyed_on_turn = None
             self.rebuild_ready_turn = None
+
+    def update_unit_repair_timers(
+        self, current_turn: int, min_turns: int = 3, max_turns: int = 6
+    ) -> None:
+        """Stamp dead repairable units in living damaged TGOs with a repair delay."""
+        lo = min(min_turns, max_turns)
+        hi = max(min_turns, max_turns)
+        tgo_dead = self.is_dead
+        for unit in self.units:
+            if unit.alive:
+                unit.repair_ready_turn = None
+            elif not tgo_dead and unit.repairable:
+                if getattr(unit, "repair_ready_turn", None) is None:
+                    unit.repair_ready_turn = current_turn + random.randint(lo, hi)
 
     @property
     def sidc_status(self) -> Status:

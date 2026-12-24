@@ -10,19 +10,33 @@ from dcs.terrain import Caucasus
 
 from game.data.units import UnitClass
 from game.game import Game
-from game.procurement import ProcurementAi
+from game.procurement import ProcurementAi, _describe_tgo_type
 from game.theater import Player
+from game.theater.theatergroup import SceneryUnit, TheaterUnit
 from game.theater.theatergroundobject import SamGroundObject, TheaterGroundObject
 
 
 def _fake_unit(
-    price: int, alive: bool, pos: Point, *, repairable: bool = True
+    price: int,
+    alive: bool,
+    pos: Point,
+    *,
+    repairable: bool = True,
+    repair_ready_turn: int | None = None,
+    name: str = "",
+    display_name: str = "",
 ) -> SimpleNamespace:
     return SimpleNamespace(
         alive=alive,
         repairable=repairable,
+        repair_ready_turn=repair_ready_turn,
         position=pos,
-        unit_type=SimpleNamespace(price=price) if price > 0 else None,
+        name=name,
+        unit_type=(
+            SimpleNamespace(price=price, display_name=display_name or name)
+            if price > 0
+            else None
+        ),
         revive=lambda _events: None,
     )
 
@@ -60,14 +74,22 @@ def _fake_tgo(
     def _dead_units() -> list[SimpleNamespace]:
         return [u for u in units if not u.alive]
 
-    def _update_timer(turn: int) -> None:
-        TheaterGroundObject.update_destruction_timer(cast(Any, proxy), turn)
+    def _update_timer(turn: int, min_turns: int = 6, max_turns: int = 9) -> None:
+        TheaterGroundObject.update_destruction_timer(
+            cast(Any, proxy), turn, min_turns, max_turns
+        )
+
+    def _update_unit_timers(turn: int, min_turns: int = 3, max_turns: int = 6) -> None:
+        TheaterGroundObject.update_unit_repair_timers(
+            cast(Any, proxy), turn, min_turns, max_turns
+        )
 
     tgo.units = units
     tgo.unit_count = len(units)
     tgo.groups = [SimpleNamespace(units=units)]
     tgo.invalidate_threat_poly = lambda: None
     tgo.update_destruction_timer = _update_timer
+    tgo.update_unit_repair_timers = _update_unit_timers
     setattr(tgo, "__str__", lambda: category)
 
     class _Proxy:
@@ -131,6 +153,12 @@ def _make_stub_game(
             auto_procurement_balance_red=50,
             frontline_reserves_factor_red=100,
             reserves_procurement_target_red=10,
+            opfor_max_tgo_rebuilds_per_turn=2,
+            opfor_max_tgo_unit_repairs_per_turn=3,
+            opfor_tgo_repair_min_turns=3,
+            opfor_tgo_repair_max_turns=6,
+            opfor_tgo_rebuild_min_turns=6,
+            opfor_tgo_rebuild_max_turns=9,
         ),
         air_wing_for=lambda _p: air_wing,
         coalition_for=lambda _p: coalition,
@@ -141,7 +169,7 @@ def _make_stub_game(
     return cast(Game, game), messages, cleared
 
 
-def test_tgo_destruction_timer_random_4_to_6_and_legacy_setstate() -> None:
+def test_tgo_destruction_timer_random_6_to_9_and_legacy_setstate() -> None:
     obj = object.__new__(SamGroundObject)
     TheaterGroundObject.__setstate__(obj, {"groups": []})
     assert obj.destroyed_on_turn is None
@@ -164,21 +192,31 @@ def test_tgo_destruction_timer_random_4_to_6_and_legacy_setstate() -> None:
 
     obj.groups = [cast(Any, _StubGroup([u]))]
 
-    with patch("random.randint", return_value=5):
+    with patch("random.randint", return_value=7):
         obj.update_destruction_timer(20)
     assert obj.destroyed_on_turn == 20
-    assert obj.rebuild_ready_turn == 25
+    assert obj.rebuild_ready_turn == 27
 
     # Subsequent turns do not push out the timer.
-    with patch("random.randint", return_value=6):
+    with patch("random.randint", return_value=9):
         obj.update_destruction_timer(21)
-    assert obj.rebuild_ready_turn == 25
+    assert obj.rebuild_ready_turn == 27
 
     # Reviving clears the timer.
     u.alive = True
-    obj.update_destruction_timer(26)
+    obj.update_destruction_timer(28)
     assert obj.destroyed_on_turn is None
     assert obj.rebuild_ready_turn is None
+
+
+def test_theater_unit_legacy_setstate_and_scenery_unit() -> None:
+    unit = object.__new__(TheaterUnit)
+    unit.__setstate__({"alive": False})
+    assert unit.repair_ready_turn is None
+
+    scenery = object.__new__(SceneryUnit)
+    scenery.__setstate__({"alive": False})
+    assert scenery.repair_ready_turn is None
 
 
 def test_opfor_spending_priority_ground_then_air_then_destroyed_armor_then_aa() -> None:
@@ -193,7 +231,7 @@ def test_opfor_spending_priority_ground_then_air_then_destroyed_armor_then_aa() 
         pos_dam_armor,
         [
             _fake_unit(20, alive=True, pos=pos_dam_armor),
-            _fake_unit(20, alive=False, pos=pos_dam_armor),
+            _fake_unit(20, alive=False, pos=pos_dam_armor, repair_ready_turn=20),
         ],
         None,
     )
@@ -494,3 +532,238 @@ def test_blue_procurement_does_not_auto_replace_tgos() -> None:
     leftover = ai.spend_tgo_budget(500)
     assert leftover == 500
     assert dead_aa.is_dead
+
+
+def test_partial_sa5_sr_kill_obeys_multi_turn_repair_cooldown() -> None:
+    terrain = Caucasus()
+    pos = Point(5000, 0, terrain)
+    sr = _fake_unit(
+        16,
+        alive=False,
+        pos=pos,
+        name="SAM SA-5 S-200 ST-68U 'Tin Shield' SR",
+    )
+    tr = _fake_unit(
+        18,
+        alive=True,
+        pos=pos,
+        name="SAM SA-5 S-200 'Square Pair' TR",
+    )
+    ln = _fake_unit(
+        12,
+        alive=True,
+        pos=pos,
+        name="SAM SA-5 S-200 'Gammon' LN",
+    )
+    sa5 = _fake_tgo("NARWHAL", "aa", pos, [sr, tr, ln], None)
+    game, messages, _cleared = _make_stub_game(turn=20, red_tgos=[sa5])
+    faction = cast(Any, SimpleNamespace(frontline_units=[], artillery_units=[]))
+    ai = ProcurementAi(game, Player.RED, faction, False, True, False)
+
+    # First turn after SR kill: stamped with 3-6 turn wait, NOT repaired immediately.
+    with patch("random.randint", return_value=4):
+        leftover = ai.spend_tgo_budget(1000)
+    assert leftover == 1000
+    assert not sr.alive
+    assert sr.repair_ready_turn == 24
+    assert any("Pending: 1 unit repair(s) (next T24)" in m for m in messages)
+
+    # Intermediate turn: SR stays dead; a newly killed TR gets its own full cooldown.
+    tr.alive = False
+    game.turn = 22
+    with patch("random.randint", return_value=5):
+        leftover = ai.spend_tgo_budget(1000)
+    assert leftover == 1000
+    assert not sr.alive
+    assert not tr.alive
+    assert sr.repair_ready_turn == 24
+    assert tr.repair_ready_turn == 27
+
+    # Turn 24: SR repairs with (SA-5) label and clears cooldown; TR still waits until T27.
+    game.turn = 24
+    leftover = ai.spend_tgo_budget(1000)
+    assert leftover == 984
+    assert sr.alive
+    assert sr.repair_ready_turn is None
+    assert not tr.alive
+    assert tr.repair_ready_turn == 27
+    assert any(
+        "OPFOR repaired 1 unit(s) at NARWHAL (RED CP) (SA-5)" in m for m in messages
+    )
+
+
+def test_opfor_per_turn_caps_for_unit_repairs_and_site_rebuilds() -> None:
+    terrain = Caucasus()
+    pos = Point(5000, 0, terrain)
+
+    # 5 ready dead units across two living sites; cap = 3 unit repairs/turn.
+    site_a = _fake_tgo(
+        "SITE_A",
+        "aa",
+        pos,
+        [
+            _fake_unit(50, alive=True, pos=pos, name="SA-15 Tor"),
+            _fake_unit(
+                40, alive=False, pos=pos, repair_ready_turn=20, name="SA-15 Tor"
+            ),
+            _fake_unit(
+                30, alive=False, pos=pos, repair_ready_turn=20, name="SA-15 Tor"
+            ),
+        ],
+        None,
+    )
+    site_b = _fake_tgo(
+        "SITE_B",
+        "aa",
+        Point(6000, 0, terrain),
+        [
+            _fake_unit(50, alive=True, pos=pos, name="SA-15 Tor"),
+            _fake_unit(
+                25, alive=False, pos=pos, repair_ready_turn=20, name="SA-15 Tor"
+            ),
+            _fake_unit(
+                20, alive=False, pos=pos, repair_ready_turn=20, name="SA-15 Tor"
+            ),
+            _fake_unit(
+                15, alive=False, pos=pos, repair_ready_turn=20, name="SA-15 Tor"
+            ),
+        ],
+        None,
+    )
+
+    # 4 ready destroyed sites; cap = 2 full site rebuilds/turn.
+    dead_sites = [
+        _fake_tgo(
+            f"DEAD_{i}",
+            "aa",
+            Point(7000 + i * 500, 0, terrain),
+            [_fake_unit(10, alive=False, pos=pos, name="SA-11 Buk")],
+            None,
+            destroyed_on_turn=10,
+            rebuild_ready_turn=20,
+        )
+        for i in range(4)
+    ]
+
+    game, messages, _cleared = _make_stub_game(
+        turn=20, red_tgos=[site_a, site_b, *dead_sites]
+    )
+    faction = cast(Any, SimpleNamespace(frontline_units=[], artillery_units=[]))
+    ai = ProcurementAi(game, Player.RED, faction, False, True, False)
+
+    leftover = ai.spend_tgo_budget(5000)
+    repaired_count = sum(1 for u in site_a.units + site_b.units if u.alive) - 2
+    rebuilt_count = sum(1 for t in dead_sites if not t.is_dead)
+    assert repaired_count == 3
+    assert rebuilt_count == 2
+    assert leftover == 5000 - (40 + 30 + 25) - (10 + 10)
+    assert any("OPFOR rebuilt destroyed DEAD_0 (RED CP) (SA-11)" in m for m in messages)
+    assert any(
+        "Pending: 2 unit repair(s) (next T20), 2 site rebuild(s) (next T20)" in m
+        for m in messages
+    )
+
+
+def test_opfor_prioritizes_armor_t72_over_closer_aa_under_caps_and_frontline_deficit() -> (
+    None
+):
+    @dataclass(frozen=True)
+    class _StubGroundUnit:
+        price: int
+        unit_class: UnitClass
+
+    terrain = Caucasus()
+    unit_type = _StubGroundUnit(price=40, unit_class=UnitClass.TANK)
+
+    # Closer AA site (x=1000) vs farther armor site (x=9000): armor must still win.
+    closer_aa = _fake_tgo(
+        "CLOSE_AA",
+        "aa",
+        Point(1000, 0, terrain),
+        [
+            _fake_unit(50, alive=True, pos=Point(1000, 0, terrain), name="SA-15 Tor"),
+            _fake_unit(
+                50,
+                alive=False,
+                pos=Point(1000, 0, terrain),
+                repair_ready_turn=20,
+                name="SA-15 Tor",
+            ),
+        ],
+        None,
+    )
+    far_armor = _fake_tgo(
+        "FAR_T72",
+        "armor",
+        Point(9000, 0, terrain),
+        [
+            _fake_unit(20, alive=True, pos=Point(9000, 0, terrain), name="T-72B"),
+            _fake_unit(
+                20,
+                alive=False,
+                pos=Point(9000, 0, terrain),
+                repair_ready_turn=20,
+                name="T-72B",
+            ),
+        ],
+        None,
+    )
+
+    game, _messages, _cleared = _make_stub_game(
+        turn=20, red_tgos=[closer_aa, far_armor]
+    )
+    cast(Any, game).settings.opfor_max_tgo_unit_repairs_per_turn = 1
+    faction = cast(Any, SimpleNamespace(frontline_units=[], artillery_units=[]))
+    ai = ProcurementAi(game, Player.RED, faction, False, True, False)
+
+    ai.spend_tgo_budget(500)
+    assert all(u.alive for u in far_armor.units)
+    assert len(closer_aa.dead_units) == 1
+
+    # Full 100% frontline deficit protection: budget=120, deficit=120 -> 0 spent on AA repair.
+    red_cp = cast(Any, game).theater.enemy_points()[0]
+    red_cp.has_active_frontline = True
+    red_cp.has_ground_unit_source = lambda _g: True
+    red_cp.frontline_unit_count_limit = 3
+    red_cp.allocated_ground_units = lambda _t: SimpleNamespace(
+        total=0, total_value=0, all={}
+    )
+    red_cp.allocated_aircraft = lambda _p: SimpleNamespace(total_value=0)
+    cast(Any, game).coalition_for(Player.RED).transfers = SimpleNamespace()
+    faction_with_ground = cast(
+        Any,
+        SimpleNamespace(
+            frontline_units=[unit_type], artillery_units=[], all_aircrafts=[]
+        ),
+    )
+    ai_prot = ProcurementAi(game, Player.RED, faction_with_ground, False, True, False)
+    assert ai_prot.spend_tgo_budget(120) == 120
+    assert len(closer_aa.dead_units) == 1
+
+
+def test_describe_tgo_type_ignores_parenthetical_sa_hints() -> None:
+    terrain = Caucasus()
+    pos = Point(0, 0, terrain)
+    tgo_ks19 = _fake_tgo(
+        "GOSHAWK",
+        "aa",
+        pos,
+        [
+            _fake_unit(14, alive=True, pos=pos, name="SAM P19 'Flat Face' SR (SA-2/3)"),
+            _fake_unit(10, alive=True, pos=pos, name="AAA KS-19 100mm"),
+        ],
+        None,
+    )
+    assert _describe_tgo_type(tgo_ks19) == "KS-19"
+
+    tgo_sa11 = _fake_tgo(
+        "HARAMBE",
+        "aa",
+        pos,
+        [_fake_unit(30, alive=True, pos=pos, name="SAM SA-11 Buk TEL")],
+        None,
+    )
+    assert _describe_tgo_type(tgo_sa11) == "SA-11"
+
+    tgo_ewr = _fake_tgo("WATCHER", "ewr", pos, [], None)
+    assert _describe_tgo_type(tgo_ewr) == "EWR"

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 import random
+import re
 from dataclasses import dataclass
 from typing import Iterator, List, Optional, TYPE_CHECKING, Tuple
 
@@ -28,6 +29,59 @@ TGO_REPLACEMENT_PRIORITY: dict[str, int] = {
     "aa": 1,
     "ewr": 2,
 }
+
+_AA_SYSTEM_PATTERN = re.compile(
+    r"\b(SA-\d+[A-Z]?|S-\d{3}|HQ-\d+|Patriot|Hawk|Rapier|Roland|NASAMS|Pantsir|Tor|"
+    r"Tunguska|Shilka|Gepard|KS-19|ZU-23|ZSU-23-4|Avenger|Chaparral|Crotale|Bofors)\b",
+    re.IGNORECASE,
+)
+_UPPER_PREFIXES = ("sa-", "s-", "hq-", "ks-", "zu-", "zsu-")
+
+
+def _describe_tgo_type(tgo: TheaterGroundObject) -> str:
+    """Return a concise human-readable system label for Info Panel messages."""
+    if tgo.category == "ewr":
+        return "EWR"
+
+    ranked_units = sorted(
+        (u for u in tgo.units if u.unit_type is not None),
+        key=lambda u: u.unit_type.price if u.unit_type is not None else 0,
+        reverse=True,
+    )
+
+    if tgo.category == "armor":
+        for unit in ranked_units:
+            label = str(
+                getattr(unit.unit_type, "display_name", None)
+                or getattr(unit, "name", "")
+                or ""
+            ).strip()
+            if label:
+                return label
+        return "Armor"
+
+    if tgo.category == "aa":
+        for unit in ranked_units:
+            raw = str(
+                getattr(unit.unit_type, "display_name", None)
+                or getattr(unit, "name", "")
+                or ""
+            )
+            cleaned = re.sub(r"\([^)]*\)", "", raw)
+            match = _AA_SYSTEM_PATTERN.search(cleaned)
+            if match:
+                token = match.group(1)
+                if token.lower().startswith(_UPPER_PREFIXES):
+                    return token.upper()
+                return token
+        for group in getattr(tgo, "groups", ()):
+            gname = str(getattr(group, "name", "") or "")
+            m = re.search(r"\((SAM|SHORAD|AAA)\)", gname, re.IGNORECASE)
+            if m:
+                return m.group(1).upper()
+        return "AA"
+
+    return tgo.category.upper()
 
 
 @dataclass(frozen=True)
@@ -203,6 +257,32 @@ class ProcurementAi:
                 total += sq.aircraft.price * cap
         return total
 
+    def _opfor_max_rebuilds(self) -> int:
+        return int(getattr(self.game.settings, "opfor_max_tgo_rebuilds_per_turn", 2))
+
+    def _opfor_max_unit_repairs(self) -> int:
+        return int(
+            getattr(self.game.settings, "opfor_max_tgo_unit_repairs_per_turn", 3)
+        )
+
+    def _opfor_repair_turn_bounds(self) -> tuple[int, int]:
+        min_t = int(getattr(self.game.settings, "opfor_tgo_repair_min_turns", 3))
+        max_t = int(getattr(self.game.settings, "opfor_tgo_repair_max_turns", 6))
+        return min(min_t, max_t), max(min_t, max_t)
+
+    def _opfor_rebuild_turn_bounds(self) -> tuple[int, int]:
+        min_t = int(getattr(self.game.settings, "opfor_tgo_rebuild_min_turns", 6))
+        max_t = int(getattr(self.game.settings, "opfor_tgo_rebuild_max_turns", 9))
+        return min(min_t, max_t), max(min_t, max_t)
+
+    def _all_replaceable_tgos(self) -> list[TheaterGroundObject]:
+        return [
+            tgo
+            for cp in self.owned_points
+            for tgo in cp.ground_objects
+            if self._is_replaceable_tgo(tgo)
+        ]
+
     def spend_tgo_budget(self, budget: float) -> float:
         """Apply irreversible OPFOR TGO repairs and rebuilds once per turn.
 
@@ -212,6 +292,17 @@ class ProcurementAi:
         """
         if self.is_player.is_blue or self.game.turn <= 0:
             return budget
+
+        initial_budget = budget
+        repaired_units_total = 0
+        rebuilt_sites_total = 0
+
+        repair_min, repair_max = self._opfor_repair_turn_bounds()
+        rebuild_min, rebuild_max = self._opfor_rebuild_turn_bounds()
+        all_replaceable = self._all_replaceable_tgos()
+        for tgo in all_replaceable:
+            tgo.update_unit_repair_timers(self.game.turn, repair_min, repair_max)
+            tgo.update_destruction_timer(self.game.turn, rebuild_min, rebuild_max)
 
         runway_reserve = (
             RUNWAY_REPAIR_COST
@@ -224,24 +315,62 @@ class ProcurementAi:
         frontline_deficit = self._estimate_frontline_deficit()
         avail = max(0.0, budget - runway_reserve)
 
-        protected_air = min(air_deficit, avail * (1.0 - ground_share))
-        protected_frontline = min(frontline_deficit, avail * ground_share * 0.5)
+        # Protect 100% of frontline ground deficit before AA/EWR TGO spending.
+        protected_frontline = min(frontline_deficit, avail)
+        avail_after_frontline = max(0.0, avail - protected_frontline)
+        protected_air = min(air_deficit, avail_after_frontline * (1.0 - ground_share))
 
         if self.manage_front_line:
-            repair_cap = max(0.0, avail - protected_air - protected_frontline)
-            spent = repair_cap - self.replenish_damaged_tgos(repair_cap)
-            budget -= spent
+            repair_cap = max(0.0, avail_after_frontline - protected_air)
+            rem, repaired_units_total = self._replenish_damaged_tgos_counted(
+                repair_cap, all_replaceable
+            )
+            budget -= repair_cap - rem
 
-        # Always stamp destruction timers before selecting sites ready to rebuild.
+        # Stamp was already applied above; rebuild ready destroyed sites.
         avail_after_repairs = max(0.0, budget - runway_reserve)
         rebuild_cap = max(
             0.0,
             avail_after_repairs
-            - min(frontline_deficit, avail * ground_share)
-            - min(air_deficit, avail),
+            - min(frontline_deficit, avail_after_repairs)
+            - min(air_deficit, avail_after_repairs),
         )
-        spent = rebuild_cap - self.replace_destroyed_tgos(rebuild_cap)
-        budget -= spent
+        rem, rebuilt_sites_total = self._replace_destroyed_tgos_counted(
+            rebuild_cap, all_replaceable
+        )
+        budget -= rebuild_cap - rem
+
+        tgo_spent = initial_budget - budget
+        pending_units = 0
+        next_repair: Optional[int] = None
+        pending_sites = 0
+        next_rebuild: Optional[int] = None
+        for tgo in all_replaceable:
+            if tgo.is_dead:
+                if tgo.rebuild_ready_turn is not None:
+                    pending_sites += 1
+                    if next_rebuild is None or tgo.rebuild_ready_turn < next_rebuild:
+                        next_rebuild = tgo.rebuild_ready_turn
+            else:
+                for unit in tgo.dead_units:
+                    if not unit.repairable:
+                        continue
+                    r_turn = getattr(unit, "repair_ready_turn", None)
+                    if r_turn is not None:
+                        pending_units += 1
+                        if next_repair is None or r_turn < next_repair:
+                            next_repair = r_turn
+
+        if tgo_spent > 0 or pending_units > 0 or pending_sites > 0:
+            rep_note = f" (next T{next_repair})" if next_repair is not None else ""
+            reb_note = f" (next T{next_rebuild})" if next_rebuild is not None else ""
+            self.game.message(
+                f"OPFOR TGO summary: spent ${tgo_spent:.0f}M "
+                f"(repaired {repaired_units_total} unit(s), rebuilt "
+                f"{rebuilt_sites_total} site(s)) | Budget: ${budget:.0f}M | "
+                f"Pending: {pending_units} unit repair(s){rep_note}, "
+                f"{pending_sites} site rebuild(s){reb_note}"
+            )
         return budget
 
     @staticmethod
@@ -274,11 +403,14 @@ class ProcurementAi:
         )
 
     def _revive_unit(self, tgo: TheaterGroundObject, unit: TheaterUnit) -> None:
+        unit.repair_ready_turn = None
         tgo.invalidate_threat_poly()
         if self.events is not None:
             unit.revive(self.events)
+            unit.repair_ready_turn = None
             return
         unit.alive = True
+        unit.repair_ready_turn = None
         if tgo.is_iads:
             cp = getattr(tgo, "control_point", None)
             coalition = getattr(cp, "coalition", None)
@@ -292,44 +424,67 @@ class ProcurementAi:
 
     def replenish_damaged_tgos(self, budget: float) -> float:
         """Repair individual dead units in living damaged OPFOR TGOs."""
-        damaged = [
-            tgo
-            for cp in self.owned_points
-            for tgo in cp.ground_objects
-            if self._is_replaceable_tgo(tgo) and not tgo.is_dead and tgo.dead_units
-        ]
-        damaged.sort(key=self._tgo_priority_key)
+        all_replaceable = self._all_replaceable_tgos()
+        repair_min, repair_max = self._opfor_repair_turn_bounds()
+        for tgo in all_replaceable:
+            tgo.update_unit_repair_timers(self.game.turn, repair_min, repair_max)
+        remaining, _repaired = self._replenish_damaged_tgos_counted(
+            budget, all_replaceable
+        )
+        return remaining
 
-        for tgo in damaged:
-            dead_repairable = sorted(
-                (
-                    u
-                    for u in tgo.dead_units
-                    if u.repairable
-                    and u.unit_type is not None
-                    and u.unit_type.price > 0
-                ),
-                key=lambda u: u.unit_type.price if u.unit_type is not None else 0,
-                reverse=True,
+    def _replenish_damaged_tgos_counted(
+        self, budget: float, all_replaceable: list[TheaterGroundObject]
+    ) -> tuple[float, int]:
+        """Repair eligible dead units in living damaged OPFOR TGOs with caps & priority."""
+        candidates: list[tuple[TheaterGroundObject, TheaterUnit]] = []
+        for tgo in all_replaceable:
+            if tgo.is_dead:
+                continue
+            for unit in tgo.dead_units:
+                if (
+                    not unit.repairable
+                    or unit.unit_type is None
+                    or unit.unit_type.price <= 0
+                ):
+                    continue
+                ready_turn = getattr(unit, "repair_ready_turn", None)
+                if ready_turn is not None and self.game.turn >= ready_turn:
+                    candidates.append((tgo, unit))
+
+        candidates.sort(
+            key=lambda item: (
+                TGO_REPLACEMENT_PRIORITY.get(item[0].category, 99),
+                self._closest_opposing_cp_distance(item[0]),
+                -(item[1].unit_type.price if item[1].unit_type is not None else 0),
             )
-            repaired_count = 0
-            for unit in dead_repairable:
-                if unit.unit_type is None:
-                    continue
-                price = unit.unit_type.price
-                if price > budget:
-                    continue
-                budget -= price
-                self.game.clear_destroyed_units_near([unit.position])
-                self._revive_unit(tgo, unit)
-                self.tgos_modified = True
-                repaired_count += 1
-            if repaired_count > 0:
-                self.game.message(
-                    f"OPFOR replenished {repaired_count} unit(s) at {tgo.name} "
-                    f"({tgo.control_point.name})"
-                )
-        return budget
+        )
+
+        max_repairs = self._opfor_max_unit_repairs()
+        repaired_total = 0
+        repaired_per_tgo: dict[TheaterGroundObject, int] = {}
+
+        for tgo, unit in candidates:
+            if max_repairs > 0 and repaired_total >= max_repairs:
+                break
+            if unit.unit_type is None:
+                continue
+            price = unit.unit_type.price
+            if price > budget:
+                continue
+            budget -= price
+            self.game.clear_destroyed_units_near([unit.position])
+            self._revive_unit(tgo, unit)
+            self.tgos_modified = True
+            repaired_total += 1
+            repaired_per_tgo[tgo] = repaired_per_tgo.get(tgo, 0) + 1
+
+        for tgo, count in repaired_per_tgo.items():
+            self.game.message(
+                f"OPFOR repaired {count} unit(s) at {tgo.name} "
+                f"({tgo.control_point.name}) ({_describe_tgo_type(tgo)})"
+            )
+        return budget, repaired_total
 
     def replenish_air_wing(self, budget: float) -> float:
         """Proactively buy replacement aircraft round-robin for depleted squadrons."""
@@ -388,18 +543,20 @@ class ProcurementAi:
         return budget
 
     def replace_destroyed_tgos(self, budget: float) -> float:
-        """Replace fully destroyed OPFOR TGOs after a 4-6 random turn cooldown."""
-        all_replaceable = [
-            tgo
-            for cp in self.owned_points
-            for tgo in cp.ground_objects
-            if self._is_replaceable_tgo(tgo)
-        ]
-        # Stamp any dead TGOs (including ones from mid-campaign saves) with a
-        # staggered 4-6 turn delay before selecting those ready to rebuild.
+        """Replace fully destroyed OPFOR TGOs after a random turn cooldown."""
+        all_replaceable = self._all_replaceable_tgos()
+        rebuild_min, rebuild_max = self._opfor_rebuild_turn_bounds()
         for tgo in all_replaceable:
-            tgo.update_destruction_timer(self.game.turn)
+            tgo.update_destruction_timer(self.game.turn, rebuild_min, rebuild_max)
+        remaining, _rebuilt = self._replace_destroyed_tgos_counted(
+            budget, all_replaceable
+        )
+        return remaining
 
+    def _replace_destroyed_tgos_counted(
+        self, budget: float, all_replaceable: list[TheaterGroundObject]
+    ) -> tuple[float, int]:
+        """Rebuild ready destroyed OPFOR TGOs respecting priority and per-turn cap."""
         ready = [
             tgo
             for tgo in all_replaceable
@@ -409,7 +566,12 @@ class ProcurementAi:
         ]
         ready.sort(key=self._tgo_priority_key)
 
+        max_rebuilds = self._opfor_max_rebuilds()
+        rebuilt_total = 0
+
         for tgo in ready:
+            if max_rebuilds > 0 and rebuilt_total >= max_rebuilds:
+                break
             repairable_units = [
                 u
                 for u in tgo.units
@@ -428,11 +590,12 @@ class ProcurementAi:
             tgo.destroyed_on_turn = None
             tgo.rebuild_ready_turn = None
             self.tgos_modified = True
+            rebuilt_total += 1
             self.game.message(
-                f"OPFOR replaced destroyed {tgo} ({tgo.name}) at "
-                f"{tgo.control_point.name}"
+                f"OPFOR rebuilt destroyed {tgo.name} ({tgo.control_point.name}) "
+                f"({_describe_tgo_type(tgo)})"
             )
-        return budget
+        return budget, rebuilt_total
 
     def repair_runways(self, budget: float) -> float:
         for control_point in self.owned_points:

@@ -794,6 +794,78 @@ class Settings:
             "The number of units that will be bought as reserves for applicable control points."
         ),
     )
+    opfor_max_tgo_rebuilds_per_turn: int = bounded_int_option(
+        "OPFOR max destroyed site rebuilds per turn (0 = unlimited)",
+        CAMPAIGN_MANAGEMENT_PAGE,
+        HQ_AUTOMATION_SECTION,
+        min=0,
+        max=20,
+        default=2,
+        detail=(
+            "Maximum number of fully destroyed OPFOR ground objectives (armor/AA/EWR) "
+            "that can be rebuilt on a single turn. 0 = unlimited."
+        ),
+    )
+    opfor_max_tgo_unit_repairs_per_turn: int = bounded_int_option(
+        "OPFOR max damaged unit repairs per turn (0 = unlimited)",
+        CAMPAIGN_MANAGEMENT_PAGE,
+        HQ_AUTOMATION_SECTION,
+        min=0,
+        max=50,
+        default=3,
+        detail=(
+            "Maximum number of individual dead units across partially destroyed OPFOR "
+            "objectives that can be repaired on a single turn. 0 = unlimited."
+        ),
+    )
+    opfor_tgo_repair_min_turns: int = bounded_int_option(
+        "OPFOR damaged unit repair minimum wait (turns)",
+        CAMPAIGN_MANAGEMENT_PAGE,
+        HQ_AUTOMATION_SECTION,
+        min=1,
+        max=15,
+        default=3,
+        detail=(
+            "Minimum number of turns a destroyed unit in a partially damaged OPFOR "
+            "site must wait before it can be repaired."
+        ),
+    )
+    opfor_tgo_repair_max_turns: int = bounded_int_option(
+        "OPFOR damaged unit repair maximum wait (turns)",
+        CAMPAIGN_MANAGEMENT_PAGE,
+        HQ_AUTOMATION_SECTION,
+        min=1,
+        max=20,
+        default=6,
+        detail=(
+            "Maximum number of turns a destroyed unit in a partially damaged OPFOR "
+            "site waits before it can be repaired."
+        ),
+    )
+    opfor_tgo_rebuild_min_turns: int = bounded_int_option(
+        "OPFOR destroyed site rebuild minimum wait (turns)",
+        CAMPAIGN_MANAGEMENT_PAGE,
+        HQ_AUTOMATION_SECTION,
+        min=1,
+        max=15,
+        default=6,
+        detail=(
+            "Minimum number of turns a fully destroyed OPFOR site must wait before "
+            "it can be rebuilt."
+        ),
+    )
+    opfor_tgo_rebuild_max_turns: int = bounded_int_option(
+        "OPFOR destroyed site rebuild maximum wait (turns)",
+        CAMPAIGN_MANAGEMENT_PAGE,
+        HQ_AUTOMATION_SECTION,
+        min=1,
+        max=20,
+        default=9,
+        detail=(
+            "Maximum number of turns a fully destroyed OPFOR site waits before it "
+            "can be rebuilt."
+        ),
+    )
 
     # Flight Planner Automation
     #: The weight used for 2-ships.

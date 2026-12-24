@@ -45,6 +45,12 @@ class TheaterUnit:
     fixed_hdg: bool = False
     # State of the unit, dead or alive
     alive: bool = True
+    # Earliest turn this dead unit can be repaired in a partially damaged TGO
+    repair_ready_turn: Optional[int] = None
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        state.setdefault("repair_ready_turn", None)
+        self.__dict__.update(state)
 
     @staticmethod
     def from_template(
@@ -96,6 +102,7 @@ class TheaterUnit:
 
     def revive(self, events: GameUpdateEvents) -> None:
         self.alive = True
+        self.repair_ready_turn = None
         self.ground_object.threat_poly()
         events.update_tgo(self.ground_object)
         if self.ground_object.is_iads:
