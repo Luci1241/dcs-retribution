@@ -1,6 +1,8 @@
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
+from PySide6.QtWidgets import QApplication, QWidget
 from dcs.mapping import Point
 
 from game.ato.flighttype import FlightType
@@ -212,3 +214,140 @@ def test_mission_types_enemy(mocker: Any) -> None:
     assert FlightType.TARCAP in mission_types
     assert FlightType.SEAD_ESCORT in mission_types
     assert FlightType.SWEEP in mission_types
+
+
+def test_ship_ground_object_purchasable_after_turn_0() -> None:
+    dummy_location = PresetLocation(
+        name="ASP", position=Point(0, 0, None), heading=Heading(0)  # type: ignore
+    )
+    game_stub = SimpleNamespace(turn=0)
+    cp = OffMapSpawn(
+        name="dummy_cp",
+        position=Point(0, 0, None),  # type: ignore
+        theater=None,  # type: ignore
+        starts_blue=Player.BLUE,
+    )
+    cp._coalition = SimpleNamespace(game=game_stub)  # type: ignore
+
+    ship = ShipGroundObject(name="ASP", location=dummy_location, control_point=cp)
+    carrier = CarrierGroundObject(name="CVN", location=dummy_location, control_point=cp)
+    lha = LhaGroundObject(name="LHA", location=dummy_location, control_point=cp)
+
+    assert ship.purchasable is True
+    assert bool(carrier.purchasable) is True
+    assert bool(lha.purchasable) is True
+
+    cast(Any, game_stub).turn = 20
+    assert ship.purchasable is True
+    assert carrier.purchasable is False
+    assert lha.purchasable is False
+
+
+def test_ship_ground_object_buy_and_disband_ui(monkeypatch: pytest.MonkeyPatch) -> None:
+    from PySide6.QtGui import QIcon, QPixmap
+    from qt_ui.windows.groundobject import (
+        QGroundObjectBuyMenu as buy_menu_mod,
+        QGroundObjectMenu as menu_mod,
+    )
+    from qt_ui.windows.groundobject.QGroundObjectBuyMenu import QGroundObjectBuyMenu
+    from qt_ui.windows.groundobject.QGroundObjectMenu import QGroundObjectMenu
+
+    app = QApplication.instance() or QApplication([])
+    assert app is not None
+    monkeypatch.setitem(menu_mod.EVENT_ICONS, "capture", QIcon())
+    monkeypatch.setitem(buy_menu_mod.EVENT_ICONS, "capture", QIcon())
+    monkeypatch.setitem(menu_mod.ICONS, "heading", QPixmap(1, 1))
+    monkeypatch.setitem(menu_mod.ICONS, "blue-sam", QPixmap(1, 1))
+
+    class _StubBudgetBox:
+        def __init__(self, _game: Any) -> None:
+            pass
+
+        def setGame(self, _game: Any) -> None:
+            pass
+
+    monkeypatch.setattr(menu_mod, "QBudgetBox", _StubBudgetBox)
+    monkeypatch.setattr(
+        menu_mod.GameUpdateSignal,
+        "get_instance",
+        lambda: SimpleNamespace(updateGame=lambda _g: None),
+    )
+
+    dummy_location = PresetLocation(
+        name="ASP", position=Point(0, 0, None), heading=Heading(0)  # type: ignore
+    )
+    threat_calls: list[Any] = []
+    invalidated: list[bool] = []
+
+    def _compute_threat_zones(events: Any) -> None:
+        threat_calls.append(events)
+
+    coalition = SimpleNamespace(
+        player=Player.BLUE,
+        budget=500,
+        armed_forces=SimpleNamespace(groups_for_tasks=lambda _tasks: []),
+    )
+    game_stub = SimpleNamespace(
+        turn=20,
+        blue=coalition,
+        settings=SimpleNamespace(enable_enemy_buy_sell=False),
+        theater=SimpleNamespace(
+            iads_network=SimpleNamespace(update_tgo=lambda _tgo, _ev: None),
+            heading_to_conflict_from=lambda _pos: Heading(90),
+        ),
+        ato_for=lambda player: SimpleNamespace(packages=[]),
+        compute_threat_zones=_compute_threat_zones,
+    )
+    coalition.game = game_stub
+
+    cp = OffMapSpawn(
+        name="Fleet",
+        position=Point(0, 0, None),  # type: ignore
+        theater=None,  # type: ignore
+        starts_blue=Player.BLUE,
+    )
+    cp._coalition = coalition  # type: ignore
+
+    ship = ShipGroundObject(name="ASP", location=dummy_location, control_point=cp)
+    ship.target_position = Point(5000, 0, None)  # type: ignore
+    fake_unit = SimpleNamespace(
+        alive=True,
+        repairable=True,
+        is_static=False,
+        display_name="0001 | Perry",
+        unit_name="0001 | Perry",
+        unit_type=SimpleNamespace(price=120),
+    )
+    ship.groups = [SimpleNamespace(units=[fake_unit])]  # type: ignore
+
+    orig_invalidate = ship.invalidate_threat_poly
+
+    def _track_invalidate() -> None:
+        invalidated.append(True)
+        orig_invalidate()
+
+    ship.invalidate_threat_poly = _track_invalidate  # type: ignore
+
+    gm = SimpleNamespace(game=game_stub, is_ownfor=True)
+    parent = QWidget()
+    menu = QGroundObjectMenu(parent, ship, cp, cast(Any, gm))
+
+    assert menu.show_buy_sell_actions is True
+    sell_btn = cast(Any, menu).sell_all_button
+    assert sell_btn is not None
+    assert menu.actionLayout.indexOf(menu.buy_replace) >= 0
+    assert menu.actionLayout.indexOf(sell_btn) >= 0
+
+    menu.sell_all()
+    assert coalition.budget == 620
+    assert ship.groups == []
+    assert cast(Any, ship).target_position is None
+    assert len(invalidated) >= 1
+    assert len(threat_calls) == 1
+
+    # Empty naval templates must not raise AttributeError.
+    buy_menu = QGroundObjectBuyMenu(parent, ship, cast(Any, game_stub), 0)
+    assert buy_menu.force_group_selector.count() == 0
+    buy_menu.close()
+    menu.close()
+    parent.close()

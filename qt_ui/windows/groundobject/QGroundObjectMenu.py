@@ -22,6 +22,7 @@ from game.sim.gameupdateevents import GameUpdateEvents
 from game.theater import ControlPoint, TheaterGroundObject, Player
 from game.theater.theatergroundobject import (
     BuildingGroundObject,
+    ShipGroundObject,
 )
 from game.utils import Heading
 from qt_ui.models import GameModel
@@ -292,6 +293,8 @@ class QGroundObjectMenu(QDialog):
         coalition = self.ground_object.coalition
         coalition.budget += self.total_value
         self.ground_object.groups = []
+        if isinstance(self.ground_object, ShipGroundObject):
+            self.ground_object.target_position = None
         self.update_game()
 
     def buy_group(self) -> None:
@@ -303,8 +306,10 @@ class QGroundObjectMenu(QDialog):
 
     def update_game(self) -> None:
         events = GameUpdateEvents()
+        self.ground_object.invalidate_threat_poly()
         events.update_tgo(self.ground_object)
         self.game.theater.iads_network.update_tgo(self.ground_object, events)
+        self.game.compute_threat_zones(events)
         if any(
             package.target == self.ground_object
             for package in self.game.ato_for(player=Player.RED).packages

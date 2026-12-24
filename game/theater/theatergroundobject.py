@@ -816,6 +816,10 @@ class ShipGroundObject(NavalGroundObject):
         return SymbolSet.SEA_SURFACE, SeaSurfaceEntity.SURFACE_COMBATANT_LINE
 
     @property
+    def purchasable(self) -> bool:
+        return True
+
+    @property
     def moveable(self) -> bool:
         return True
 

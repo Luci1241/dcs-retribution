@@ -442,7 +442,7 @@ def test_opfor_skips_naval_coastal_missile_and_non_repairable_units() -> None:
         [_fake_unit(50, alive=False, pos=pos)],
         None,
         sea_object=True,
-        purchasable=False,
+        purchasable=True,
         destroyed_on_turn=1,
         rebuild_ready_turn=5,
     )

@@ -306,6 +306,11 @@ class QGroundObjectBuyMenu(QDialog):
         force_group = self.force_group_selector.itemData(
             self.force_group_selector.currentIndex()
         )
+        if force_group is None:
+            self.mainLayout.addWidget(
+                QLabel("No templates available for this faction."), 0, 0
+            )
+            return
 
         for layout in force_group.layouts:
             self.layout_selector.addItem(layout.name, userData=layout)
