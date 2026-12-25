@@ -63,7 +63,7 @@ class SafePrerequisite(Prerequisite):
         self.threat_zones = threat_zones
 
     def is_satisfied(self) -> bool:
-        return not self.point.intersects(self.threat_zones)
+        return not self.threat_zones.intersects(self.point)
 
     def describe_debug_info(
         self, to_geojson: Callable[[BaseGeometry], dict[str, Any]]
@@ -182,38 +182,131 @@ class WaypointDebugInfo:
         }
 
 
+_MAX_AREA: Polygon = Point(0, 0).buffer(2_000_000)
+
+
 class WaypointStrategy:
     def __init__(self, threat_zones: MultiPolygon) -> None:
         self.threat_zones = threat_zones
+        self._base_threat_zones = threat_zones
         self.prerequisites: list[Prerequisite] = []
-        self._max_area = Point(0, 0).buffer(2_000_000)
-        self.allowed_area = self._max_area.buffer(0)
-        self.debug_infos: list[WaypointDebugInfo] = []
+        self._max_area = _MAX_AREA
+        self._allowed_area: BaseGeometry | None = None
+        self._ops: list[tuple[str, str, Any]] = []
+        self._ops_evaluated = False
+        self._debug_infos: list[WaypointDebugInfo] = []
         self._threat_tolerance: ThreatTolerance | None = None
+        self._pending_threat_tolerance: tuple[Point, Distance, Distance] | None = None
+        self._threat_zones_resolved = False
         self.point_for_nearest_solution: Point | None = None
+
+    @property
+    def allowed_area(self) -> BaseGeometry:
+        self._ensure_evaluated()
+        assert self._allowed_area is not None
+        return self._allowed_area
+
+    @allowed_area.setter
+    def allowed_area(self, value: BaseGeometry) -> None:
+        self._allowed_area = value
+        self._ops.clear()
+        self._ops_evaluated = True
+
+    @property
+    def debug_infos(self) -> list[WaypointDebugInfo]:
+        self._ensure_evaluated(include_debug=True)
+        return self._debug_infos
+
+    def _resolve_threat_zones(self) -> MultiPolygon:
+        if not self._threat_zones_resolved:
+            self._threat_zones_resolved = True
+            if self._pending_threat_tolerance is not None:
+                target, target_size, wiggle = self._pending_threat_tolerance
+                if not self._base_threat_zones.is_empty:
+                    min_distance_from_threat_to_target_buffer = target.buffer(
+                        target_size.meters
+                    ).distance(self._base_threat_zones.boundary)
+                    if np.isfinite(min_distance_from_threat_to_target_buffer).all():
+                        threat_mask = self._base_threat_zones.buffer(
+                            -min_distance_from_threat_to_target_buffer - wiggle.meters
+                        )
+                        self._threat_tolerance = ThreatTolerance(
+                            target, target_size, wiggle
+                        )
+                        self.threat_zones = self._base_threat_zones.difference(
+                            threat_mask
+                        )
+        return self.threat_zones
+
+    def _ensure_evaluated(self, include_debug: bool = False) -> None:
+        if self._ops_evaluated and (not include_debug or self._debug_infos):
+            return
+        if not self._ops_evaluated:
+            area: BaseGeometry = self._max_area
+            for op, desc, payload in self._ops:
+                if op == "exclude":
+                    area = area.difference(payload)
+                    if include_debug:
+                        self._debug_infos.append(WaypointDebugInfo(desc, payload))
+                elif op == "exclude_beyond":
+                    area = area.intersection(payload)
+                    if include_debug:
+                        self._debug_infos.append(
+                            WaypointDebugInfo(desc, self._max_area.difference(payload))
+                        )
+                elif op == "exclude_threat_zone":
+                    tz = self._resolve_threat_zones()
+                    if (tolerance := self._threat_tolerance) is not None:
+                        tz_desc = (
+                            f"safe with a {tolerance.tolerance} tolerance to a "
+                            f"{tolerance.target_buffer} radius about {tolerance.target}"
+                        )
+                    else:
+                        tz_desc = "safe"
+                    area = area.difference(tz)
+                    if include_debug:
+                        self._debug_infos.append(WaypointDebugInfo(tz_desc, tz))
+            self._allowed_area = area
+            self._ops_evaluated = True
+        elif include_debug and not self._debug_infos:
+            for op, desc, payload in self._ops:
+                if op == "exclude":
+                    self._debug_infos.append(WaypointDebugInfo(desc, payload))
+                elif op == "exclude_beyond":
+                    self._debug_infos.append(
+                        WaypointDebugInfo(desc, self._max_area.difference(payload))
+                    )
+                elif op == "exclude_threat_zone":
+                    tz = self._resolve_threat_zones()
+                    if (tolerance := self._threat_tolerance) is not None:
+                        tz_desc = (
+                            f"safe with a {tolerance.tolerance} tolerance to a "
+                            f"{tolerance.target_buffer} radius about {tolerance.target}"
+                        )
+                    else:
+                        tz_desc = "safe"
+                    self._debug_infos.append(WaypointDebugInfo(tz_desc, tz))
 
     def add_prerequisite(self, prerequisite: Prerequisite) -> None:
         self.prerequisites.append(prerequisite)
 
     def prerequisite(self, subject: Point) -> PrerequisiteBuilder:
-        return PrerequisiteBuilder(subject, self.threat_zones, self)
+        return PrerequisiteBuilder(subject, self._resolve_threat_zones(), self)
 
     def exclude(self, description: str, geometry: Geometry) -> None:
-        self.debug_infos.append(WaypointDebugInfo(description, geometry))
-        self.allowed_area = self.allowed_area.difference(geometry)
+        self._ops.append(("exclude", description, geometry))
+        self._ops_evaluated = False
+        self._debug_infos.clear()
 
     def exclude_beyond(self, description: str, geometry: Geometry) -> None:
-        self.exclude(description, self._max_area.difference(geometry))
+        self._ops.append(("exclude_beyond", description, geometry))
+        self._ops_evaluated = False
+        self._debug_infos.clear()
 
     def exclude_threat_zone(self) -> None:
-        if (tolerance := self._threat_tolerance) is not None:
-            description = (
-                f"safe with a {tolerance.tolerance} tolerance to a "
-                f"{tolerance.target_buffer} radius about {tolerance.target}"
-            )
-        else:
-            description = "safe"
-        self.exclude(description, self.threat_zones)
+        self._ops.append(("exclude_threat_zone", "", None))
+        self._ops_evaluated = False
+        self._debug_infos.clear()
 
     def prerequisites_are_satisfied(self) -> bool:
         for prereq in self.prerequisites:
@@ -222,23 +315,17 @@ class WaypointStrategy:
         return True
 
     def require(self) -> RequirementBuilder:
-        return RequirementBuilder(self.threat_zones, self)
+        return RequirementBuilder(self._base_threat_zones, self)
 
     def threat_tolerance(
         self, target: Point, target_size: Distance, wiggle: Distance
     ) -> None:
-        if self.threat_zones.is_empty:
+        if self._base_threat_zones.is_empty:
             return
-
-        min_distance_from_threat_to_target_buffer = target.buffer(
-            target_size.meters
-        ).distance(self.threat_zones.boundary)
-        if np.isfinite(min_distance_from_threat_to_target_buffer).all():
-            threat_mask = self.threat_zones.buffer(
-                -min_distance_from_threat_to_target_buffer - wiggle.meters
-            )
-            self._threat_tolerance = ThreatTolerance(target, target_size, wiggle)
-            self.threat_zones = self.threat_zones.difference(threat_mask)
+        self._pending_threat_tolerance = (target, target_size, wiggle)
+        self._threat_zones_resolved = False
+        self._ops_evaluated = False
+        self._debug_infos.clear()
 
     def nearest(self, point: Point) -> None:
         if self.point_for_nearest_solution is not None:
@@ -254,14 +341,19 @@ class WaypointStrategy:
         if not self.prerequisites_are_satisfied():
             return None
 
+        self._ensure_evaluated()
+        assert self._allowed_area is not None
         try:
-            return nearest_points(self.allowed_area, self.point_for_nearest_solution)[0]
+            return nearest_points(self._allowed_area, self.point_for_nearest_solution)[
+                0
+            ]
         except ValueError:
             # No solutions.
             return None
 
     def iter_debug_info(self) -> Iterator[WaypointDebugInfo]:
-        yield from self.debug_infos
+        self._ensure_evaluated(include_debug=True)
+        yield from self._debug_infos
         solution = self.find()
         if solution is None:
             return

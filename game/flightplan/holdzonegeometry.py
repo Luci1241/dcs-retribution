@@ -80,19 +80,17 @@ class HoldZoneGeometry:
             join_direction_limit_wedge
         )
 
+        map_wedge_minus_home = map_wedge.difference(self.home_bubble)
+        base_excluded = shapely.ops.unary_union(
+            [self.join_bubble, self.target_bubble, self.threat_zone]
+        )
+
         # Tier 1: Avoid threat_zone AND enemy CP standoff buffer.
         excluded_tier1 = as_multipolygon(
-            shapely.ops.unary_union(
-                [
-                    self.join_bubble,
-                    self.target_bubble,
-                    self.threat_zone,
-                    self.enemy_cp_poly,
-                ]
-            )
+            shapely.ops.unary_union([base_excluded, self.enemy_cp_poly])
         )
         permissible_tier1 = as_multipolygon(
-            map_wedge.difference(excluded_tier1).difference(self.home_bubble)
+            map_wedge_minus_home.difference(excluded_tier1)
         )
         preferred_tier1 = self.home_bubble.boundary.difference(excluded_tier1)
 
@@ -103,13 +101,9 @@ class HoldZoneGeometry:
             return
 
         # Tier 2: Original upstream behavior (ignore enemy CP buffer).
-        self.excluded_zones = as_multipolygon(
-            shapely.ops.unary_union(
-                [self.join_bubble, self.target_bubble, self.threat_zone]
-            )
-        )
+        self.excluded_zones = as_multipolygon(base_excluded)
         self.permissible_zones = as_multipolygon(
-            map_wedge.difference(self.excluded_zones).difference(self.home_bubble)
+            map_wedge_minus_home.difference(self.excluded_zones)
         )
         self.preferred_lines = self.home_bubble.boundary.difference(self.excluded_zones)
 

@@ -92,6 +92,7 @@ class Coalition:
 
     def __getstate__(self) -> dict[str, Any]:
         state = self.__dict__.copy()
+        state.pop("_enemy_cp_buffer_cache", None)
         # Avoid persisting any volatile types that can be deterministically
         # recomputed on load for the sake of save compatibility.
         # TODO: Figure out why this is needed after adding neutral point support

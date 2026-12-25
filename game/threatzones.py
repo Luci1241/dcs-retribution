@@ -4,6 +4,7 @@ from functools import singledispatchmethod
 from typing import Iterable, Optional, TYPE_CHECKING, Union
 
 from dcs.mapping import Point as DcsPoint
+from shapely import prepare
 from shapely.geometry import (
     LineString,
     MultiPolygon,
@@ -45,10 +46,17 @@ class ThreatZones:
         self.air_defenses = air_defenses
         self.radar_sam_threats = radar_sam_threats
         self.all = unary_union([airbases, air_defenses])
+        self._all_boundary: Optional[BaseGeometry] = None
+        prepare(self.airbases)
+        prepare(self.air_defenses)
+        prepare(self.radar_sam_threats)
+        prepare(self.all)
 
     def closest_boundary(self, point: DcsPoint) -> DcsPoint:
+        if self._all_boundary is None:
+            self._all_boundary = self.all.boundary
         boundary, _ = nearest_points(
-            self.all.boundary, self.dcs_to_shapely_point(point)
+            self._all_boundary, self.dcs_to_shapely_point(point)
         )
         return DcsPoint(boundary.x, boundary.y, self.theater.terrain)
 
@@ -241,23 +249,41 @@ class ThreatZones:
             air_threats.append(point.buffer(cap_threat_range.meters))
 
         settings = theater.controlpoints[0].coalition.game.settings
+        max_threat_range = nautical_miles(settings.max_threat_range)
+        min_threat_range = nautical_miles(3)
         for tgo in air_defenses:
+            tgo_threat_range: Optional[Distance] = None
+            tgo_radar_range: Optional[Distance] = None
             for group in tgo.groups:
                 # cap threat-range, otherwise it can cause issues wrt NavMesh calculations
-                threat_range = min(
-                    group.max_threat_range(), nautical_miles(settings.max_threat_range)
-                )
+                threat_range = min(group.max_threat_range(), max_threat_range)
                 # Any system with a shorter range than this is not worth
                 # even avoiding.
-                if threat_range > nautical_miles(3):
-                    point = ShapelyPoint(tgo.position.x, tgo.position.y)
-                    threat_zone = point.buffer(threat_range.meters)
-                    air_defense_threats.append(threat_zone)
+                if threat_range > min_threat_range:
+                    if tgo_threat_range is None or threat_range > tgo_threat_range:
+                        tgo_threat_range = threat_range
                 radar_threat_range = group.max_threat_range(radar_only=True)
-                if radar_threat_range > nautical_miles(3):
-                    point = ShapelyPoint(tgo.position.x, tgo.position.y)
-                    threat_zone = point.buffer(radar_threat_range.meters)
-                    radar_sam_threats.append(threat_zone)
+                if radar_threat_range > min_threat_range:
+                    if tgo_radar_range is None or radar_threat_range > tgo_radar_range:
+                        tgo_radar_range = radar_threat_range
+
+            if tgo_threat_range is None and tgo_radar_range is None:
+                continue
+
+            point = ShapelyPoint(tgo.position.x, tgo.position.y)
+            threat_poly: Optional[Polygon] = None
+            if tgo_threat_range is not None:
+                threat_poly = point.buffer(tgo_threat_range.meters)
+                air_defense_threats.append(threat_poly)
+            if tgo_radar_range is not None:
+                if (
+                    threat_poly is not None
+                    and tgo_threat_range is not None
+                    and tgo_radar_range == tgo_threat_range
+                ):
+                    radar_sam_threats.append(threat_poly)
+                else:
+                    radar_sam_threats.append(point.buffer(tgo_radar_range.meters))
 
         return ThreatZones(
             theater,

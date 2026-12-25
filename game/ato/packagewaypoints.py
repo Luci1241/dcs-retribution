@@ -37,13 +37,13 @@ class PackageWaypoints:
         return True
 
     @staticmethod
-    def _route_exposure_via_navmesh(
+    def _route_exposure_and_path(
         origin: Point,
         candidate: Point,
         target: Point,
         coalition: Coalition,
         enemy_cp_poly: MultiPolygon,
-    ) -> float:
+    ) -> tuple[float, list[Point]]:
         threat_zone = coalition.opponent.threat_zone.all
         try:
             path = coalition.nav_mesh.shortest_path(origin, candidate)
@@ -57,26 +57,39 @@ class PackageWaypoints:
         score += segment_exposure_score(
             candidate, target, coalition, enemy_cp_poly, threat_zone=threat_zone
         )
+        return score, path
+
+    @staticmethod
+    def _route_exposure_via_navmesh(
+        origin: Point,
+        candidate: Point,
+        target: Point,
+        coalition: Coalition,
+        enemy_cp_poly: MultiPolygon,
+    ) -> float:
+        score, _path = PackageWaypoints._route_exposure_and_path(
+            origin, candidate, target, coalition, enemy_cp_poly
+        )
         return score
 
     @staticmethod
-    def _refine_ingress_point(
+    def _refine_ingress_point_with_path(
         origin: Point,
         target: Point,
         baseline_ip: Point,
         coalition: Coalition,
         enemy_cp_poly: MultiPolygon,
-    ) -> Point:
+    ) -> tuple[Point, list[Point]]:
         standoff = target.distance_to_point(baseline_ip)
         if standoff <= 0:
-            return baseline_ip
+            return baseline_ip, [origin, baseline_ip]
 
         air_defenses = coalition.opponent.threat_zone.air_defenses
         threat_zone = coalition.opponent.threat_zone.all
         baseline_dist = origin.distance_to_point(
             baseline_ip
         ) + baseline_ip.distance_to_point(target)
-        baseline_score = PackageWaypoints._route_exposure_via_navmesh(
+        baseline_score, baseline_path = PackageWaypoints._route_exposure_and_path(
             origin, baseline_ip, target, coalition, enemy_cp_poly
         )
 
@@ -108,14 +121,29 @@ class PackageWaypoints:
         prescored.sort(key=lambda item: item[0])
         best_ip = baseline_ip
         best_score = baseline_score
+        best_path = baseline_path
         for _rough, cand in prescored[:3]:
-            score = PackageWaypoints._route_exposure_via_navmesh(
+            score, path = PackageWaypoints._route_exposure_and_path(
                 origin, cand, target, coalition, enemy_cp_poly
             )
             if score < best_score * 0.92:
                 best_score = score
                 best_ip = cand
+                best_path = path
 
+        return best_ip, best_path
+
+    @staticmethod
+    def _refine_ingress_point(
+        origin: Point,
+        target: Point,
+        baseline_ip: Point,
+        coalition: Coalition,
+        enemy_cp_poly: MultiPolygon,
+    ) -> Point:
+        best_ip, _best_path = PackageWaypoints._refine_ingress_point_with_path(
+            origin, target, baseline_ip, coalition, enemy_cp_poly
+        )
         return best_ip
 
     @staticmethod
@@ -184,7 +212,7 @@ class PackageWaypoints:
         enemy_cp_poly = enemy_control_point_buffer(
             coalition, exclude_near=origin.position
         )
-        ingress_point = PackageWaypoints._refine_ingress_point(
+        ingress_point, ingress_path = PackageWaypoints._refine_ingress_point_with_path(
             origin.position,
             package.target.position,
             baseline_ingress,
@@ -200,6 +228,8 @@ class PackageWaypoints:
             origin.position,
             ingress_point,
             coalition,
+            enemy_cp_poly=enemy_cp_poly,
+            nav_path=ingress_path,
         ).find_best_join_point()
 
         split_point = PackageWaypoints._find_split_point(
@@ -214,6 +244,7 @@ class PackageWaypoints:
             origin.position,
             join_point,
             coalition,
+            enemy_cp_poly=enemy_cp_poly,
         ).find_best_refuel_point()
 
         return PackageWaypoints(

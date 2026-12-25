@@ -824,9 +824,6 @@ class WaypointBuilder:
             current = nxt
 
     def nav_point_prunable(self, previous: Point, current: Point, nxt: Point) -> bool:
-        previous_threatened = self.threat_zones.path_threatened(previous, current)
-        next_threatened = self.threat_zones.path_threatened(current, nxt)
-        pruned_threatened = self.threat_zones.path_threatened(previous, nxt)
         previous_distance = meters(previous.distance_to_point(current))
         distance = meters(current.distance_to_point(nxt))
         distance_without = previous_distance + distance
@@ -836,13 +833,15 @@ class WaypointBuilder:
 
         # We could shorten the path by removing the intermediate
         # waypoint. Do so if the new path isn't higher threat.
-        if not pruned_threatened:
+        if not self.threat_zones.path_threatened(previous, nxt):
             # The new path is not threatened, so safe to prune.
             return True
 
         # The new path is threatened. Only allow if both paths were
         # threatened anyway.
-        return previous_threatened and next_threatened
+        return self.threat_zones.path_threatened(
+            previous, current
+        ) and self.threat_zones.path_threatened(current, nxt)
 
     @staticmethod
     def perturb(point: Point, deviation: Distance = nautical_miles(1)) -> Point:

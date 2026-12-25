@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Optional, TYPE_CHECKING
+from typing import Any, Optional, TYPE_CHECKING
 
 import shapely.ops
 from dcs import Point
@@ -32,36 +32,90 @@ def enemy_control_point_buffer(
     radius: Distance = nautical_miles(20),
     exclude_near: Optional[Point] = None,
 ) -> MultiPolygon:
-    """Return a MultiPolygon buffering every opposing non-neutral ControlPoint.
+    """Return a prepared MultiPolygon buffering every opposing non-neutral ControlPoint.
 
     Any individual CP circle containing ``exclude_near`` is omitted so frontline
     friendly bases are never swallowed by a neighboring enemy CP's standoff ring.
     """
-    exclude_pt = (
-        ShapelyPoint(exclude_near.x, exclude_near.y)
-        if exclude_near is not None
-        else None
-    )
-    circles: list[Polygon] = []
     radius_m = radius.meters
-    for cp in coalition.game.theater.controlpoints:
-        if cp.captured.is_neutral or cp.captured == coalition.player:
-            continue
-        circle = ShapelyPoint(cp.position.x, cp.position.y).buffer(radius_m)
-        if exclude_pt is not None and circle.intersects(exclude_pt):
-            continue
-        circles.append(circle)
-    if not circles:
+    enemy_cps = [
+        cp
+        for cp in coalition.game.theater.controlpoints
+        if not cp.captured.is_neutral and cp.captured != coalition.player
+    ]
+    if not enemy_cps:
         return MultiPolygon([])
-    return as_multipolygon(shapely.ops.unary_union(circles))
+
+    radius_sq = radius_m * radius_m
+    enemy_cp_key = tuple(
+        (getattr(cp, "id", id(cp)), cp.position.x, cp.position.y) for cp in enemy_cps
+    )
+    excluded_ids: list[Any] = []
+    included_cps: list[Any] = []
+    if exclude_near is not None:
+        ex, ey = exclude_near.x, exclude_near.y
+        for cp in enemy_cps:
+            dx = cp.position.x - ex
+            dy = cp.position.y - ey
+            if dx * dx + dy * dy <= radius_sq:
+                excluded_ids.append(getattr(cp, "id", id(cp)))
+            else:
+                included_cps.append(cp)
+    else:
+        included_cps = enemy_cps
+    cache_key = (enemy_cp_key, coalition.player, radius_m, tuple(excluded_ids))
+
+    cache: dict[Any, MultiPolygon] | None = getattr(
+        coalition, "_enemy_cp_buffer_cache", None
+    )
+    if cache is None:
+        cache = {}
+        try:
+            setattr(coalition, "_enemy_cp_buffer_cache", cache)
+        except AttributeError:
+            pass
+    elif cache_key in cache:
+        return cache[cache_key]
+
+    if not included_cps:
+        result = MultiPolygon([])
+    else:
+        circles = [
+            ShapelyPoint(cp.position.x, cp.position.y).buffer(radius_m)
+            for cp in included_cps
+        ]
+        result = as_multipolygon(shapely.ops.unary_union(circles))
+    shapely.prepare(result)
+    cache[cache_key] = result
+    return result
 
 
 def _intersection_length(line: LineString, geom: BaseGeometry) -> float:
     if geom.is_empty:
         return 0.0
-    if not line.intersects(geom):
+    if not geom.intersects(line):
         return 0.0
     return float(line.intersection(geom).length)
+
+
+def _landmap_inclusion_intersection_length(line: LineString, landmap: object) -> float:
+    inclusion = getattr(landmap, "inclusion_zones", None)
+    if inclusion is None or inclusion.is_empty:
+        return 0.0
+    tree_fn = getattr(landmap, "inclusion_strtree", None)
+    if tree_fn is not None:
+        tree = tree_fn()
+        if tree is None:
+            return 0.0
+        indices = tree.query(line, predicate="intersects")
+        if len(indices) == 0:
+            return 0.0
+        geoms = inclusion.geoms
+        candidates = [geoms[int(i)] for i in indices]
+        if len(candidates) == 1:
+            return float(line.intersection(candidates[0]).length)
+        return float(line.intersection(shapely.ops.unary_union(candidates)).length)
+    return _intersection_length(line, inclusion)
 
 
 def segment_exposure_score(
@@ -89,8 +143,6 @@ def segment_exposure_score(
 
     landmap = getattr(coalition.game.theater, "landmap", None)
     if landmap is not None:
-        inclusion = getattr(landmap, "inclusion_zones", None)
-        if inclusion is not None and not inclusion.is_empty:
-            score += 0.35 * _intersection_length(line, inclusion)
+        score += 0.35 * _landmap_inclusion_intersection_length(line, landmap)
 
     return score

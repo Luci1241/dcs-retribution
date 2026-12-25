@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import Optional, TYPE_CHECKING
 
 import shapely.ops
 from dcs import Point
@@ -70,15 +70,26 @@ class JoinZoneGeometry:
     """
 
     def __init__(
-        self, target: Point, home: Point, ip: Point, coalition: Coalition
+        self,
+        target: Point,
+        home: Point,
+        ip: Point,
+        coalition: Coalition,
+        enemy_cp_poly: Optional[MultiPolygon] = None,
+        nav_path: Optional[list[Point]] = None,
     ) -> None:
         self._target = target
         self._home_dcs = home
         self._ip_dcs = ip
         self._coalition = coalition
+        self._nav_path = nav_path
         self.ip = ShapelyPoint(ip.x, ip.y)
         self.threat_zone = coalition.opponent.threat_zone.all
-        self.enemy_cp_poly = enemy_control_point_buffer(coalition, exclude_near=home)
+        self.enemy_cp_poly = (
+            enemy_control_point_buffer(coalition, exclude_near=home)
+            if enemy_cp_poly is None
+            else enemy_cp_poly
+        )
         self.home = ShapelyPoint(home.x, home.y)
 
         total_distance = home.distance_to_point(target)
@@ -109,20 +120,19 @@ class JoinZoneGeometry:
             ]
         )
 
+        wedge_ring = ip_direction_limit_wedge.intersection(
+            self.distance_ring
+        ).difference(self.home_bubble)
+        base_exclusions = shapely.ops.unary_union([self.ip_bubble, self.target_bubble])
+
         def build_tier(
-            exclusions: list[BaseGeometry],
+            extra_exclusions: list[BaseGeometry],
         ) -> tuple[MultiPolygon, MultiPolygon, MultiLineString]:
-            excluded = as_multipolygon(shapely.ops.unary_union(exclusions))
-            permissible = as_multipolygon(
-                ip_direction_limit_wedge.difference(excluded)
-                .difference(self.home_bubble)
-                .intersection(self.distance_ring)
+            excluded = as_multipolygon(
+                shapely.ops.unary_union([base_exclusions, *extra_exclusions])
             )
-            preferred_raw = (
-                ip_direction_limit_wedge.intersection(excluded.boundary)
-                .difference(self.home_bubble)
-                .intersection(self.distance_ring)
-            )
+            permissible = as_multipolygon(wedge_ring.difference(excluded))
+            preferred_raw = wedge_ring.intersection(excluded.boundary)
             if preferred_raw.is_empty:
                 preferred = MultiLineString([])
             elif isinstance(preferred_raw, MultiLineString):
@@ -140,18 +150,14 @@ class JoinZoneGeometry:
 
         # Tier 1: Avoid threat_zone AND enemy CP standoff buffer.
         excluded, permissible, preferred = build_tier(
-            [self.ip_bubble, self.target_bubble, self.threat_zone, self.enemy_cp_poly]
+            [self.threat_zone, self.enemy_cp_poly]
         )
         if preferred.is_empty and permissible.is_empty:
             # Tier 2: Original upstream behavior (ignore enemy CP buffer).
-            excluded, permissible, preferred = build_tier(
-                [self.ip_bubble, self.target_bubble, self.threat_zone]
-            )
+            excluded, permissible, preferred = build_tier([self.threat_zone])
         if preferred.is_empty and permissible.is_empty:
             # Tier 3: Giant SAM fallback (keep JOIN outside enemy CPs at least).
-            excluded, permissible, preferred = build_tier(
-                [self.ip_bubble, self.target_bubble, self.enemy_cp_poly]
-            )
+            excluded, permissible, preferred = build_tier([self.enemy_cp_poly])
 
         self.excluded_zones: MultiPolygon = excluded
         self.permissible_zones: MultiPolygon = permissible
@@ -170,15 +176,18 @@ class JoinZoneGeometry:
         if min_from_target >= max_from_target:
             return None
 
-        nav_mesh = self._coalition.nav_mesh
-        path: list[Point] = [self._home_dcs, self._ip_dcs]
-        if hasattr(nav_mesh, "shortest_path"):
-            try:
-                solved = nav_mesh.shortest_path(self._home_dcs, self._ip_dcs)
-                if len(solved) >= 2:
-                    path = solved
-            except NavMeshError:
-                pass
+        if self._nav_path is not None and len(self._nav_path) >= 2:
+            path = self._nav_path
+        else:
+            nav_mesh = self._coalition.nav_mesh
+            path = [self._home_dcs, self._ip_dcs]
+            if hasattr(nav_mesh, "shortest_path"):
+                try:
+                    solved = nav_mesh.shortest_path(self._home_dcs, self._ip_dcs)
+                    if len(solved) >= 2:
+                        path = solved
+                except NavMeshError:
+                    pass
 
         seg_lengths = [a.distance_to_point(b) for a, b in zip(path, path[1:])]
         total_len = sum(seg_lengths)

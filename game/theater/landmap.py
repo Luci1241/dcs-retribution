@@ -13,6 +13,7 @@ from dcs.terrain.terrain import Terrain
 from shapely import geometry, LineString
 from shapely.geometry import MultiPolygon, Polygon
 from shapely.geometry.base import BaseGeometry
+from shapely.strtree import STRtree
 import shapely as shp
 
 
@@ -40,9 +41,21 @@ class Landmap:
         if "inclusion_zone_only" in self.__dict__:
             shp.prepare(self.__dict__["inclusion_zone_only"])
 
+    def __getstate__(self) -> dict[str, Any]:
+        state = self.__dict__.copy()
+        state.pop("_inclusion_strtree", None)
+        return state
+
     def __setstate__(self, state: dict[str, Any]) -> None:
         self.__dict__.update(state)
         self._prepare()
+
+    def inclusion_strtree(self) -> Optional[STRtree]:
+        tree = self.__dict__.get("_inclusion_strtree")
+        if tree is None and not self.inclusion_zones.is_empty:
+            tree = STRtree(self.inclusion_zones.geoms)
+            object.__setattr__(self, "_inclusion_strtree", tree)
+        return tree
 
     @cached_property
     def inclusion_zone_only(self) -> MultiPolygon:

@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import Optional, TYPE_CHECKING
 
 from dcs import Point
-from shapely.geometry import Point as ShapelyPoint
+from shapely.geometry import MultiPolygon, Point as ShapelyPoint
 
 from game.flightplan.corridor import enemy_control_point_buffer, segment_exposure_score
 
@@ -17,10 +17,12 @@ class RefuelZoneGeometry:
         package_home: Point,
         join: Point,
         coalition: Coalition,
+        enemy_cp_poly: Optional[MultiPolygon] = None,
     ) -> None:
         self.package_home = package_home
         self.join = join
         self.coalition = coalition
+        self._enemy_cp_poly = enemy_cp_poly
 
     def _candidate_points(self) -> list[tuple[float, Point]]:
         distance = self.package_home.distance_to_point(self.join)
@@ -60,8 +62,10 @@ class RefuelZoneGeometry:
         Tier 3: Original 0.75 * (home -> join) midpoint.
         """
         threat_zone = self.coalition.opponent.threat_zone.all
-        enemy_cp_poly = enemy_control_point_buffer(
-            self.coalition, exclude_near=self.package_home
+        enemy_cp_poly = (
+            enemy_control_point_buffer(self.coalition, exclude_near=self.package_home)
+            if self._enemy_cp_poly is None
+            else self._enemy_cp_poly
         )
         candidates = self._candidate_points()
         default_point = candidates[0][1]
