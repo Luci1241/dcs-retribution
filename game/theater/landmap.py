@@ -3,7 +3,7 @@ import pickle
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
-from typing import Optional, Union, List
+from typing import Any, Optional, Union, List
 
 from dcs.drawing.drawing import LineStyle, Rgba
 from dcs.drawing.polygon import FreeFormPolygon
@@ -12,6 +12,7 @@ from dcs.mission import Mission
 from dcs.terrain.terrain import Terrain
 from shapely import geometry, LineString
 from shapely.geometry import MultiPolygon, Polygon
+from shapely.geometry.base import BaseGeometry
 import shapely as shp
 
 
@@ -29,14 +30,29 @@ class Landmap:
         if not self.sea_zones.is_valid:
             raise RuntimeError("Sea zones not valid")
 
+        self._prepare()
+
+    def _prepare(self) -> None:
         # Generate Spatial Index using `prepare` to improve performance
         shp.prepare(self.inclusion_zones)
         shp.prepare(self.exclusion_zones)
         shp.prepare(self.sea_zones)
+        if "inclusion_zone_only" in self.__dict__:
+            shp.prepare(self.__dict__["inclusion_zone_only"])
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        self.__dict__.update(state)
+        self._prepare()
 
     @cached_property
     def inclusion_zone_only(self) -> MultiPolygon:
-        return self.inclusion_zones - self.exclusion_zones - self.sea_zones
+        result = self.inclusion_zones - self.exclusion_zones - self.sea_zones
+        shp.prepare(result)
+        return result
+
+    @cached_property
+    def inclusion_zone_only_boundary(self) -> BaseGeometry:
+        return self.inclusion_zone_only.boundary
 
     def land_inbetween(self, a: Point, b: Point) -> bool:
         line = LineString([[a.x, a.y], [b.x, b.y]])
@@ -46,7 +62,10 @@ class Landmap:
 def load_landmap(filename: Path) -> Optional[Landmap]:
     try:
         with open(filename, "rb") as f:
-            return pickle.load(f)
+            landmap = pickle.load(f)
+        if isinstance(landmap, Landmap):
+            landmap._prepare()
+        return landmap
     except:
         logging.exception(f"Failed to load landmap {filename}")
         return None

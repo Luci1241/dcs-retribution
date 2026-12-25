@@ -130,7 +130,7 @@ class FrontLineConflictDescription:
         p1 = ShapelyPoint(extended.x, extended.y)
         line = LineString([p0, p1])
 
-        intersection = line.intersection(theater.landmap.inclusion_zone_only.boundary)
+        intersection = line.intersection(theater.landmap.inclusion_zone_only_boundary)
         if intersection.is_empty:
             # Max extent does not intersect with the boundary of the inclusion
             # zone, so the full front line is usable. This does assume that the
