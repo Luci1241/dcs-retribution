@@ -404,6 +404,22 @@ QListView {
     background-color: #14202B;
 }
 
+QTreeView {
+    border: 1px solid #14202B;
+    background-color: #14202B;
+    alternate-background-color: #192633;
+    outline: 0;
+}
+
+QTreeView::item:selected,
+QTreeView::branch:selected {
+    background-color: #2C3E4C;
+}
+
+QTreeView::branch:hover {
+    background-color: #263545;
+}
+
 /*QTabWidget*/
 QTabWidget::pane { /* The tab widget frame */
     border: 1px solid #1D2731;

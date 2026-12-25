@@ -16,6 +16,7 @@ class GameUpdateSignal(QObject):
     game_state_changed = Signal(TurnState)
     debriefingReceived = Signal(Debriefing)
     ato_changed = Signal()
+    settings_changed = Signal()
 
     game_loaded = Signal(Game)
 
@@ -44,6 +45,9 @@ class GameUpdateSignal(QObject):
 
     def atoChanged(self) -> None:
         self.ato_changed.emit()
+
+    def notifySettingsChanged(self) -> None:
+        self.settings_changed.emit()
 
     @staticmethod
     def get_instance() -> GameUpdateSignal:

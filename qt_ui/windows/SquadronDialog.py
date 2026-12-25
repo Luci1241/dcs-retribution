@@ -2,7 +2,7 @@ import logging
 from copy import deepcopy
 from typing import Callable, Iterator, Optional, Type
 
-from PySide6.QtCore import QItemSelection, QItemSelectionModel, QModelIndex, Qt
+from PySide6.QtCore import QItemSelection, QItemSelectionModel, QModelIndex, Qt, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -246,6 +246,8 @@ class SquadronDestinationComboBox(QComboBox):
 class SquadronDialog(QDialog):
     """Dialog window showing a squadron."""
 
+    squadron_changed = Signal(object)
+
     def __init__(
         self,
         ato_model: AtoModel,
@@ -418,30 +420,34 @@ class SquadronDialog(QDialog):
             f"(Budget: {self.squadron.coalition.budget:.0f} M)"
         )
         parking_type = ParkingType().from_squadron(self.squadron)
-        free_slots = self.squadron.location.unclaimed_parking(parking_type)
+        target_cp = self.purchase_adapter.target_control_point(self.squadron)
+        free_slots = target_cp.unclaimed_parking(parking_type)
+        prefix = "destination " if self.squadron.destination is not None else ""
         self.parking_slots_label.setText(
             f"{free_slots} additional parking "
             f"{'slot' if free_slots == 1 else 'slots'} available at "
-            f"{self.squadron.location}"
+            f"{prefix}{target_cp}"
         )
-        can_buy = self.purchase_adapter.can_buy(self.squadron)
+        buy_reason = self.purchase_adapter.cannot_buy_reason(self.squadron)
+        can_buy = buy_reason is None
         self.buy_aircraft_button.setEnabled(can_buy)
         self.buy_aircraft_button.setToolTip(
-            "Buy aircraft. Use Shift or Ctrl to buy 10 or 5 at once."
+            "Buy aircraft. Use Shift or Ctrl to buy up to 10 or 5 at once."
             if can_buy
-            else "Cannot buy: insufficient budget, parking or squadron capacity."
+            else buy_reason
         )
-        can_sell = self.purchase_adapter.can_sell_or_cancel(self.squadron)
+        sell_reason = self.purchase_adapter.cannot_sell_reason(self.squadron)
+        can_sell = sell_reason is None
         self.sell_aircraft_button.setEnabled(can_sell)
         self.sell_aircraft_button.setToolTip(
-            "Sell aircraft. Use Shift or Ctrl to sell 10 or 5 at once."
+            "Sell aircraft. Use Shift or Ctrl to sell up to 10 or 5 at once."
             if can_sell
-            else "Cannot sell: no idle aircraft or pending orders."
+            else sell_reason
         )
 
     def buy_aircraft(self) -> None:
         try:
-            self.purchase_adapter.buy(self.squadron, self._purchase_amount())
+            self.purchase_adapter.buy_up_to(self.squadron, self._purchase_amount())
         except TransactionError as ex:
             logging.exception("Aircraft purchase failed")
             QMessageBox.warning(
@@ -449,11 +455,13 @@ class SquadronDialog(QDialog):
             )
         finally:
             self._refresh_aircraft_controls()
-            GameUpdateSignal.get_instance().updateBudget(self.ato_model.game)
+            self.squadron_changed.emit(self.squadron)
+            if self.ato_model.game is not None:
+                GameUpdateSignal.get_instance().updateBudget(self.ato_model.game)
 
     def sell_aircraft(self) -> None:
         try:
-            self.purchase_adapter.sell(self.squadron, self._purchase_amount())
+            self.purchase_adapter.sell_up_to(self.squadron, self._purchase_amount())
         except TransactionError as ex:
             logging.exception("Aircraft sale failed")
             QMessageBox.warning(
@@ -461,7 +469,9 @@ class SquadronDialog(QDialog):
             )
         finally:
             self._refresh_aircraft_controls()
-            GameUpdateSignal.get_instance().updateBudget(self.ato_model.game)
+            self.squadron_changed.emit(self.squadron)
+            if self.ato_model.game is not None:
+                GameUpdateSignal.get_instance().updateBudget(self.ato_model.game)
 
     def _instant_relocate(self, destination: ControlPoint) -> None:
         self.squadron.relocate_to(destination)
@@ -487,7 +497,10 @@ class SquadronDialog(QDialog):
                 self.squadron.plan_relocation(
                     destination, self.sim_controller.current_time_in_sim
                 )
-            self.ato_model.replace_from_game(player=True)
+            self.ato_model.replace_from_game(player=self.squadron.player.is_blue)
+            if hasattr(self, "purchase_adapter"):
+                self._refresh_aircraft_controls()
+            self.squadron_changed.emit(self.squadron)
 
     def check_disabled_button_states(
         self, button: QPushButton, index: QModelIndex
@@ -521,6 +534,7 @@ class SquadronDialog(QDialog):
             logging.error("Cannot toggle player/AI: no pilot is selected")
             return
         self.squadron_model.toggle_ai_state(index)
+        self.squadron_changed.emit(self.squadron)
 
     def reset_ai_toggle_state(self, index: QModelIndex) -> None:
         if self.check_disabled_button_states(self.toggle_ai_button, index):
@@ -541,6 +555,7 @@ class SquadronDialog(QDialog):
             logging.error("Cannot toggle on leave state: no pilot is selected")
             return
         self.squadron_model.toggle_leave_state(index)
+        self.squadron_changed.emit(self.squadron)
 
     def reset_leave_toggle_state(self, index: QModelIndex) -> None:
         if self.check_disabled_button_states(self.toggle_leave_button, index):
@@ -565,3 +580,4 @@ class SquadronDialog(QDialog):
         if task is None:
             raise RuntimeError("Selected task cannot be None")
         self.squadron.primary_task = task
+        self.squadron_changed.emit(self.squadron)

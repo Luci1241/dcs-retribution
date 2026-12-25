@@ -24,12 +24,32 @@ class PurchaseAdapter(Generic[ItemType]):
     def buy(self, item: ItemType, quantity: int) -> None:
         for _ in range(quantity):
             if self.has_pending_sales(item):
+                if self.coalition.budget < self.price_of(item):
+                    raise TransactionError(f"Cannot buy more {item}")
                 self.do_cancel_sale(item)
             elif self.can_buy(item):
                 self.do_purchase(item)
             else:
                 raise TransactionError(f"Cannot buy more {item}")
             self.coalition.adjust_budget(-self.price_of(item))
+
+    def buy_up_to(self, item: ItemType, max_quantity: int) -> int:
+        bought = 0
+        for _ in range(max_quantity):
+            if not self.can_buy(item):
+                break
+            self.buy(item, 1)
+            bought += 1
+        return bought
+
+    def sell_up_to(self, item: ItemType, max_quantity: int) -> int:
+        sold = 0
+        for _ in range(max_quantity):
+            if not self.can_sell_or_cancel(item):
+                break
+            self.sell(item, 1)
+            sold += 1
+        return sold
 
     def sell(self, item: ItemType, quantity: int) -> None:
         for _ in range(quantity):
@@ -88,9 +108,59 @@ class PurchaseAdapter(Generic[ItemType]):
 
 
 class AircraftPurchaseAdapter(PurchaseAdapter[Squadron]):
-    def __init__(self, control_point: ControlPoint) -> None:
-        super().__init__(control_point.coalition)
+    def __init__(
+        self,
+        control_point: Optional[ControlPoint] = None,
+        *,
+        coalition: Optional[Coalition] = None,
+    ) -> None:
+        if control_point is None and coalition is None:
+            raise ValueError(
+                "AircraftPurchaseAdapter requires a control_point or coalition"
+            )
+        resolved_coalition = (
+            coalition if coalition is not None else control_point.coalition  # type: ignore[union-attr]
+        )
+        super().__init__(resolved_coalition)
         self.control_point = control_point
+
+    def target_control_point(self, item: Squadron) -> ControlPoint:
+        return item.arrival
+
+    def is_authorized(self, item: Squadron) -> bool:
+        return item.player.is_blue or bool(
+            getattr(item.coalition.game.settings, "enable_enemy_buy_sell", False)
+        )
+
+    def buy(self, item: Squadron, quantity: int) -> None:
+        if not self.is_authorized(item):
+            raise TransactionError(
+                "OPFOR buy/sell actions are disabled in campaign settings."
+            )
+        for _ in range(quantity):
+            if not self.can_buy(item):
+                reason = self.cannot_buy_reason(item) or f"Cannot buy more {item}"
+                raise TransactionError(reason)
+            if self.has_pending_sales(item):
+                self.do_cancel_sale(item)
+            else:
+                self.do_purchase(item)
+            item.coalition.adjust_budget(-self.price_of(item))
+
+    def sell(self, item: Squadron, quantity: int) -> None:
+        if not self.is_authorized(item):
+            raise TransactionError(
+                "OPFOR buy/sell actions are disabled in campaign settings."
+            )
+        for _ in range(quantity):
+            if self.has_pending_orders(item):
+                self.do_cancel_purchase(item)
+            elif self.can_sell(item):
+                self.do_sale(item)
+            else:
+                reason = self.cannot_sell_reason(item) or f"Cannot sell more {item}"
+                raise TransactionError(reason)
+            item.coalition.adjust_budget(self.price_of(item))
 
     def pending_delivery_quantity(self, item: Squadron) -> int:
         return item.pending_deliveries
@@ -98,14 +168,72 @@ class AircraftPurchaseAdapter(PurchaseAdapter[Squadron]):
     def current_quantity_of(self, item: Squadron) -> int:
         return item.owned_aircraft
 
+    def cannot_buy_reason(
+        self,
+        item: Squadron,
+        *,
+        unclaimed_parking_override: Optional[int] = None,
+        total_parking_override: Optional[int] = None,
+    ) -> Optional[str]:
+        if not self.is_authorized(item):
+            return (
+                "Cannot buy: OPFOR buy/sell actions are disabled in campaign settings."
+            )
+
+        reasons: list[str] = []
+        price = self.price_of(item)
+        if item.coalition.budget < price:
+            reasons.append(
+                f"insufficient budget (${item.coalition.budget:.2f}M < ${price}M)"
+            )
+
+        # Cancelling a pending sale (pending_deliveries < 0) only requires
+        # authorization and sufficient budget, matching PurchaseAdapter.buy().
+        if not self.has_pending_sales(item):
+            target_cp = self.target_control_point(item)
+            prefix = "destination " if item.destination is not None else ""
+            if total_parking_override is None or unclaimed_parking_override is None:
+                parking_type = ParkingType().from_squadron(item)
+                total_parking = (
+                    target_cp.total_aircraft_parking(parking_type)
+                    if total_parking_override is None
+                    else total_parking_override
+                )
+                unclaimed_parking = (
+                    target_cp.unclaimed_parking(parking_type)
+                    if unclaimed_parking_override is None
+                    else unclaimed_parking_override
+                )
+            else:
+                total_parking = total_parking_override
+                unclaimed_parking = unclaimed_parking_override
+
+            if total_parking <= 0:
+                reasons.append(f"no compatible parking at {prefix}{target_cp.name}")
+            elif unclaimed_parking <= 0:
+                reasons.append(f"no available parking at {prefix}{target_cp.name}")
+
+            if not item.has_aircraft_capacity_for(1):
+                reasons.append(f"squadron at max capacity ({item.max_size})")
+
+        if not reasons:
+            return None
+        return "Cannot buy: " + "; ".join(reasons) + "."
+
+    def cannot_sell_reason(self, item: Squadron) -> Optional[str]:
+        if not self.is_authorized(item):
+            return (
+                "Cannot sell: OPFOR buy/sell actions are disabled in campaign settings."
+            )
+        if self.has_pending_orders(item) or self.can_sell(item):
+            return None
+        return "Cannot sell: no pending orders or idle aircraft."
+
     def can_buy(self, item: Squadron) -> bool:
-        parking_type = ParkingType().from_squadron(item)
-        unclaimed_parking = self.control_point.unclaimed_parking(parking_type)
-        return (
-            super().can_buy(item)
-            and unclaimed_parking > 0
-            and item.has_aircraft_capacity_for(1)
-        )
+        return self.cannot_buy_reason(item) is None
+
+    def can_sell_or_cancel(self, item: Squadron) -> bool:
+        return self.cannot_sell_reason(item) is None
 
     def can_sell(self, item: Squadron) -> bool:
         return item.untasked_aircraft > 0
