@@ -1,7 +1,7 @@
 from collections.abc import Iterator
 from dataclasses import dataclass
 from shutil import copyfile
-from typing import Dict, Union, Any
+from typing import Any, Dict, TYPE_CHECKING, Union
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
@@ -26,6 +26,9 @@ from game.persistency import payloads_dir
 from qt_ui.blocksignals import block_signals
 from qt_ui.windows.mission.flight.payload.QPylonEditor import QPylonEditor
 from qt_ui.windows.mission.flight.payload.loadout_helpers import format_pylon_label
+
+if TYPE_CHECKING:
+    from game.ato.loadouts import Loadout
 
 
 class QLoadoutEditor(QGroupBox):

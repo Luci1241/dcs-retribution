@@ -372,6 +372,10 @@ class Flight(
                 results.kill_pilot(self, pilot)
 
     def recreate_flight_plan(self, dump_debug_info: bool = False) -> None:
+        if self._flight_plan_builder is None:
+            from .flightplans.flightplanbuildertypes import FlightPlanBuilderTypes
+
+            self._flight_plan_builder = FlightPlanBuilderTypes.for_flight(self)(self)
         self._flight_plan_builder.regenerate(dump_debug_info)
 
     @staticmethod
