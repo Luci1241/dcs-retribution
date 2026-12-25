@@ -4,7 +4,7 @@ import dataclasses
 import itertools
 import math
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import InitVar, dataclass, field
 from datetime import datetime
 from typing import Optional, TYPE_CHECKING, Union, Dict
 
@@ -31,6 +31,7 @@ from game.theater.theatergroundobject import (
     VehicleGroupGroundObject,
 )
 from game.threatzones import ThreatZones
+from game.utils import Distance
 
 if TYPE_CHECKING:
     from game import Game
@@ -70,32 +71,75 @@ class TheaterState(WorldState["TheaterState"]):
     strike_targets: list[TheaterGroundObject]
     motorpool_targets: dict[MotorpoolGroundObject, int]
     enemy_barcaps: list[ControlPoint]
-    threat_zones: ThreatZones
+    threat_zones: InitVar[Optional[ThreatZones]]
     vulnerable_control_points: list[ControlPoint]
     control_point_priority_queue: list[ControlPoint]
     priority_cp: Optional[ControlPoint]
+    _threat_zones: Optional[ThreatZones] = field(init=False, default=None)
+    _tgo_ranges: dict[
+        Union[IadsGroundObject, NavalGroundObject], tuple[Distance, Distance]
+    ] = field(default_factory=dict)
+    _threatening_set: set[Union[IadsGroundObject, NavalGroundObject]] = field(
+        default_factory=set
+    )
+    _detecting_set: set[Union[IadsGroundObject, NavalGroundObject]] = field(
+        default_factory=set
+    )
+
+    def __post_init__(self, threat_zones: Optional[ThreatZones]) -> None:
+        self._threat_zones = threat_zones
+        if not self._threatening_set and self.threatening_air_defenses:
+            self._threatening_set = set(self.threatening_air_defenses)
+        if not self._detecting_set and self.detecting_air_defenses:
+            self._detecting_set = set(self.detecting_air_defenses)
+
+    def _get_threat_zones(self) -> ThreatZones:
+        if self._threat_zones is None:
+            self._threat_zones = ThreatZones.for_threats(
+                self.context.theater,
+                self.context.coalition.opponent.doctrine,
+                barcap_locations=self.enemy_barcaps,
+                air_defenses=itertools.chain(self.enemy_air_defenses, self.enemy_ships),
+            )
+        return self._threat_zones
+
+    def _set_threat_zones(self, value: Optional[ThreatZones]) -> None:
+        self._threat_zones = value
 
     def _rebuild_threat_zones(self) -> None:
-        """Recreates the theater's threat zones based on the current planned state."""
-        self.threat_zones = ThreatZones.for_threats(
-            self.context.theater,
-            self.context.coalition.opponent.doctrine,
-            barcap_locations=self.enemy_barcaps,
-            air_defenses=itertools.chain(self.enemy_air_defenses, self.enemy_ships),
-        )
+        """Invalidates the theater's threat zones so they rebuild lazily on read."""
+        self._threat_zones = None
+
+    def add_detecting_air_defense(
+        self, target: Union[IadsGroundObject, NavalGroundObject]
+    ) -> None:
+        if target not in self._detecting_set:
+            self._detecting_set.add(target)
+            self.detecting_air_defenses.append(target)
+
+    def add_threatening_air_defense(
+        self, target: Union[IadsGroundObject, NavalGroundObject]
+    ) -> None:
+        if target not in self._threatening_set:
+            self._threatening_set.add(target)
+            self.threatening_air_defenses.append(target)
 
     def eliminate_air_defense(self, target: IadsGroundObject) -> None:
-        if target in self.threatening_air_defenses:
+        if target in self._threatening_set:
+            self._threatening_set.discard(target)
             self.threatening_air_defenses.remove(target)
-        if target in self.detecting_air_defenses:
+        if target in self._detecting_set:
+            self._detecting_set.discard(target)
             self.detecting_air_defenses.remove(target)
         self.enemy_air_defenses.remove(target)
         self._rebuild_threat_zones()
 
     def eliminate_ship(self, target: NavalGroundObject) -> None:
-        if target in self.threatening_air_defenses:
+        if target in self._threatening_set:
+            self._threatening_set.discard(target)
             self.threatening_air_defenses.remove(target)
-        if target in self.detecting_air_defenses:
+        if target in self._detecting_set:
+            self._detecting_set.discard(target)
             self.detecting_air_defenses.remove(target)
         self.enemy_ships.remove(target)
         self._rebuild_threat_zones()
@@ -140,7 +184,7 @@ class TheaterState(WorldState["TheaterState"]):
             strike_targets=list(self.strike_targets),
             motorpool_targets=dict(self.motorpool_targets),
             enemy_barcaps=list(self.enemy_barcaps),
-            threat_zones=self.threat_zones,
+            threat_zones=self._threat_zones,
             # Persistent properties are not copied. These are a way for failed subtasks
             # to communicate requirements to other tasks. For example, the task to
             # attack enemy battle_positions might fail because the target area has IADS
@@ -152,6 +196,9 @@ class TheaterState(WorldState["TheaterState"]):
             vulnerable_control_points=self.vulnerable_control_points,
             control_point_priority_queue=self.control_point_priority_queue,
             priority_cp=self.priority_cp,
+            _tgo_ranges=self._tgo_ranges,
+            _threatening_set=self._threatening_set,
+            _detecting_set=self._detecting_set,
         )
 
     @classmethod
@@ -193,6 +240,17 @@ class TheaterState(WorldState["TheaterState"]):
         aewc_targets = [cp for cp in finder.friendly_control_points() if cp.is_carrier]
         aewc_targets.append(finder.farthest_friendly_control_point())
 
+        enemy_air_defenses = list(finder.enemy_air_defenses())
+        enemy_ships = list(finder.enemy_ships())
+        all_iads: Iterator[Union[IadsGroundObject, NavalGroundObject]] = (
+            itertools.chain(enemy_air_defenses, enemy_ships)
+        )
+        tgo_ranges: dict[
+            Union[IadsGroundObject, NavalGroundObject], tuple[Distance, Distance]
+        ] = {
+            tgo: (tgo.max_detection_range(), tgo.max_threat_range()) for tgo in all_iads
+        }
+
         return TheaterState(
             context=context,
             barcaps_needed={
@@ -205,12 +263,12 @@ class TheaterState(WorldState["TheaterState"]):
             aewc_targets=list(aewc_targets),
             refueling_targets=[finder.closest_friendly_control_point()],
             recovery_targets={cp: 0 for cp in finder.friendly_naval_control_points()},
-            enemy_air_defenses=list(finder.enemy_air_defenses()),
+            enemy_air_defenses=enemy_air_defenses,
             threatening_air_defenses=[],
             detecting_air_defenses=[],
             enemy_convoys=list(finder.convoys()),
             enemy_shipping=list(finder.cargo_ships()),
-            enemy_ships=list(finder.enemy_ships()),
+            enemy_ships=enemy_ships,
             enemy_battle_positions=battle_postitions,
             oca_targets=list(
                 finder.oca_targets(
@@ -226,4 +284,12 @@ class TheaterState(WorldState["TheaterState"]):
             priority_cp=(
                 ordered_capturable_points[0] if ordered_capturable_points else None
             ),
+            _tgo_ranges=tgo_ranges,
         )
+
+
+# Attach lazy property after @dataclass so InitVar stays intact in __init__.
+TheaterState.threat_zones = property(  # type: ignore[attr-defined]
+    TheaterState._get_threat_zones,
+    TheaterState._set_threat_zones,
+)

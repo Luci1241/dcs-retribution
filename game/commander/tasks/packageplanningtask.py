@@ -190,18 +190,74 @@ class PackagePlanningTask(TheaterCommanderTask, Generic[MissionTargetT]):
     ) -> bool:
         """Checks if the target area has been cleared of threats."""
         threatened = False
+        zero = meters(0)
+        tgo_ranges: (
+            dict[Union[IadsGroundObject, NavalGroundObject], tuple[Distance, Distance]]
+            | None
+        ) = getattr(state, "_tgo_ranges", None)
 
-        # Non-blocking, but analyzed so we can pick detectors worth eliminating.
-        for detector in self.iter_detecting_iads(state):
-            if detector not in state.detecting_air_defenses:
+        detectors: list[tuple[Union[IadsGroundObject, NavalGroundObject], Distance]] = (
+            []
+        )
+        threats: list[
+            tuple[
+                Union[IadsGroundObject, NavalGroundObject], Distance, Distance, Distance
+            ]
+        ] = []
+
+        all_iads: Iterator[Union[IadsGroundObject, NavalGroundObject]] = (
+            itertools.chain(state.enemy_air_defenses, state.enemy_ships)
+        )
+        for target in all_iads:
+            distance = meters(target.distance_to(self.target))
+            cached = tgo_ranges.get(target) if tgo_ranges is not None else None
+            if cached is not None:
+                det_range, threat_range = cached
+            else:
+                det_range = target.max_detection_range()
+                threat_range = target.max_threat_range() if not ignore_iads else zero
+
+            if det_range:
+                det_delta = distance - det_range
+                if det_delta <= zero:
+                    detectors.append((target, det_delta))
+
+            if not ignore_iads and threat_range:
+                threat_delta = distance - threat_range
+                if threat_delta <= zero:
+                    threats.append((target, threat_delta, distance, threat_range))
+
+        detectors.sort(key=operator.itemgetter(1))
+        add_detector = getattr(state, "add_detecting_air_defense", None)
+        for detector, _delta in detectors:
+            if add_detector is not None:
+                add_detector(detector)
+            elif detector not in state.detecting_air_defenses:
                 state.detecting_air_defenses.append(detector)
 
-        if not ignore_iads:
-            for iads_threat in self.iter_iads_threats(state):
-                weighted = self._get_weighted_threat_range(iads_threat, state)
-                if weighted < meters(0):
+        if not ignore_iads and threats:
+            settings = state.context.coalition.game.settings
+            margin_factor = (
+                100
+                - (
+                    settings.ownfor_autoplanner_aggressiveness
+                    if state.context.coalition.player.is_blue
+                    else settings.opfor_autoplanner_aggressiveness
+                )
+            ) / 100
+            threats.sort(key=operator.itemgetter(1))
+            add_threat = getattr(state, "add_threatening_air_defense", None)
+            for iads_threat, _delta, distance, threat_range in threats:
+                weighted_range = (
+                    threat_range
+                    * margin_factor
+                    * self.corrective_factor_for_type(iads_threat)
+                )
+                if distance - weighted_range < zero:
                     threatened = True
-                if iads_threat not in state.threatening_air_defenses:
+                if add_threat is not None:
+                    add_threat(iads_threat)
+                elif iads_threat not in state.threatening_air_defenses:
                     state.threatening_air_defenses.append(iads_threat)
         return not threatened
 
