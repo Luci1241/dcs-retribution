@@ -25,6 +25,9 @@ class SquadronLiverySelector(QComboBox):
             self.currentTextChanged.connect(self.on_change)
 
         liveries = set()
+        from game.livery_cache import ensure_liveries_loaded
+
+        ensure_liveries_loaded()
         cc = squadron.coalition.faction.country.shortname
         aircraft_liveries = set(self.aircraft_type.dcs_unit_type.iter_liveries())
         if len(aircraft_liveries) == 0:

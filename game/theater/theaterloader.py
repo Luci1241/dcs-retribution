@@ -3,10 +3,10 @@ from __future__ import annotations
 import datetime
 from collections.abc import Iterator
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-import yaml
 from dcs.terrain import (
     Caucasus,
     Falklands,
@@ -22,28 +22,48 @@ from dcs.terrain import (
     Iraq,
     GermanyColdWar,
 )
+from dcs.terrain.terrain import Terrain
 
+from game.yaml_loader import load_yaml
 from .conflicttheater import ConflictTheater, THEATER_RESOURCE_DIR
 from .daytimemap import DaytimeMap
 from .seasonalconditions import Season, SeasonalConditions, WeatherTypeChances
 
-ALL_TERRAINS = [
-    Caucasus(),
-    Falklands(),
-    PersianGulf(),
-    Normandy(),
-    MarianaIslands(),
-    Nevada(),
-    TheChannel(),
-    Syria(),
-    Sinai(),
-    Kola(),
-    Afghanistan(),
-    Iraq(),
-    GermanyColdWar(),
-]
+_TERRAIN_CLASSES_BY_NAME: dict[str, type[Terrain]] = {
+    "Caucasus": Caucasus,
+    "Falklands": Falklands,
+    "PersianGulf": PersianGulf,
+    "Normandy": Normandy,
+    "MarianaIslands": MarianaIslands,
+    "Nevada": Nevada,
+    "TheChannel": TheChannel,
+    "Syria": Syria,
+    "SinaiMap": Sinai,
+    "Kola": Kola,
+    "Afghanistan": Afghanistan,
+    "Iraq": Iraq,
+    "GermanyCW": GermanyColdWar,
+}
 
-TERRAINS_BY_NAME = {t.name: t for t in ALL_TERRAINS}
+
+class _LazyTerrainsByName(dict[str, Terrain]):
+    def __getitem__(self, name: str) -> Terrain:
+        if name not in self:
+            cls: Any = _TERRAIN_CLASSES_BY_NAME[name]
+            self[name] = cls()
+        return super().__getitem__(name)
+
+    def __contains__(self, key: object) -> bool:
+        return super().__contains__(key) or key in _TERRAIN_CLASSES_BY_NAME
+
+
+TERRAINS_BY_NAME: dict[str, Terrain] = _LazyTerrainsByName()
+
+
+@lru_cache(maxsize=None)
+def _load_theater_yaml(descriptor_path: Path) -> dict[str, Any]:
+    with descriptor_path.open(encoding="utf-8") as descriptor_file:
+        return load_yaml(descriptor_file)
 
 
 @dataclass(frozen=True)
@@ -103,14 +123,12 @@ class TheaterLoader:
 
     @property
     def menu_thumbnail_dcs_relative_path(self) -> Path:
-        with self.descriptor_path.open(encoding="utf-8") as descriptor_file:
-            data = yaml.safe_load(descriptor_file)
+        data = _load_theater_yaml(self.descriptor_path)
         name = data.get("pydcs_name", data["name"])
         return Path("Mods/terrains") / name / "Theme/icon.png"
 
     def load(self) -> ConflictTheater:
-        with self.descriptor_path.open(encoding="utf-8") as descriptor_file:
-            data = yaml.safe_load(descriptor_file)
+        data = _load_theater_yaml(self.descriptor_path)
         return ConflictTheater(
             TERRAINS_BY_NAME[data.get("pydcs_name", data["name"])],
             self.landmap_path,

@@ -2,6 +2,7 @@ from collections import defaultdict
 from typing import Iterable, Iterator, Optional, Any
 
 import yaml
+from game.yaml_loader import load_yaml
 from PySide6.QtCore import (
     QItemSelection,
     QItemSelectionModel,
@@ -896,7 +897,7 @@ class AirWingConfigurationDialog(QDialog):
         if fd.exec_():
             filename = fd.selectedFiles()[0]
             with open(filename, "r") as f:
-                airwing = yaml.safe_load(f)
+                airwing = load_yaml(f)
                 self._construct_air_wing_tab(airwing)
 
     def _construct_air_wing_tab(self, airwing: dict[str, Any]) -> None:

@@ -12,7 +12,7 @@ from PySide6 import QtWidgets
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QApplication, QCheckBox, QSplashScreen
-from dcs.liveries.liverycache import LiveryCache
+from game.livery_cache import ensure_liveries_loaded, start_livery_cache_background
 from dcs.payloads import PayloadDirectories
 
 from game import Game, VERSION, logging_config, persistency
@@ -470,9 +470,10 @@ def main():
 
     load_mods()
 
-    LiveryCache.cache()
+    start_livery_cache_background()
 
     if args.subcommand == "new-game":
+        ensure_liveries_loaded()
         with logged_duration("New game creation"):
             game = create_game(
                 args.campaign,

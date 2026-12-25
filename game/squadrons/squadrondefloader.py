@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import copy
 import logging
 from collections import defaultdict
+from functools import lru_cache
 from pathlib import Path
 from typing import Iterator, Tuple, TYPE_CHECKING
 
@@ -11,6 +13,11 @@ from .squadrondef import SquadronDef
 if TYPE_CHECKING:
     from game import Game
     from ..factions.faction import Faction
+
+
+@lru_cache(maxsize=None)
+def _cached_squadron_def(squadron_path: Path) -> SquadronDef:
+    return SquadronDef.from_yaml(squadron_path)
 
 
 class SquadronDefLoader:
@@ -29,6 +36,7 @@ class SquadronDefLoader:
         squadrons: dict[AircraftType, list[SquadronDef]] = defaultdict(list)
         country = self.faction.country
         faction = self.faction
+        allowed_aircraft = set(faction.all_aircrafts)
         any_country = country.name.startswith("Combined Joint Task Forces ")
         for directory in self.squadron_directories():
             for path, squadron_def in self.load_squadrons_from(directory):
@@ -38,7 +46,7 @@ class SquadronDefLoader:
                         f"{squadron_def.country.name}, need {country.name}: {path}"
                     )
                     continue
-                if squadron_def.aircraft not in faction.all_aircrafts:
+                if squadron_def.aircraft not in allowed_aircraft:
                     logging.debug(
                         f"Not using squadron because {faction.name} cannot use "
                         f"{squadron_def.aircraft}: {path}"
@@ -61,7 +69,7 @@ class SquadronDefLoader:
         # compatible with the faction.
         for squadron_path in directory.glob("*/*.yaml"):
             try:
-                yield squadron_path, SquadronDef.from_yaml(squadron_path)
+                yield squadron_path, copy.copy(_cached_squadron_def(squadron_path))
             except Exception as ex:
                 raise RuntimeError(
                     f"Failed to load squadron defined by {squadron_path}"

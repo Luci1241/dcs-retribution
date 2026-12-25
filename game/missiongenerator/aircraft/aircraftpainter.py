@@ -20,6 +20,9 @@ class AircraftPainter:
 
     def livery_from_faction(self) -> Optional[str]:
         faction = self.flight.squadron.coalition.faction
+        from game.livery_cache import ensure_liveries_loaded
+
+        ensure_liveries_loaded()
         if (
             choices := faction.liveries_overrides.get(self.flight.unit_type)
         ) is not None:

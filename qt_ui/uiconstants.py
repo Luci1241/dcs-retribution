@@ -1,9 +1,59 @@
 import os
+from collections.abc import Iterator, MutableMapping
 from typing import Dict
 
 from PySide6.QtGui import QPixmap
 
 from .liberation_theme import get_theme_icons
+
+
+class _LazyIconMap(MutableMapping[str, QPixmap]):
+    """Dict-compatible mapping that indexes icon paths eagerly and decodes QPixmap on demand."""
+
+    def __init__(self) -> None:
+        self._paths: Dict[str, str] = {}
+        self._pixmaps: Dict[str, QPixmap] = {}
+
+    def register(self, key: str, path: str) -> None:
+        self._paths[key] = path
+        self._pixmaps.pop(key, None)
+
+    def alias(self, new_key: str, existing_key: str) -> None:
+        self._paths[new_key] = self._paths[existing_key]
+        if existing_key in self._pixmaps:
+            self._pixmaps[new_key] = self._pixmaps[existing_key]
+        else:
+            self._pixmaps.pop(new_key, None)
+
+    def __getitem__(self, key: str) -> QPixmap:
+        pixmap = self._pixmaps.get(key)
+        if pixmap is None:
+            path = self._paths[key]
+            pixmap = QPixmap(path)
+            self._pixmaps[key] = pixmap
+        return pixmap
+
+    def __setitem__(self, key: str, value: QPixmap) -> None:
+        self._paths[key] = ""
+        self._pixmaps[key] = value
+
+    def __delitem__(self, key: str) -> None:
+        del self._paths[key]
+        self._pixmaps.pop(key, None)
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._paths)
+
+    def __len__(self) -> int:
+        return len(self._paths)
+
+    def __contains__(self, key: object) -> bool:
+        return key in self._paths
+
+    def clear(self) -> None:
+        self._paths.clear()
+        self._pixmaps.clear()
+
 
 URLS: Dict[str, str] = {
     "Manual": "https://github.com/dcs-retribution/dcs-retribution/wiki",
@@ -16,8 +66,8 @@ URLS: Dict[str, str] = {
 LABELS_OPTIONS = ["Full", "Abbreviated", "Dot Only", "Neutral Dot", "Off"]
 SKILL_OPTIONS = ["Average", "Good", "High", "Excellent"]
 
-AIRCRAFT_ICONS: Dict[str, QPixmap] = {}
-VEHICLES_ICONS: Dict[str, QPixmap] = {}
+AIRCRAFT_ICONS: _LazyIconMap = _LazyIconMap()
+VEHICLES_ICONS: _LazyIconMap = _LazyIconMap()
 ICONS: Dict[str, QPixmap] = {}
 
 
@@ -201,38 +251,36 @@ def load_event_icons():
 
 
 def load_aircraft_icons():
-    for aircraft in os.listdir("./resources/ui/units/aircrafts/icons/"):
+    icon_dir = "./resources/ui/units/aircrafts/icons/"
+    for aircraft in os.listdir(icon_dir):
         if aircraft.endswith(".jpg"):
-            AIRCRAFT_ICONS[aircraft[:-7]] = QPixmap(
-                os.path.join("./resources/ui/units/aircrafts/icons/", aircraft)
-            )
-    AIRCRAFT_ICONS["F-16C_50"] = AIRCRAFT_ICONS["F-16C"]
-    AIRCRAFT_ICONS["F-16A MLU"] = AIRCRAFT_ICONS["F-16A"]
-    AIRCRAFT_ICONS["FA-18C_hornet"] = AIRCRAFT_ICONS["FA-18C"]
-    AIRCRAFT_ICONS["A-10C_2"] = AIRCRAFT_ICONS["A-10C"]
+            AIRCRAFT_ICONS.register(aircraft[:-7], os.path.join(icon_dir, aircraft))
+    AIRCRAFT_ICONS.alias("F-16C_50", "F-16C")
+    AIRCRAFT_ICONS.alias("F-16A MLU", "F-16A")
+    AIRCRAFT_ICONS.alias("FA-18C_hornet", "FA-18C")
+    AIRCRAFT_ICONS.alias("A-10C_2", "A-10C")
     f1_refuel = ["Mirage-F1CT", "Mirage-F1EE", "Mirage-F1M-EE", "Mirage-F1EQ"]
     for f1 in f1_refuel:
-        AIRCRAFT_ICONS[f1] = AIRCRAFT_ICONS["Mirage-F1C-200"]
-    AIRCRAFT_ICONS["Mirage-F1M-CE"] = AIRCRAFT_ICONS["Mirage-F1CE"]
-    AIRCRAFT_ICONS["F-15ESE"] = AIRCRAFT_ICONS["F-15E"]
-    AIRCRAFT_ICONS["F15EX"] = AIRCRAFT_ICONS["F-15E"]
-    AIRCRAFT_ICONS["F15EX_CFT"] = AIRCRAFT_ICONS["F-15E"]
-    AIRCRAFT_ICONS["Su-30MKA-AG"] = AIRCRAFT_ICONS["Su-30MKA"]
-    AIRCRAFT_ICONS["Su-30MKI-AG"] = AIRCRAFT_ICONS["Su-30MKI"]
-    AIRCRAFT_ICONS["Su-30MKM-AG"] = AIRCRAFT_ICONS["Su-30MKM"]
-    AIRCRAFT_ICONS["Su-30SM-AG"] = AIRCRAFT_ICONS["Su-30SM"]
-    AIRCRAFT_ICONS["Su-35S-AG"] = AIRCRAFT_ICONS["Su-35S"]
-    AIRCRAFT_ICONS["F-5E-3_FC"] = AIRCRAFT_ICONS["F-5E-3"]
-    AIRCRAFT_ICONS["F-86F_FC"] = AIRCRAFT_ICONS["F-86F Sabre"]
-    AIRCRAFT_ICONS["MiG-15bis_FC"] = AIRCRAFT_ICONS["MiG-15bis"]
-    AIRCRAFT_ICONS["F-14A-135-GR-Early"] = AIRCRAFT_ICONS["F-14A-135-GR"]
-    AIRCRAFT_ICONS["F-14A-95-GR"] = AIRCRAFT_ICONS["F-14A-135-GR"]
-    AIRCRAFT_ICONS["F-14BU"] = AIRCRAFT_ICONS["F-14A-135-GR"]
+        AIRCRAFT_ICONS.alias(f1, "Mirage-F1C-200")
+    AIRCRAFT_ICONS.alias("Mirage-F1M-CE", "Mirage-F1CE")
+    AIRCRAFT_ICONS.alias("F-15ESE", "F-15E")
+    AIRCRAFT_ICONS.alias("F15EX", "F-15E")
+    AIRCRAFT_ICONS.alias("F15EX_CFT", "F-15E")
+    AIRCRAFT_ICONS.alias("Su-30MKA-AG", "Su-30MKA")
+    AIRCRAFT_ICONS.alias("Su-30MKI-AG", "Su-30MKI")
+    AIRCRAFT_ICONS.alias("Su-30MKM-AG", "Su-30MKM")
+    AIRCRAFT_ICONS.alias("Su-30SM-AG", "Su-30SM")
+    AIRCRAFT_ICONS.alias("Su-35S-AG", "Su-35S")
+    AIRCRAFT_ICONS.alias("F-5E-3_FC", "F-5E-3")
+    AIRCRAFT_ICONS.alias("F-86F_FC", "F-86F Sabre")
+    AIRCRAFT_ICONS.alias("MiG-15bis_FC", "MiG-15bis")
+    AIRCRAFT_ICONS.alias("F-14A-135-GR-Early", "F-14A-135-GR")
+    AIRCRAFT_ICONS.alias("F-14A-95-GR", "F-14A-135-GR")
+    AIRCRAFT_ICONS.alias("F-14BU", "F-14A-135-GR")
 
 
 def load_vehicle_icons():
-    for vehicle in os.listdir("./resources/ui/units/vehicles/icons/"):
+    icon_dir = "./resources/ui/units/vehicles/icons/"
+    for vehicle in os.listdir(icon_dir):
         if vehicle.endswith(".jpg"):
-            VEHICLES_ICONS[vehicle[:-7]] = QPixmap(
-                os.path.join("./resources/ui/units/vehicles/icons/", vehicle)
-            )
+            VEHICLES_ICONS.register(vehicle[:-7], os.path.join(icon_dir, vehicle))

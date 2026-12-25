@@ -25,11 +25,11 @@ class GroundForcePainter:
             ) is not None:
                 return random.choice(choices)
         except AttributeError:
-            logging.warning(
+            logging.debug(
                 f"Faction {self.faction.name} is missing livery for ground unit {self.vehicle.type}"
             )
             return None
-        logging.warning(
+        logging.debug(
             f"Faction {self.faction.name} is missing livery for ground unit {self.vehicle.type}"
         )
         return None
@@ -61,11 +61,11 @@ class NavalForcePainter:
             ) is not None:
                 return random.choice(choices)
         except AttributeError:
-            logging.warning(
+            logging.debug(
                 f"Faction {self.faction.name} is missing livery for naval unit {self.vessel.type}"
             )
             return None
-        logging.warning(
+        logging.debug(
             f"Faction {self.faction.name} is missing livery for naval unit {self.vessel.type}"
         )
         return None
