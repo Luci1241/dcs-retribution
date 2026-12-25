@@ -660,7 +660,7 @@ def test_flight_creator_standoff_autoseed_override_and_disable(capsys: Any) -> N
     assert creator.standoff_spinner.specialValueText() == "Auto (75 nm)"
     assert not creator._standoff_manually_edited
     assert "Auto" in creator.standoff_hint.text()
-    assert "150 nm to tgt" in creator.standoff_hint.text()
+    assert "Auto · 150 nm" in creator.standoff_hint.text()
 
     # Manual edit flips override flag; changing squadron preserves manual edit.
     creator.standoff_spinner.setValue(95)
@@ -671,8 +671,7 @@ def test_flight_creator_standoff_autoseed_override_and_disable(capsys: Any) -> N
     )
     QFlightCreator._update_standoff_hint(creator)
     assert getattr(creator, "_standoff_manually_edited") is True
-    assert "Override" in creator.standoff_hint.text()
-    assert "100 nm to tgt" in creator.standoff_hint.text()
+    assert "Override · 100 nm" in creator.standoff_hint.text()
 
     # Switching loadout resets manual override and updates auto-seed.
     state["loadout"] = lo_jdam
@@ -1192,3 +1191,236 @@ def test_waypoint_tab_confirm_recreate_clears_standoff_replans_and_rolls_back(
 
     captured = capsys.readouterr()
     assert "AttributeError" not in captured.err
+
+
+def test_standoff_spinner_minimum_widths_prevent_clipping(capsys: Any) -> None:
+    import os
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtGui import QIcon
+    from PySide6.QtWidgets import QApplication, QComboBox, QFrame, QWidget
+    from qt_ui.uiconstants import EVENT_ICONS
+    from qt_ui.windows.mission.flight.QFlightCreator import QFlightCreator
+    from qt_ui.windows.mission.flight.waypoints.QFlightWaypointTab import (
+        QFlightWaypointTab,
+    )
+
+    _app = QApplication.instance() or QApplication([])
+
+    # QFlightWaypointTab minimum width check via real init_ui().
+    from game.ato.flighttype import FlightType
+
+    fake_flight = SimpleNamespace(
+        flight_type=FlightType.STRIKE,
+        is_helo=False,
+        blue=True,
+        ingress_standoff=None,
+        flight_plan=SimpleNamespace(waypoints=[]),
+        state=SimpleNamespace(is_waiting_for_start=False),
+        departure=SimpleNamespace(
+            position=SimpleNamespace(distance_to_point=lambda _p: 0)
+        ),
+        iter_members=lambda: iter([]),
+    )
+    fake_pkg = SimpleNamespace(
+        target=SimpleNamespace(
+            mission_types=lambda for_player=None: [],
+            is_friendly=lambda _p: False,
+            position=None,
+        ),
+        flights=[fake_flight],
+    )
+    fake_wt: Any = QFlightWaypointTab.__new__(QFlightWaypointTab)
+    QFrame.__init__(fake_wt)
+    fake_wt.game = SimpleNamespace(
+        settings=SimpleNamespace(plugin_option=lambda _n: False)
+    )
+    fake_wt.package = fake_pkg
+    fake_wt.flight = fake_flight
+    fake_wt.package_model = None
+    fake_wt.recreate_buttons = []
+    with patch(
+        "qt_ui.windows.mission.flight.waypoints.QFlightWaypointTab.QFlightWaypointList",
+        return_value=QFrame(),
+    ):
+        fake_wt.init_ui()
+    expected_wt_w = (
+        fake_wt.ingress_standoff.fontMetrics().horizontalAdvance("Auto (Doctrine)") + 32
+    )
+    assert fake_wt.ingress_standoff.minimumWidth() >= expected_wt_w
+    fake_wt.close()
+
+    class _DummySelector(QComboBox):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__()
+            self.aircraft_available = 0
+
+        def update_items(self, *args: Any, **kwargs: Any) -> None:
+            pass
+
+    class _DummyRoster(QWidget):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__()
+            self.roster = None
+            self.pilots_changed = SimpleNamespace(
+                connect=lambda _fn: None, emit=lambda: None
+            )
+
+        def resize(self, *args: Any) -> None:
+            pass
+
+        def replace(self, *args: Any) -> None:
+            pass
+
+    fake_game = cast(
+        Any,
+        SimpleNamespace(
+            theater=SimpleNamespace(controlpoints=[]),
+            settings=SimpleNamespace(
+                default_start_type=SimpleNamespace(value="Cold"),
+                default_start_type_client=SimpleNamespace(value="Cold"),
+            ),
+            blue=SimpleNamespace(
+                air_wing=SimpleNamespace(best_available_aircrafts_for=lambda _t: [])
+            ),
+            red=SimpleNamespace(
+                air_wing=SimpleNamespace(best_available_aircrafts_for=lambda _t: [])
+            ),
+        ),
+    )
+    with (
+        patch.dict(EVENT_ICONS, {"strike": QIcon()}, clear=False),
+        patch(
+            "qt_ui.windows.mission.flight.QFlightCreator.QFlightTypeComboBox",
+            _DummySelector,
+        ),
+        patch(
+            "qt_ui.windows.mission.flight.QFlightCreator.QAircraftTypeSelector",
+            _DummySelector,
+        ),
+        patch(
+            "qt_ui.windows.mission.flight.QFlightCreator.SquadronSelector",
+            _DummySelector,
+        ),
+        patch(
+            "qt_ui.windows.mission.flight.QFlightCreator.QArrivalAirfieldSelector",
+            _DummySelector,
+        ),
+        patch(
+            "qt_ui.windows.mission.flight.QFlightCreator.FlightRosterEditor",
+            lambda *a, **k: _DummyRoster(),
+        ),
+        patch(
+            "qt_ui.windows.mission.flight.QFlightCreator.QHBoxLayout.addLayout",
+            lambda self, *a: None,
+        ),
+    ):
+        creator = QFlightCreator(fake_game, cast(Any, fake_pkg), is_ownfor=True)
+    expected_cr_w = (
+        creator.standoff_spinner.fontMetrics().horizontalAdvance("Auto (Doctrine)") + 32
+    )
+    assert creator.minimumWidth() >= 460
+    assert creator.standoff_spinner.minimumWidth() >= expected_cr_w
+    creator.close()
+
+    captured = capsys.readouterr()
+    assert "AttributeError" not in captured.err
+
+
+def test_pass_turn_emits_monotonic_progress_and_dialog_cleans_up() -> None:
+    import os
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+    from game.game import Game
+    from qt_ui.windows.turn_progress import run_turn_with_progress
+
+    _app = QApplication.instance() or QApplication([])
+
+    calls: list[tuple[str, int, int]] = []
+    fake_game: Any = SimpleNamespace(
+        turn=1,
+        message=lambda *_a, **_k: None,
+        blue=SimpleNamespace(
+            end_turn=lambda _e: None,
+            initialize_turn=lambda *_a, **_k: None,
+        ),
+        red=SimpleNamespace(
+            end_turn=lambda _e: None,
+            process_tgo_procurement=lambda _e: None,
+            initialize_turn=lambda *_a, **_k: None,
+        ),
+        theater=SimpleNamespace(
+            controlpoints=[],
+            ground_objects=[],
+            player_points=lambda: [],
+        ),
+        generate_conditions=lambda: None,
+        check_win_loss=lambda: SimpleNamespace(name="CONTINUE"),
+        set_bullseye=lambda: None,
+        game_stats=SimpleNamespace(update=lambda _g: None),
+        compute_threat_zones=lambda _e: None,
+        refresh_motorpools=lambda *_a, **_k: None,
+        compute_unculled_zones=lambda _e: None,
+        _report_progress=Game._report_progress,
+    )
+    fake_game.finish_turn = lambda *a, **k: Game.finish_turn(fake_game, *a, **k)
+    fake_game.initialize_turn = lambda *a, **k: Game.initialize_turn(fake_game, *a, **k)
+
+    with (
+        patch("game.theater.shipmovement.move_and_reparent_ships"),
+        patch("game.server.EventStream.put_nowait"),
+        patch("game.game.persistency.autosave"),
+    ):
+        Game.pass_turn(
+            fake_game,
+            no_action=True,
+            progress_callback=lambda msg, step, total: calls.append((msg, step, total)),
+        )
+
+    assert calls
+    assert all(msg for msg, _, _ in calls)
+    steps = [step for _, step, _ in calls]
+    assert steps == sorted(steps)
+    assert steps[0] == 0
+    assert steps[-1] == 10
+    assert all(total == 10 for _, _, total in calls)
+    assert any("OPFOR" in msg for msg, _, _ in calls)
+    assert any("Blue" in msg for msg, _, _ in calls)
+    assert any("Red" in msg for msg, _, _ in calls)
+    assert any("Autosaving" in msg for msg, _, _ in calls)
+
+    # run_turn_with_progress returns result on success.
+    result = run_turn_with_progress(
+        None,
+        "Test",
+        "Start",
+        lambda cb: (cb("Mid", 5, 10), "ok")[1],
+    )
+    assert result == "ok"
+
+    # run_turn_with_progress propagates exception and closes dialog cleanly.
+    from PySide6.QtWidgets import QProgressDialog
+
+    seen_dialogs: list[Any] = []
+
+    class _TrackingDialog(QProgressDialog):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__(*args, **kwargs)
+            self.closed = False
+            seen_dialogs.append(self)
+
+        def close(self) -> bool:
+            self.closed = True
+            return super().close()
+
+    with patch("qt_ui.windows.turn_progress.QProgressDialog", _TrackingDialog):
+        with pytest.raises(RuntimeError, match="turn boom"):
+            run_turn_with_progress(
+                None,
+                "Fail Test",
+                "Start",
+                lambda cb: (_ for _ in ()).throw(RuntimeError("turn boom")),
+            )
+    assert len(seen_dialogs) == 1
+    assert seen_dialogs[0].closed is True

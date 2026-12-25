@@ -768,7 +768,7 @@ local unitPayloads = {
 			["name"] = "Retribution BARCAP (PoBit)",
 			["pylons"] = {
 				[1] = {
-					["CLSID"] = "{POBIT_F16V_AIM120D}",
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
 					["num"] = 1,
 				},
 				[2] = {
@@ -776,7 +776,7 @@ local unitPayloads = {
 					["num"] = 2,
 				},
 				[3] = {
-					["CLSID"] = "{POBIT_F16V_AIM120D}",
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
 					["num"] = 3,
 				},
 				[4] = {
@@ -792,7 +792,7 @@ local unitPayloads = {
 					["num"] = 6,
 				},
 				[7] = {
-					["CLSID"] = "{POBIT_F16V_AIM120D}",
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
 					["num"] = 7,
 				},
 				[8] = {
@@ -800,7 +800,7 @@ local unitPayloads = {
 					["num"] = 8,
 				},
 				[9] = {
-					["CLSID"] = "{POBIT_F16V_AIM120D}",
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
 					["num"] = 9,
 				},
 				[10] = {
@@ -835,7 +835,7 @@ local unitPayloads = {
 			["name"] = "Retribution TARCAP (PoBit)",
 			["pylons"] = {
 				[1] = {
-					["CLSID"] = "{POBIT_F16V_AIM120D}",
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
 					["num"] = 1,
 				},
 				[2] = {
@@ -843,7 +843,7 @@ local unitPayloads = {
 					["num"] = 2,
 				},
 				[3] = {
-					["CLSID"] = "{POBIT_F16V_AIM120D}",
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
 					["num"] = 3,
 				},
 				[4] = {
@@ -859,7 +859,7 @@ local unitPayloads = {
 					["num"] = 6,
 				},
 				[7] = {
-					["CLSID"] = "{POBIT_F16V_AIM120D}",
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
 					["num"] = 7,
 				},
 				[8] = {
@@ -867,7 +867,7 @@ local unitPayloads = {
 					["num"] = 8,
 				},
 				[9] = {
-					["CLSID"] = "{POBIT_F16V_AIM120D}",
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
 					["num"] = 9,
 				},
 				[10] = {
@@ -902,7 +902,7 @@ local unitPayloads = {
 			["name"] = "Retribution Escort (PoBit)",
 			["pylons"] = {
 				[1] = {
-					["CLSID"] = "{POBIT_F16V_AIM120D}",
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
 					["num"] = 1,
 				},
 				[2] = {
@@ -910,7 +910,7 @@ local unitPayloads = {
 					["num"] = 2,
 				},
 				[3] = {
-					["CLSID"] = "{POBIT_F16V_AIM120D}",
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
 					["num"] = 3,
 				},
 				[4] = {
@@ -926,7 +926,7 @@ local unitPayloads = {
 					["num"] = 6,
 				},
 				[7] = {
-					["CLSID"] = "{POBIT_F16V_AIM120D}",
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
 					["num"] = 7,
 				},
 				[8] = {
@@ -934,7 +934,7 @@ local unitPayloads = {
 					["num"] = 8,
 				},
 				[9] = {
-					["CLSID"] = "{POBIT_F16V_AIM120D}",
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
 					["num"] = 9,
 				},
 				[10] = {
@@ -969,7 +969,7 @@ local unitPayloads = {
 			["name"] = "Retribution Fighter sweep (PoBit)",
 			["pylons"] = {
 				[1] = {
-					["CLSID"] = "{POBIT_F16V_AIM120D}",
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
 					["num"] = 1,
 				},
 				[2] = {
@@ -977,7 +977,7 @@ local unitPayloads = {
 					["num"] = 2,
 				},
 				[3] = {
-					["CLSID"] = "{POBIT_F16V_AIM120D}",
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
 					["num"] = 3,
 				},
 				[4] = {
@@ -993,7 +993,7 @@ local unitPayloads = {
 					["num"] = 6,
 				},
 				[7] = {
-					["CLSID"] = "{POBIT_F16V_AIM120D}",
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
 					["num"] = 7,
 				},
 				[8] = {
@@ -1001,7 +1001,7 @@ local unitPayloads = {
 					["num"] = 8,
 				},
 				[9] = {
-					["CLSID"] = "{POBIT_F16V_AIM120D}",
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
 					["num"] = 9,
 				},
 				[10] = {
@@ -1036,7 +1036,7 @@ local unitPayloads = {
 			["name"] = "Retribution Intercept (PoBit)",
 			["pylons"] = {
 				[1] = {
-					["CLSID"] = "{POBIT_F16V_AIM120D}",
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
 					["num"] = 1,
 				},
 				[2] = {
@@ -1044,7 +1044,7 @@ local unitPayloads = {
 					["num"] = 2,
 				},
 				[3] = {
-					["CLSID"] = "{POBIT_F16V_AIM120D}",
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
 					["num"] = 3,
 				},
 				[4] = {
@@ -1060,7 +1060,7 @@ local unitPayloads = {
 					["num"] = 6,
 				},
 				[7] = {
-					["CLSID"] = "{POBIT_F16V_AIM120D}",
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
 					["num"] = 7,
 				},
 				[8] = {
@@ -1068,7 +1068,7 @@ local unitPayloads = {
 					["num"] = 8,
 				},
 				[9] = {
-					["CLSID"] = "{POBIT_F16V_AIM120D}",
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
 					["num"] = 9,
 				},
 				[10] = {
@@ -1103,7 +1103,7 @@ local unitPayloads = {
 			["name"] = "Retribution SEAD (PoBit)",
 			["pylons"] = {
 				[1] = {
-					["CLSID"] = "{POBIT_F16V_AIM120D}",
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
 					["num"] = 1,
 				},
 				[2] = {
@@ -1135,7 +1135,7 @@ local unitPayloads = {
 					["num"] = 8,
 				},
 				[9] = {
-					["CLSID"] = "{POBIT_F16V_AIM120D}",
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
 					["num"] = 9,
 				},
 				[10] = {
@@ -1174,7 +1174,7 @@ local unitPayloads = {
 			["name"] = "Retribution SEAD Escort (PoBit)",
 			["pylons"] = {
 				[1] = {
-					["CLSID"] = "{POBIT_F16V_AIM120D}",
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
 					["num"] = 1,
 				},
 				[2] = {
@@ -1206,7 +1206,7 @@ local unitPayloads = {
 					["num"] = 8,
 				},
 				[9] = {
-					["CLSID"] = "{POBIT_F16V_AIM120D}",
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
 					["num"] = 9,
 				},
 				[10] = {
@@ -1245,7 +1245,7 @@ local unitPayloads = {
 			["name"] = "Retribution SEAD Sweep (PoBit)",
 			["pylons"] = {
 				[1] = {
-					["CLSID"] = "{POBIT_F16V_AIM120D}",
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
 					["num"] = 1,
 				},
 				[2] = {
@@ -1277,7 +1277,7 @@ local unitPayloads = {
 					["num"] = 8,
 				},
 				[9] = {
-					["CLSID"] = "{POBIT_F16V_AIM120D}",
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
 					["num"] = 9,
 				},
 				[10] = {
@@ -1316,7 +1316,7 @@ local unitPayloads = {
 			["name"] = "Retribution DEAD (PoBit)",
 			["pylons"] = {
 				[1] = {
-					["CLSID"] = "{POBIT_F16V_AIM120D}",
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
 					["num"] = 1,
 				},
 				[2] = {
@@ -1348,7 +1348,7 @@ local unitPayloads = {
 					["num"] = 8,
 				},
 				[9] = {
-					["CLSID"] = "{POBIT_F16V_AIM120D}",
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
 					["num"] = 9,
 				},
 				[10] = {
@@ -1387,7 +1387,7 @@ local unitPayloads = {
 			["name"] = "Retribution Strike (PoBit)",
 			["pylons"] = {
 				[1] = {
-					["CLSID"] = "{POBIT_F16V_AIM120D}",
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
 					["num"] = 1,
 				},
 				[2] = {
@@ -1419,7 +1419,7 @@ local unitPayloads = {
 					["num"] = 8,
 				},
 				[9] = {
-					["CLSID"] = "{POBIT_F16V_AIM120D}",
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
 					["num"] = 9,
 				},
 				[10] = {
@@ -1458,7 +1458,7 @@ local unitPayloads = {
 			["name"] = "Retribution OCA/Runway (PoBit)",
 			["pylons"] = {
 				[1] = {
-					["CLSID"] = "{POBIT_F16V_AIM120D}",
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
 					["num"] = 1,
 				},
 				[2] = {
@@ -1490,7 +1490,7 @@ local unitPayloads = {
 					["num"] = 8,
 				},
 				[9] = {
-					["CLSID"] = "{POBIT_F16V_AIM120D}",
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
 					["num"] = 9,
 				},
 				[10] = {
@@ -1529,7 +1529,7 @@ local unitPayloads = {
 			["name"] = "Retribution OCA/Aircraft (PoBit)",
 			["pylons"] = {
 				[1] = {
-					["CLSID"] = "{POBIT_F16V_AIM120D}",
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
 					["num"] = 1,
 				},
 				[2] = {
@@ -1561,7 +1561,7 @@ local unitPayloads = {
 					["num"] = 8,
 				},
 				[9] = {
-					["CLSID"] = "{POBIT_F16V_AIM120D}",
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
 					["num"] = 9,
 				},
 				[10] = {
@@ -1600,7 +1600,7 @@ local unitPayloads = {
 			["name"] = "Retribution BAI (PoBit)",
 			["pylons"] = {
 				[1] = {
-					["CLSID"] = "{POBIT_F16V_AIM120D}",
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
 					["num"] = 1,
 				},
 				[2] = {
@@ -1632,7 +1632,7 @@ local unitPayloads = {
 					["num"] = 8,
 				},
 				[9] = {
-					["CLSID"] = "{POBIT_F16V_AIM120D}",
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
 					["num"] = 9,
 				},
 				[10] = {
@@ -1671,7 +1671,7 @@ local unitPayloads = {
 			["name"] = "Retribution CAS (PoBit)",
 			["pylons"] = {
 				[1] = {
-					["CLSID"] = "{POBIT_F16V_AIM120D}",
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
 					["num"] = 1,
 				},
 				[2] = {
@@ -1703,7 +1703,7 @@ local unitPayloads = {
 					["num"] = 8,
 				},
 				[9] = {
-					["CLSID"] = "{POBIT_F16V_AIM120D}",
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
 					["num"] = 9,
 				},
 				[10] = {
@@ -1742,7 +1742,7 @@ local unitPayloads = {
 			["name"] = "Retribution Anti-ship (PoBit)",
 			["pylons"] = {
 				[1] = {
-					["CLSID"] = "{POBIT_F16V_AIM120D}",
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
 					["num"] = 1,
 				},
 				[2] = {
@@ -1774,7 +1774,7 @@ local unitPayloads = {
 					["num"] = 8,
 				},
 				[9] = {
-					["CLSID"] = "{POBIT_F16V_AIM120D}",
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
 					["num"] = 9,
 				},
 				[10] = {

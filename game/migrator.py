@@ -337,6 +337,9 @@ class Migrator:
     @typing.no_type_check
     def _update_factions(self) -> None:
         for c in self.game.coalitions:
+            if getattr(c.faction, "mod_settings", None) is not None:
+                try_set_attr(c.faction.mod_settings, "ch_aim174b", False)
+                try_set_attr(c.faction.mod_settings, "f16v_pobit", False)
             if isinstance(c.faction.country, str):
                 c.faction.country = countries_by_name[c.faction.country]()
             if getattr(c.faction, "aircraft", None) and isinstance(

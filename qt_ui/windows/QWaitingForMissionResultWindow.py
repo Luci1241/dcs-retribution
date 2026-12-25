@@ -8,14 +8,12 @@ from PySide6 import QtCore
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtGui import QIcon, QMovie, QPixmap
 from PySide6.QtWidgets import (
-    QApplication,
     QDialog,
     QFileDialog,
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
-    QProgressDialog,
     QPushButton,
     QTextBrowser,
     QWidget,
@@ -31,6 +29,7 @@ from game.server import EventStream
 from game.sim import GameUpdateEvents
 from qt_ui.simcontroller import SimController
 from qt_ui.windows.GameUpdateSignal import GameUpdateSignal
+from qt_ui.windows.turn_progress import run_turn_with_progress
 
 
 class DebriefingFileWrittenSignal(QObject):
@@ -67,6 +66,7 @@ class QWaitingForMissionResultWindow(QDialog):
         self.setWindowIcon(QIcon("./resources/icon.png"))
         self.setMinimumHeight(570)
 
+        self._processing_debriefing = False
         self.initUi()
         DebriefingFileWrittenSignal.get_instance().debriefingReceived.connect(
             self.updateLayout
@@ -148,6 +148,8 @@ class QWaitingForMissionResultWindow(QDialog):
         layout.addWidget(QLabel(f"{red}"), row, 2)
 
     def updateLayout(self, debriefing: Debriefing) -> None:
+        if getattr(self, "_processing_debriefing", False):
+            return
         updateBox = QGroupBox("Mission status")
         update_layout = QGridLayout()
         updateBox.setLayout(update_layout)
@@ -204,33 +206,37 @@ class QWaitingForMissionResultWindow(QDialog):
             logging.exception("Got an error while sending debriefing")
 
     def process_debriefing(self):
+        # Stop the debriefing watcher, suppress in-flight UI updates, and
+        # snapshot the accepted debriefing so processEvents() inside
+        # run_turn_with_progress cannot overwrite self.debriefing or rebuild
+        # dialog widgets mid-turn.
+        self._processing_debriefing = True
+        if self.wait_thread is not None:
+            self.wait_thread.stop()
+            self.wait_thread = None
+        debriefing = self.debriefing
+
         # Turn processing blocks the UI for a while; without feedback the user
         # can't tell whether the mission end was missed or is just being
-        # processed. Show an indeterminate busy dialog meanwhile.
-        progress = QProgressDialog(
-            "End of Mission Detected, processing Mission Data",
-            "",
-            0,
-            0,
-            self,
-        )
-        progress.setWindowTitle("Processing")
-        progress.setWindowModality(QtCore.Qt.WindowModality.ApplicationModal)
-        progress.setCancelButton(None)
-        progress.setMinimumDuration(0)
-        progress.setAutoClose(False)
-        progress.setAutoReset(False)
-        progress.show()
-        QApplication.processEvents()
+        # processed. Show a determinate progress dialog meanwhile.
         try:
             with logged_duration("Turn processing"):
-                self.sim_controller.process_results(self.debriefing)
-                self.game.pass_turn()
 
-                GameUpdateSignal.get_instance().sendDebriefing(self.debriefing)
+                def _process(cb):
+                    self.sim_controller.process_results(debriefing)
+                    self.game.pass_turn(progress_callback=cb)
+
+                run_turn_with_progress(
+                    self,
+                    "Processing Mission Results",
+                    "Processing mission debriefing...",
+                    _process,
+                )
+                GameUpdateSignal.get_instance().sendDebriefing(debriefing)
                 GameUpdateSignal.get_instance().updateGame(self.game)
-        finally:
-            progress.close()
+        except Exception:
+            self._processing_debriefing = False
+            raise
         self.close()
 
     def closeEvent(self, evt):
@@ -245,7 +251,9 @@ class QWaitingForMissionResultWindow(QDialog):
         if file[0] != "":
             logging.debug("Processing manually submitted %s", file[0])
             # Stop the current waiting thread as we manually submit the results
-            self.wait_thread.stop()
+            if self.wait_thread is not None:
+                self.wait_thread.stop()
+                self.wait_thread = None
             self.on_debriefing_update(
                 self.sim_controller.debrief_current_state(Path(file[0]), force_end=True)
             )

@@ -108,6 +108,7 @@ class NewGameWizard(QtWidgets.QWizard):
             f105_thunderchief=self.field("f105_thunderchief"),
             f106_deltadart=self.field("f106_deltadart"),
             hercules=self.field("hercules"),
+            ch_aim174b=self.field("ch_aim174b"),
             irondome=self.field("irondome"),
             oh_6=self.field("oh_6"),
             oh_6_vietnamassetpack=self.field("oh_6_vietnamassetpack"),

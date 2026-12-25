@@ -281,3 +281,180 @@ def test_default_loadout_names_prefers_pobit_when_active() -> None:
         assert "Retribution DEAD" in active_names
     finally:
         eject_f16v_pobit()
+
+
+def test_ch_aim174b_mod_settings_save_compat_and_loadouts() -> None:
+    import pickle
+    from dcs.planes import FA_18C_hornet
+    from pydcs_extensions.ch_aim174b import (
+        CH_AIM174B_CHEEK_CLSID,
+        CH_AIM174B_WING_CLSIDS,
+        is_ch_aim174b_active,
+        set_ch_aim174b_active,
+    )
+    from qt_ui.windows.mission.flight.payload.loadout_helpers import (
+        allowed_ui_loadouts_for_aircraft,
+        clear_payload_names_cache,
+        weapon_display_name,
+    )
+
+    assert ModSettings().ch_aim174b is False
+    # Legacy pickled ModSettings without ch_aim174b / f16v_pobit defaults cleanly.
+    legacy = ModSettings()
+    legacy.__setstate__({"f15ex": True})
+    assert legacy.ch_aim174b is False
+    assert legacy.f16v_pobit is False
+    # Round-trip pickle check.
+    roundtrip = pickle.loads(pickle.dumps(ModSettings(ch_aim174b=True)))
+    assert roundtrip.ch_aim174b is True
+
+    hornet = AircraftType.named("F/A-18C Hornet (Lot 20)")
+    clear_payload_names_cache()
+    wing_weapon = Weapon.with_clsid("LAU-115_2*LAU-127_AIM-120B")
+    cheek_weapon = Weapon.with_clsid(CH_AIM174B_CHEEK_CLSID)
+    assert wing_weapon is not None
+    assert cheek_weapon is not None
+    original_wing_name = wing_weapon.name
+
+    aa_tasks = (
+        FlightType.BARCAP,
+        FlightType.TARCAP,
+        FlightType.ESCORT,
+        FlightType.SWEEP,
+        FlightType.INTERCEPTION,
+    )
+
+    try:
+        set_ch_aim174b_active(False)
+        assert not is_ch_aim174b_active()
+        # Inactive: defaults to stock presets, hides (AIM-174B) from iter & UI.
+        barcap_stock = Loadout.default_for_task_and_aircraft(
+            FlightType.BARCAP, FA_18C_hornet
+        )
+        assert barcap_stock.name == "Retribution BARCAP"
+        assert all(
+            "(AIM-174B)" not in lo.name for lo in Loadout.iter_for_aircraft(hornet)
+        )
+        assert all(
+            "(AIM-174B)" not in lo.name
+            for lo in allowed_ui_loadouts_for_aircraft(hornet)
+        )
+        assert (
+            Loadout.valid_payload(
+                {4: {"CLSID": CH_AIM174B_CHEEK_CLSID, "num": 4}}, FA_18C_hornet
+            )
+            is True
+        )
+        assert weapon_display_name(wing_weapon, FA_18C_hornet, 2) == original_wing_name
+
+        # Active: selects (AIM-174B) A-A loadouts modeled on retr_174.
+        set_ch_aim174b_active(True)
+        assert is_ch_aim174b_active()
+        for task in aa_tasks:
+            lo = Loadout.default_for_task_and_aircraft(task, FA_18C_hornet)
+            assert lo.name == f"Retribution {task.value} (AIM-174B)"
+            assert lo.pylons[1] is not None and "5CE2FF2A" in lo.pylons[1].clsid
+            assert lo.pylons[2] is not None
+            assert lo.pylons[2].clsid == "LAU-115_2*LAU-127_AIM-120B"
+            assert lo.pylons[8] is not None
+            assert lo.pylons[8].clsid == "LAU-115_2*LAU-127_AIM-120B"
+            assert lo.pylons[9] is not None and "5CE2FF2A" in lo.pylons[9].clsid
+            for tank_stn in (3, 5, 7):
+                tank = lo.pylons[tank_stn]
+                assert tank is not None
+                assert tank.clsid == "{FPU_8A_FUEL_TANK}"
+            for cheek_stn in (4, 6):
+                cheek = lo.pylons[cheek_stn]
+                assert cheek is not None
+                assert cheek.clsid == "{40EF17B7-F508-45de-8566-6FFECC0C1AB8}"
+                assert cheek.clsid not in CH_AIM174B_WING_CLSIDS
+
+        # Cheek stations 4 & 6 reject AIM-120B/174B when mod is active.
+        for cheek_stn in (4, 6):
+            assert (
+                Loadout.valid_payload(
+                    {cheek_stn: {"CLSID": CH_AIM174B_CHEEK_CLSID, "num": cheek_stn}},
+                    FA_18C_hornet,
+                )
+                is False
+            )
+
+        # UI label helper rewrites wing station AIM-120B -> AIM-174B without mutating Weapon.
+        assert "AIM-174B" in weapon_display_name(wing_weapon, FA_18C_hornet, 2)
+        assert "AIM-174B" in weapon_display_name(wing_weapon, FA_18C_hornet, 8)
+        assert weapon_display_name(cheek_weapon, FA_18C_hornet, 4) == cheek_weapon.name
+        assert wing_weapon.name == original_wing_name
+    finally:
+        set_ch_aim174b_active(False)
+
+
+def test_f16v_pobit_aim260a_weapon_yaml_and_payloads() -> None:
+    import yaml
+    from typing import Any, cast
+    from dcs.weapons_data import weapon_ids
+
+    clsid = "{POBIT_F16V_AIM120C7}"
+    weapon = Weapon.with_clsid(clsid)
+    assert weapon is not None
+    assert weapon.weapon_group.name == "AIM-260A"
+    assert weapon.name == "AIM-260A - Active Radar AAM"
+    assert cast(dict[str, Any], weapon_ids[clsid])["weight"] == 160.0
+
+    # Zero duplicate CLSIDs across all weapon YAMLs.
+    seen_clsids: dict[str, Path] = {}
+    for yaml_path in sorted(Path("resources/weapons").rglob("*.yaml")):
+        data = yaml.safe_load(yaml_path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            continue
+        for entry in data.get("clsids") or []:
+            assert (
+                entry not in seen_clsids
+            ), f"Duplicate CLSID {entry} in {yaml_path} and {seen_clsids[entry]}"
+            seen_clsids[entry] = yaml_path
+
+    f16 = AircraftType.named("F-16CM Fighting Falcon (Block 50)")
+    try:
+        eject_f16v_pobit()
+        assert Loadout.valid_payload({1: {"CLSID": clsid, "num": 1}}, F_16C_50) is False
+        # Stock non-(PoBit) F-16C_50 loadouts remain untouched.
+        stock_barcap = Loadout.default_for_task_and_aircraft(
+            FlightType.BARCAP, F_16C_50
+        )
+        assert stock_barcap.name == "Retribution BARCAP"
+        assert all(
+            w is None or w.clsid not in POBIT_WEAPON_CLSIDS
+            for w in stock_barcap.pylons.values()
+        )
+
+        inject_f16v_pobit()
+        for station in (1, 2, 3, 7, 8, 9):
+            assert (
+                Loadout.valid_payload(
+                    {station: {"CLSID": clsid, "num": station}}, F_16C_50
+                )
+                is True
+            )
+            assert Pylon.for_aircraft(f16, station).can_equip(weapon)
+
+        for task in (
+            FlightType.BARCAP,
+            FlightType.TARCAP,
+            FlightType.ESCORT,
+            FlightType.SWEEP,
+            FlightType.INTERCEPTION,
+        ):
+            lo = Loadout.default_for_task_and_aircraft(task, F_16C_50)
+            assert lo.name == f"Retribution {task.value} (PoBit)"
+            for station in (1, 3, 7, 9):
+                w = lo.pylons.get(station)
+                assert w is not None and w.clsid == clsid
+            for station in (2, 8):
+                w = lo.pylons.get(station)
+                assert w is not None and w.clsid == "{POBIT_F16V_AIM2000}"
+
+        # Self-escort wingtips carry AIM-260A on (PoBit) A-G presets.
+        dead = Loadout.default_for_task_and_aircraft(FlightType.DEAD, F_16C_50)
+        assert dead.pylons[1] is not None and dead.pylons[1].clsid == clsid
+        assert dead.pylons[9] is not None and dead.pylons[9].clsid == clsid
+    finally:
+        eject_f16v_pobit()

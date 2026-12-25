@@ -140,6 +140,12 @@ class QFlightWaypointTab(QFrame):
         self.ingress_standoff.setRange(0, 150)
         self.ingress_standoff.setSingleStep(5)
         self.ingress_standoff.setSuffix(" nm")
+        standoff_min_w = max(
+            145,
+            self.ingress_standoff.fontMetrics().horizontalAdvance("Auto (Doctrine)")
+            + 44,
+        )
+        self.ingress_standoff.setMinimumWidth(standoff_min_w)
         self.ingress_standoff.setToolTip(
             "Override the package ingress standoff distance in nautical miles. "
             "Set to 0 to use automatic doctrine/weapon standoff."

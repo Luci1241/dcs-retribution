@@ -48,9 +48,10 @@ class WeaponsF16VPoBit:
     }
     F16V_AIM120C7 = {
         "clsid": "{POBIT_F16V_AIM120C7}",
-        "name": "AIM-120C-7 AMRAAM - Active Radar AAM",
-        "weight": 161.48,
+        "name": "AIM-260A - Active Radar AAM",
+        "weight": 160.0,
     }
+    F16V_AIM260A = F16V_AIM120C7
     F16V_AIM2000 = {
         "clsid": "{POBIT_F16V_AIM2000}",
         "name": "AIM-2000 - IRIS-T, Short Range IR Guided Missile",

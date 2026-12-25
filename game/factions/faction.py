@@ -40,6 +40,7 @@ from pydcs_extensions import (
     inject_F15I,
     inject_F4E,
     inject_f16v_pobit,
+    set_ch_aim174b_active,
 )
 from pydcs_extensions.f16i_idf.f16i_idf import inject_F16I, eject_F16I
 
@@ -399,6 +400,7 @@ class Faction:
             self.mod_settings = mod_settings
 
         # aircraft
+        set_ch_aim174b_active(bool(getattr(mod_settings, "ch_aim174b", False)))
         if not mod_settings.a4_skyhawk:
             self.remove_aircraft("A-4E-C")
         if not mod_settings.hercules:

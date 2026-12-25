@@ -8,3 +8,4 @@ clsids:
   - "{F15EX_AIM-260A_FUS_RF}"   # AIM-260A - Active Radar AAM
   - "{F15EX_AIM-260A_STA11A}"   # AIM-260A - Active Radar AAM
   - "{F15EX_AIM-260A_STA2A}"   # AIM-260A - Active Radar AAM
+  - "{POBIT_F16V_AIM120C7}"   # AIM-260A - Active Radar AAM (F-16V PoBit, repurposed AIM-120C-7 slot)

@@ -4,7 +4,7 @@ import logging
 import random
 from dataclasses import dataclass
 from datetime import datetime, time
-from typing import List, Optional
+from typing import Any, List, Optional
 
 import dcs.statics
 from dcs.countries import country_dict
@@ -116,6 +116,7 @@ class ModSettings:
     ov10a_bronco: bool = False
     spanishnavypack: bool = False
     swedishmilitaryassetspack: bool = False
+    ch_aim174b: bool = False
     coldwarassets: bool = False
     SWPack: bool = False
     vietnamwarvessels: bool = False
@@ -127,6 +128,11 @@ class ModSettings:
     ukrainemilitaryassetspack: bool = False
     mig31bm_foxhound: bool = False
     VSN_F35: bool = False
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        state.setdefault("ch_aim174b", False)
+        state.setdefault("f16v_pobit", False)
+        self.__dict__.update(state)
 
 
 class GameGenerator:

@@ -31,6 +31,7 @@ from qt_ui.windows.AirWingDialog import AirWingDialog
 from qt_ui.windows.GameUpdateSignal import GameUpdateSignal
 from qt_ui.windows.PendingTransfersDialog import PendingTransfersDialog
 from qt_ui.windows.QWaitingForMissionResultWindow import QWaitingForMissionResultWindow
+from qt_ui.windows.turn_progress import run_turn_with_progress
 
 
 class QTopPanel(QFrame):
@@ -164,19 +165,28 @@ class QTopPanel(QFrame):
         self.dialog.show()
 
     def passTurn(self):
-        if self.game is not None and self.game.turn > 0:
+        if self.game is None:
+            return
+        game = self.game
+        if game.turn > 0:
             reply = QMessageBox.question(
                 self,
                 "Pass Turn?",
-                f"Skip Turn {self.game.turn} without flying a mission?",
+                f"Skip Turn {game.turn} without flying a mission?",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No,
             )
             if reply != QMessageBox.StandardButton.Yes:
                 return
+        title = "Advancing Turn" if game.turn > 0 else "Starting Campaign"
         with logged_duration("Skipping turn"):
-            self.game.pass_turn(no_action=True)
-            GameUpdateSignal.get_instance().updateGame(self.game)
+            run_turn_with_progress(
+                self,
+                title,
+                "Advancing turn...",
+                lambda cb: game.pass_turn(no_action=True, progress_callback=cb),
+            )
+            GameUpdateSignal.get_instance().updateGame(game)
             state = self.game_model.game.check_win_loss()
             GameUpdateSignal.get_instance().gameStateChanged(state)
             self.proceedButton.setEnabled(True)

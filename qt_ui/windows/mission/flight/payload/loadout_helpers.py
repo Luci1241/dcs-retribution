@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional, Type
@@ -13,11 +13,16 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QComboBox, QCompleter
 from dcs import lua
 from dcs.payloads import PayloadDirectories
+from dcs.planes import FA_18C_hornet
 from dcs.unittype import FlyingType
 
 from game.ato.loadouts import Loadout
 from game.data.weapons import Weapon, WeaponType
 from game.dcs.aircrafttype import AircraftType
+from pydcs_extensions.ch_aim174b import (
+    format_hornet_aim174b_weapon_name,
+    is_ch_aim174b_active,
+)
 
 TOP_LEVEL_MENU_ORDER: tuple[str, ...] = (
     "AA MISSILES",
@@ -122,6 +127,7 @@ _FAMILY_NORMALIZE_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"^(AGM-84[DEHK])\b.*", re.IGNORECASE), r"\1"),
     (re.compile(r"^(AGM-158[AB]?)\b.*", re.IGNORECASE), r"\1"),
     (re.compile(r"^(AIM-120(?:C-[578]|D-3|D|B|C))\b.*", re.IGNORECASE), r"\1"),
+    (re.compile(r"^(AIM-174B)\b.*", re.IGNORECASE), r"\1"),
     (re.compile(r"^(AIM-260A)\b.*", re.IGNORECASE), r"\1"),
     (re.compile(r"^(AIM-200A)\b.*", re.IGNORECASE), r"\1"),
     (re.compile(r"^(AIM-9[LMPX]\d?)\b.*", re.IGNORECASE), r"\1"),
@@ -279,6 +285,9 @@ def allowed_ui_loadouts_for_aircraft(
     filtered = [lo for lo in all_loadouts if lo.name in allowed_names]
     if not filtered:
         filtered = all_loadouts
+
+    if aircraft.dcs_unit_type is FA_18C_hornet and not is_ch_aim174b_active():
+        filtered = [lo for lo in filtered if not lo.name.endswith(" (AIM-174B)")]
 
     if (
         current is not None
@@ -552,9 +561,22 @@ def weapon_menu_path(weapon: Weapon) -> tuple[str, ...]:
     return ("OTHER",)
 
 
-def extract_weapon_family(weapon: Weapon) -> str:
+def weapon_display_name(
+    weapon: Weapon,
+    dcs_unit_type: Optional[Type[FlyingType]] = None,
+    pylon_number: Optional[int] = None,
+) -> str:
+    """Return UI display label for ``weapon`` without mutating pydcs data."""
+    if dcs_unit_type is FA_18C_hornet:
+        return format_hornet_aim174b_weapon_name(
+            weapon.clsid, weapon.name, pylon_number
+        )
+    return weapon.name
+
+
+def extract_weapon_family(weapon: Weapon, display_name: Optional[str] = None) -> str:
     """Normalize a weapon store string down to its family name for Level-3 grouping."""
-    raw = weapon.name.strip()
+    raw = (display_name if display_name is not None else weapon.name).strip()
     stripped = raw
     for _ in range(3):
         updated = _RACK_PREFIX_RE.sub("", stripped).strip()
@@ -571,19 +593,24 @@ def extract_weapon_family(weapon: Weapon) -> str:
     return stripped
 
 
-def _build_family_nodes(weapons: list[Weapon]) -> tuple[WeaponMenuNode, ...]:
+def _build_family_nodes(
+    weapons: list[Weapon],
+    display_name_fn: Optional[Callable[[Weapon], str]] = None,
+) -> tuple[WeaponMenuNode, ...]:
     """Group stores with >= 2 variants into family submenus; keep singletons flat."""
+    label_of = display_name_fn or (lambda w: w.name)
     by_family: dict[str, list[Weapon]] = {}
     for weapon in weapons:
-        family = extract_weapon_family(weapon)
+        family = extract_weapon_family(weapon, label_of(weapon))
         by_family.setdefault(family, []).append(weapon)
 
     nodes: list[WeaponMenuNode] = []
     for family, items in by_family.items():
-        sorted_items = sorted(items, key=lambda w: _natural_sort_key(w.name))
+        sorted_items = sorted(items, key=lambda w: _natural_sort_key(label_of(w)))
         if len(sorted_items) >= 2:
             children = tuple(
-                WeaponMenuNode(label=item.name, weapon=item) for item in sorted_items
+                WeaponMenuNode(label=label_of(item), weapon=item)
+                for item in sorted_items
             )
             nodes.append(
                 WeaponMenuNode(
@@ -593,12 +620,15 @@ def _build_family_nodes(weapons: list[Weapon]) -> tuple[WeaponMenuNode, ...]:
             )
         else:
             only = sorted_items[0]
-            nodes.append(WeaponMenuNode(label=only.name, weapon=only))
+            nodes.append(WeaponMenuNode(label=label_of(only), weapon=only))
 
     return tuple(sorted(nodes, key=lambda node: _natural_sort_key(node.label)))
 
 
-def build_weapon_menu_tree(weapons: Iterable[Weapon]) -> list[WeaponMenuNode]:
+def build_weapon_menu_tree(
+    weapons: Iterable[Weapon],
+    display_name_fn: Optional[Callable[[Weapon], str]] = None,
+) -> list[WeaponMenuNode]:
     """Build a multi-level DCS-style weapon menu tree (Category -> Subcategory -> Family)."""
     by_top: dict[str, dict[Optional[str], list[Weapon]]] = {}
     for weapon in weapons:
@@ -625,7 +655,7 @@ def build_weapon_menu_tree(weapons: Iterable[Weapon]) -> list[WeaponMenuNode]:
             tree.append(
                 WeaponMenuNode(
                     label=top,
-                    children=_build_family_nodes(flat_weapons),
+                    children=_build_family_nodes(flat_weapons, display_name_fn),
                 )
             )
             continue
@@ -637,7 +667,7 @@ def build_weapon_menu_tree(weapons: Iterable[Weapon]) -> list[WeaponMenuNode]:
             tree.append(
                 WeaponMenuNode(
                     label=top,
-                    children=_build_family_nodes(combined),
+                    children=_build_family_nodes(combined, display_name_fn),
                 )
             )
             continue
@@ -652,7 +682,7 @@ def build_weapon_menu_tree(weapons: Iterable[Weapon]) -> list[WeaponMenuNode]:
         sub_nodes = tuple(
             WeaponMenuNode(
                 label=sub_name,
-                children=_build_family_nodes(sub_map[sub_name]),
+                children=_build_family_nodes(sub_map[sub_name], display_name_fn),
             )
             for sub_name in ordered_subs
         )

@@ -3,7 +3,7 @@ from __future__ import annotations
 import itertools
 import logging
 import math
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from copy import deepcopy
 from datetime import date, datetime, time, timedelta
 from enum import Enum
@@ -26,6 +26,7 @@ from game.ground_forces.ai_ground_planner import GroundPlanner
 from game.models.game_stats import GameStats
 from game.plugins import LuaPluginManager
 from game.utils import Distance
+from pydcs_extensions.ch_aim174b import set_ch_aim174b_active
 from . import naming, persistency
 from .ato import Flight
 from .ato.flighttype import FlightType
@@ -293,14 +294,38 @@ class Game:
         self.compute_unculled_zones(GameUpdateEvents())
         # Apply mod settings again so mod properties get injected again,
         # in case mods like CJS F/A-18E/F/G or IDF F-16I are selected by the player
+        set_ch_aim174b_active(False)
         self.blue.faction.apply_mod_settings()
         self.red.faction.apply_mod_settings()
+        set_ch_aim174b_active(
+            any(
+                bool(getattr(c.faction.mod_settings, "ch_aim174b", False))
+                for c in (self.blue, self.red)
+            )
+        )
         if not game_still_initializing:
             # We don't need to push events that happen during load. The UI will fully
             # reset when we're done.
             self.compute_threat_zones(GameUpdateEvents())
 
-    def finish_turn(self, events: GameUpdateEvents, skipped: bool = False) -> None:
+    @staticmethod
+    def _report_progress(
+        progress_callback: Optional[Callable[[str, int, int], None]],
+        message: str,
+        step: int,
+        total: int,
+    ) -> None:
+        if progress_callback is not None:
+            progress_callback(message, step, total)
+
+    def finish_turn(
+        self,
+        events: GameUpdateEvents,
+        skipped: bool = False,
+        progress_callback: Optional[Callable[[str, int, int], None]] = None,
+        _step_offset: int = 0,
+        _total_steps: int = 5,
+    ) -> None:
         """Finalizes the current turn and advances to the next turn.
 
         This handles the turn-end portion of passing a turn. Initialization of the next
@@ -327,6 +352,7 @@ class Game:
 
         Args:
             skipped: True if the turn was skipped.
+            progress_callback: Optional callback receiving ``(message, step, total)``.
         """
         self.message("End of turn #" + str(self.turn), "-" * 40)
         self.turn += 1
@@ -335,9 +361,21 @@ class Game:
         # since the coalition-specific finalization handles transit network updates and
         # transfer processing. If in the other order, units may be delivered to captured
         # bases, and freshly delivered units will spawn one leg through their journey.
+        self._report_progress(
+            progress_callback,
+            "Finalizing coalition turns...",
+            _step_offset,
+            _total_steps,
+        )
         self.blue.end_turn(events)
         self.red.end_turn(events)
 
+        self._report_progress(
+            progress_callback,
+            "Processing control points and ground orders...",
+            _step_offset + 1,
+            _total_steps,
+        )
         for control_point in self.theater.controlpoints:
             control_point.process_turn(self, events)
 
@@ -345,6 +383,12 @@ class Game:
         # nearest friendly CP. Runs after captures are committed (process_results
         # precedes pass_turn -> finish_turn), so re-parenting sees post-capture
         # ownership.
+        self._report_progress(
+            progress_callback,
+            "Moving ships and updating destruction timers...",
+            _step_offset + 2,
+            _total_steps,
+        )
         from game.theater.shipmovement import move_and_reparent_ships
 
         move_and_reparent_ships(self.theater.controlpoints)
@@ -354,8 +398,20 @@ class Game:
 
         # Apply irreversible OPFOR TGO repairs/rebuilds once per turn before
         # initialize_turn computes threat zones and plans either coalition's ATO.
+        self._report_progress(
+            progress_callback,
+            "Running OPFOR TGO repairs and rebuilds...",
+            _step_offset + 3,
+            _total_steps,
+        )
         self.red.process_tgo_procurement(events)
 
+        self._report_progress(
+            progress_callback,
+            "Updating front lines and weather conditions...",
+            _step_offset + 4,
+            _total_steps,
+        )
         if not skipped:
             for cp in self.theater.player_points():
                 for front_line in cp.front_lines.values():
@@ -402,30 +458,51 @@ class Game:
             GameUpdateEvents(), squadrons_start_full=squadrons_start_full
         )
 
-    def pass_turn(self, no_action: bool = False) -> None:
+    def pass_turn(
+        self,
+        no_action: bool = False,
+        progress_callback: Optional[Callable[[str, int, int], None]] = None,
+    ) -> None:
         """Ends the current turn and initializes the new turn.
 
         Called both when skipping a turn or by ending the turn as the result of combat.
 
         Args:
             no_action: True if the turn was skipped.
+            progress_callback: Optional callback receiving ``(message, step, total)``.
         """
         from .server import EventStream
         from .sim import GameUpdateEvents
 
         events = GameUpdateEvents()
+        total_steps = 10
 
         logging.info("Pass turn")
         with logged_duration("Turn finalization"):
-            self.finish_turn(events, no_action)
+            self.finish_turn(
+                events,
+                no_action,
+                progress_callback=progress_callback,
+                _step_offset=0,
+                _total_steps=total_steps,
+            )
 
         with logged_duration("Turn initialization"):
-            self.initialize_turn(events)
+            self.initialize_turn(
+                events,
+                progress_callback=progress_callback,
+                _step_offset=5,
+                _total_steps=total_steps,
+            )
 
+        self._report_progress(
+            progress_callback, "Autosaving campaign...", 9, total_steps
+        )
         EventStream.put_nowait(events)
 
         # Autosave progress
         persistency.autosave(self)
+        self._report_progress(progress_callback, "Turn ready.", 10, total_steps)
 
     def check_win_loss(self) -> TurnState:
         if not self.theater.player_points(state_check=True):
@@ -447,6 +524,9 @@ class Game:
         for_red: bool = True,
         for_blue: bool = True,
         squadrons_start_full: bool = False,
+        progress_callback: Optional[Callable[[str, int, int], None]] = None,
+        _step_offset: int = 0,
+        _total_steps: int = 4,
     ) -> None:
         """Performs turn initialization for the specified players.
 
@@ -495,6 +575,12 @@ class Game:
         self.game_stats.update(self)
 
         # Plan flights & combat for next turn
+        self._report_progress(
+            progress_callback,
+            "Rebuilding threat zones and navmesh...",
+            _step_offset,
+            _total_steps,
+        )
         with logged_duration("Threat zone computation"):
             self.compute_threat_zones(events)
 
@@ -505,12 +591,30 @@ class Game:
         # the event batch is emitted by the caller.
         self.refresh_motorpools(*self.theater.controlpoints, events=events)
 
+        self._report_progress(
+            progress_callback,
+            "Planning Blue coalition ATO and procurement...",
+            _step_offset + 1,
+            _total_steps,
+        )
         if for_blue:
             self.blue.initialize_turn(self.turn == 0 and squadrons_start_full, events)
+        self._report_progress(
+            progress_callback,
+            "Planning Red coalition ATO and procurement...",
+            _step_offset + 2,
+            _total_steps,
+        )
         if for_red:
             self.red.initialize_turn(self.turn == 0 and squadrons_start_full, events)
 
         # Plan GroundWar
+        self._report_progress(
+            progress_callback,
+            "Planning ground war and culling zones...",
+            _step_offset + 3,
+            _total_steps,
+        )
         self.ground_planners = {}
         for cp in self.theater.controlpoints:
             if cp.has_frontline:

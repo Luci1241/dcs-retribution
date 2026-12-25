@@ -13,13 +13,24 @@ from PySide6.QtWidgets import (
     QWidgetAction,
 )
 
+from dcs.planes import FA_18C_hornet
+
 from game import Game
 from game.ato.flight import Flight
 from game.ato.flightmember import FlightMember
 from game.ato.loadouts import Loadout
 from game.data.weapons import Pylon, Weapon
+from pydcs_extensions.ch_aim174b import (
+    CH_AIM174B_CHEEK_CLSID,
+    CH_AIM174B_DISALLOWED_CHEEK_STATIONS,
+    is_ch_aim174b_active,
+)
 from .QWeaponSettingsDialog import QWeaponSettingsDialog
-from .loadout_helpers import WeaponMenuNode, build_weapon_menu_tree
+from .loadout_helpers import (
+    WeaponMenuNode,
+    build_weapon_menu_tree,
+    weapon_display_name,
+)
 
 _WEAPON_BUTTON_STYLE = """
 QPushButton {
@@ -75,9 +86,13 @@ class QPylonEditor(QWidget):
             )
         else:
             weapons = pylon.allowed
-        self.allowed_weapons: list[Weapon] = sorted(
-            weapons, key=operator.attrgetter("name")
-        )
+        if (
+            is_ch_aim174b_active()
+            and flight.unit_type.dcs_unit_type is FA_18C_hornet
+            and pylon.number in CH_AIM174B_DISALLOWED_CHEEK_STATIONS
+        ):
+            weapons = [w for w in weapons if w.clsid != CH_AIM174B_CHEEK_CLSID]
+        self.allowed_weapons: list[Weapon] = sorted(weapons, key=self._weapon_label)
         self._clean_weapon: Optional[Weapon] = None
 
         # Create layout
@@ -112,11 +127,16 @@ class QPylonEditor(QWidget):
             self._register_clean_weapon(current)
         self._set_displayed_weapon(current)
 
+    def _weapon_label(self, weapon: Weapon) -> str:
+        return weapon_display_name(
+            weapon, self.flight.unit_type.dcs_unit_type, self.pylon.number
+        )
+
     def _register_clean_weapon(self, weapon: Weapon) -> None:
         if self._clean_weapon is None:
             self._clean_weapon = weapon
             self.allowed_weapons = sorted(
-                [*self.allowed_weapons, weapon], key=operator.attrgetter("name")
+                [*self.allowed_weapons, weapon], key=self._weapon_label
             )
 
     def current_weapon(self) -> Optional[Weapon]:
@@ -124,7 +144,7 @@ class QPylonEditor(QWidget):
 
     def _set_displayed_weapon(self, weapon: Optional[Weapon]) -> None:
         self._current_weapon = weapon
-        text = weapon.name if weapon is not None else "None"
+        text = self._weapon_label(weapon) if weapon is not None else "None"
         self.weapon_button.setText(text)
         self.weapon_button.setToolTip(
             f"{text}\n(Click or right-click to change weapon)"
@@ -170,7 +190,9 @@ class QPylonEditor(QWidget):
 
         cat_sep = menu.addSeparator()
 
-        tree = build_weapon_menu_tree(self.allowed_weapons)
+        tree = build_weapon_menu_tree(
+            self.allowed_weapons, display_name_fn=self._weapon_label
+        )
         use_direct_list = len(tree) == 1 and len(self.allowed_weapons) <= 6
 
         browse_actions: list[QAction] = []
@@ -188,7 +210,7 @@ class QPylonEditor(QWidget):
             action = self._make_weapon_action(menu, weapon)
             action.setVisible(False)
             menu.addAction(action)
-            search_actions.append((weapon.name.casefold(), action))
+            search_actions.append((self._weapon_label(weapon).casefold(), action))
 
         no_matches_action = QAction("No matching weapons", menu)
         no_matches_action.setEnabled(False)
@@ -240,7 +262,7 @@ class QPylonEditor(QWidget):
         return submenu.menuAction()
 
     def _make_weapon_action(self, parent: QMenu, weapon: Weapon) -> QAction:
-        action = QAction(weapon.name, parent)
+        action = QAction(self._weapon_label(weapon), parent)
         action.setCheckable(True)
         action.setChecked(self._current_weapon == weapon)
         action.triggered.connect(lambda _checked=False, w=weapon: self.select_weapon(w))

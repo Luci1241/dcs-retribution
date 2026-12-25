@@ -6,7 +6,7 @@ import logging
 from collections.abc import Iterable
 from typing import Iterator, Optional, TYPE_CHECKING, Type, Dict, Any
 
-from dcs.planes import F_16C_50
+from dcs.planes import FA_18C_hornet, F_16C_50
 from dcs.unittype import FlyingType
 
 from game.ato.flighttype import FlightType
@@ -14,6 +14,11 @@ from game.data.weapons import Pylon, Weapon, WeaponType
 from game.dcs.aircrafttype import AircraftType
 from game.factions.faction import Faction
 from game.persistency import prefer_liberation_payloads
+from pydcs_extensions.ch_aim174b import (
+    CH_AIM174B_CHEEK_CLSID,
+    CH_AIM174B_DISALLOWED_CHEEK_STATIONS,
+    is_ch_aim174b_active,
+)
 from pydcs_extensions.f16v_pobit import POBIT_WEAPON_CLSIDS, is_f16v_pobit_active
 
 if TYPE_CHECKING:
@@ -217,6 +222,12 @@ class Loadout:
         # }
         payloads = aircraft.dcs_unit_type.load_payloads()
         for payload in payloads.values():
+            if (
+                aircraft.dcs_unit_type is FA_18C_hornet
+                and not is_ch_aim174b_active()
+                and payload["name"].endswith(" (AIM-174B)")
+            ):
+                continue
             if not cls.valid_payload(payload["pylons"], aircraft.dcs_unit_type):
                 msg = f'Incompatible loadout for {aircraft} skipped: {payload["name"]}'
                 logging.warning(msg)
@@ -242,6 +253,7 @@ class Loadout:
         dcs_unit_type: Optional[Type[FlyingType]] = None,
     ) -> bool:
         pobit_active = is_f16v_pobit_active()
+        aim174b_active = is_ch_aim174b_active()
         for key, p in pylons.items():
             # An empty pylon is a pylon carrying nothing, not an unknown store.
             # Treating it as invalid threw away whole payloads: the Tornado IDS
@@ -257,6 +269,13 @@ class Loadout:
             if dcs_unit_type is F_16C_50:
                 p_num = p.get("num", key)
                 if p_num not in F_16C_50.pylons:
+                    return False
+            if dcs_unit_type is FA_18C_hornet and aim174b_active:
+                p_num = p.get("num", key)
+                if (
+                    clsid == CH_AIM174B_CHEEK_CLSID
+                    and p_num in CH_AIM174B_DISALLOWED_CHEEK_STATIONS
+                ):
                     return False
         return True
 
@@ -330,6 +349,12 @@ class Loadout:
         if dcs_unit_type is F_16C_50 and is_f16v_pobit_active():
             yield from (
                 f"{n} (PoBit)" for n in candidate_names if n.startswith("Retribution ")
+            )
+        if dcs_unit_type is FA_18C_hornet and is_ch_aim174b_active():
+            yield from (
+                f"{n} (AIM-174B)"
+                for n in candidate_names
+                if n.startswith("Retribution ")
             )
         yield from candidate_names
 

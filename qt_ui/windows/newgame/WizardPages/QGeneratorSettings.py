@@ -100,6 +100,12 @@ class GeneratorOptions(QtWidgets.QWizardPage):
         self.registerField("e7a_wedgetail", self.e7a_wedgetail)
         self.hercules = QtWidgets.QCheckBox()
         self.registerField("hercules", self.hercules)
+        self.ch_aim174b = QtWidgets.QCheckBox()
+        self.ch_aim174b.setToolTip(
+            "Replaces stock AIM-120B with CurrentHill AIM-174B on F/A-18C wing "
+            "stations 2, 3, 7, and 8 (cheek stations 4 and 6 do not mount AIM-174B)."
+        )
+        self.registerField("ch_aim174b", self.ch_aim174b)
         self.oh_6 = QtWidgets.QCheckBox()
         self.registerField("oh_6", self.oh_6)
         self.oh_6_vietnamassetpack = QtWidgets.QCheckBox()
@@ -222,6 +228,7 @@ class GeneratorOptions(QtWidgets.QWizardPage):
             ("A-6A Intruder (v2.7.5.01)", self.a6a_intruder),
             ("A-7E Corsair II", self.a7e_corsair2),
             ("C-130J-30 Super Hercules (v6.8.2)", self.hercules),
+            ("CH AIM-174B (F/A-18C)", self.ch_aim174b),
             ("Cold War Assets mod (v1.2)", self.coldwarassets),
             (
                 "CurrentHill Chinese Military Assets pack (1.1.4)",
@@ -338,6 +345,7 @@ class GeneratorOptions(QtWidgets.QWizardPage):
         self.ea6b_prowler.setChecked(s.get("ea6b_prowler", False))
         self.e7a_wedgetail.setChecked(s.get("e7a_wedgetail", False))
         self.hercules.setChecked(s.get("hercules", False))
+        self.ch_aim174b.setChecked(s.get("ch_aim174b", False))
         self.uh_60l.setChecked(s.get("uh_60l", False))
         self.f4bc_phantom.setChecked(s.get("f4bc_phantom", False))
         self.f4e_expanded_weapons.setChecked(s.get("f4e_expanded_weapons", False))

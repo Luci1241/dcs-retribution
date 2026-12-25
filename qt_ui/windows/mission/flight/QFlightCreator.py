@@ -1,4 +1,4 @@
-from typing import Optional, Type
+from typing import Callable, Optional, Type
 
 from PySide6.QtCore import Qt, Signal, QEvent
 from PySide6.QtWidgets import (
@@ -38,6 +38,7 @@ from qt_ui.windows.mission.flight.SquadronSelector import SquadronSelector
 from qt_ui.windows.mission.flight.payload.loadout_helpers import (
     QSearchableLoadoutComboBox,
     allowed_ui_loadouts_for_aircraft,
+    weapon_display_name,
 )
 from qt_ui.windows.mission.flight.settings.QFlightSlotEditor import FlightRosterEditor
 
@@ -49,7 +50,7 @@ class QFlightCreator(QDialog):
         self, game: Game, package: Package, is_ownfor: bool, parent=None
     ) -> None:
         super().__init__(parent=parent)
-        self.setMinimumWidth(400)
+        self.setMinimumWidth(460)
 
         self.game = game
         self.package = package
@@ -104,13 +105,21 @@ class QFlightCreator(QDialog):
 
         hbox = QHBoxLayout()
         self.loadout_selector = QSearchableLoadoutComboBox(self)
-        self.loadout_selector.setItemDelegate(LoadoutDelegate(self.loadout_selector))
+        self.loadout_selector.setItemDelegate(
+            LoadoutDelegate(self.loadout_selector, self.aircraft_selector.currentData)
+        )
         self._standoff_manually_edited: bool = False
         self.standoff_spinner = QSpinBox()
         self.standoff_spinner.setRange(0, 150)
         self.standoff_spinner.setSingleStep(5)
         self.standoff_spinner.setSuffix(" nm")
         self.standoff_spinner.setSpecialValueText("Auto (Doctrine)")
+        standoff_min_w = max(
+            145,
+            self.standoff_spinner.fontMetrics().horizontalAdvance("Auto (Doctrine)")
+            + 44,
+        )
+        self.standoff_spinner.setMinimumWidth(standoff_min_w)
         self.standoff_spinner.setToolTip(
             "Target ingress standoff distance in nautical miles. Leave at the "
             "auto-seeded value to follow doctrine/weapon standoff, or dial a "
@@ -380,9 +389,15 @@ class QFlightCreator(QDialog):
                 self.standoff_spinner.setValue(0)
             player = Player.BLUE if self.is_ownfor else Player.RED
             if self.package.target.is_friendly(player):
-                self.standoff_hint.setText("<small>N/A (friendly target)</small>")
+                self.standoff_hint.setText("<small>N/A (friendly)</small>")
+                self.standoff_hint.setToolTip(
+                    "Ingress standoff does not apply to friendly targets."
+                )
             else:
-                self.standoff_hint.setText("<small>N/A for this task</small>")
+                self.standoff_hint.setText("<small>N/A</small>")
+                self.standoff_hint.setToolTip(
+                    "Ingress standoff does not apply to this task or aircraft type."
+                )
             return
 
         task = self.task_selector.currentData()
@@ -419,9 +434,13 @@ class QFlightCreator(QDialog):
                     )
                 ).nautical_miles
             )
-            self.standoff_hint.setText(f"<small>{mode} · {dist_nm} nm to tgt</small>")
+            self.standoff_hint.setText(f"<small>{mode} · {dist_nm} nm</small>")
+            self.standoff_hint.setToolTip(
+                f"{mode} ingress standoff ({dist_nm} nm from departure to target)."
+            )
         else:
             self.standoff_hint.setText(f"<small>{mode}</small>")
+            self.standoff_hint.setToolTip(f"{mode} ingress standoff.")
 
     def _init_loadout_selector(self):
         with block_signals(self.loadout_selector):
@@ -452,13 +471,31 @@ class QFlightCreator(QDialog):
 
 
 class LoadoutDelegate(QStyledItemDelegate):
+    def __init__(
+        self,
+        parent=None,
+        aircraft_getter: Optional[Callable[[], Optional[Type[FlyingType]]]] = None,
+    ) -> None:
+        super().__init__(parent)
+        self._aircraft_getter = aircraft_getter
+
     def helpEvent(self, event, view, option, index):
         if event.type() == QEvent.ToolTip:
             loadout = index.data(Qt.UserRole)
             if loadout:
+                ac_type = (
+                    self._aircraft_getter()
+                    if self._aircraft_getter is not None
+                    else None
+                )
+                dcs_type = (
+                    getattr(ac_type, "dcs_unit_type", None)
+                    if ac_type is not None
+                    else None
+                )
                 max_pylon = max(loadout.pylons.keys(), default=0)
                 pylons_info = "\n".join(
-                    f"Pylon {pylon}: {loadout.pylons.get(pylon, 'Clean')}"
+                    f"Pylon {pylon}: {weapon_display_name(weapon, dcs_type, pylon) if (weapon := loadout.pylons.get(pylon)) is not None else 'Clean'}"
                     for pylon in range(1, max_pylon + 1)
                 )
                 QToolTip.showText(event.globalPos(), pylons_info, view)
