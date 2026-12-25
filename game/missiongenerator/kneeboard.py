@@ -57,6 +57,18 @@ if TYPE_CHECKING:
     from game import Game
 
 
+_FONT_CACHE: Dict[tuple[str, int], ImageFont.FreeTypeFont] = {}
+
+
+def _get_font(name: str, size: int) -> ImageFont.FreeTypeFont:
+    key = (name, size)
+    font = _FONT_CACHE.get(key)
+    if font is None:
+        font = ImageFont.truetype(name, size, layout_engine=ImageFont.Layout.BASIC)
+        _FONT_CACHE[key] = font
+    return font
+
+
 class KneeboardPageWriter:
     """Creates kneeboard images."""
 
@@ -78,18 +90,10 @@ class KneeboardPageWriter:
         # more information in the comm ladder (the latter of which we should
         # probably do), we'll need to split some of this information off into a
         # second page.
-        self.title_font = ImageFont.truetype(
-            "courbd.ttf", 32, layout_engine=ImageFont.Layout.BASIC
-        )
-        self.heading_font = ImageFont.truetype(
-            "courbd.ttf", 24, layout_engine=ImageFont.Layout.BASIC
-        )
-        self.content_font = ImageFont.truetype(
-            "courbd.ttf", 16, layout_engine=ImageFont.Layout.BASIC
-        )
-        self.table_font = ImageFont.truetype(
-            "courbd.ttf", 20, layout_engine=ImageFont.Layout.BASIC
-        )
+        self.title_font = _get_font("courbd.ttf", 32)
+        self.heading_font = _get_font("courbd.ttf", 24)
+        self.content_font = _get_font("courbd.ttf", 16)
+        self.table_font = _get_font("courbd.ttf", 20)
         self.draw = ImageDraw.Draw(self.image)
         self.page_margin = page_margin
         self.x = page_margin
@@ -153,7 +157,7 @@ class KneeboardPageWriter:
         self.text(table, font, fill=self.foreground_fill)
 
     def write(self, path: Path) -> None:
-        self.image.save(path)
+        self.image.save(path, compress_level=1)
         path.with_suffix(".txt").write_text(self.get_text_string(), "utf8")
 
     @staticmethod
@@ -351,11 +355,7 @@ class BriefingPage(KneeboardPage):
         self.weather = weather
         self.start_time = start_time
         self.dark_kneeboard = dark_kneeboard
-        self.flight_plan_font = ImageFont.truetype(
-            "courbd.ttf",
-            16,
-            layout_engine=ImageFont.Layout.BASIC,
-        )
+        self.flight_plan_font = _get_font("courbd.ttf", 16)
 
     def write(self, path: Path) -> None:
         writer = KneeboardPageWriter(dark_theme=self.dark_kneeboard)
@@ -870,13 +870,14 @@ class KneeboardGenerator(MissionInfoGenerator):
             that aircraft.
         """
         all_flights: Dict[AircraftType, List[KneeboardPage]] = defaultdict(list)
+        by_package: Dict[int, List[FlightData]] = defaultdict(list)
+        for flight in self.flights:
+            by_package[id(flight.package)].append(flight)
         for flight in self.flights:
             if not flight.client_units:
                 continue
             package_flights = [
-                f
-                for f in self.flights
-                if f.package is flight.package and f is not flight
+                f for f in by_package[id(flight.package)] if f is not flight
             ]
             all_flights[flight.aircraft_type].extend(
                 self.generate_flight_kneeboard(flight, package_flights)

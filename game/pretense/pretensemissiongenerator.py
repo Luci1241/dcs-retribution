@@ -60,12 +60,20 @@ class PretenseMissionGenerator(MissionGenerator):
             self.mission.options.load_from_dict(options)
 
     def generate_miz(self, output: Path) -> UnitMap:
-        game_backup_pickle = pickle.dumps(self.game)
+        from game import persistency
+
+        saved_static = persistency._unload_static_data(self.game)
+        try:
+            game_backup_pickle = pickle.dumps(
+                self.game, protocol=pickle.HIGHEST_PROTOCOL
+            )
+        finally:
+            persistency._restore_static_data(self.game, saved_static)
         path = pre_pretense_backups_dir()
         path /= f".pre-pretense-backup.retribution"
         try:
             with open(path, "wb") as f:
-                pickle.dump(self.game, f)
+                f.write(game_backup_pickle)
         except:
             logging.error(f"Unable to save Pretense pre-generation backup to {path}")
 
@@ -144,7 +152,9 @@ class PretenseMissionGenerator(MissionGenerator):
         print(
             f"Loading pre-pretense save, number of BLUFOR squadrons: {len(self.game.blue.air_wing.squadrons)}"
         )
-        self.game = pickle.loads(game_backup_pickle)
+        restored = pickle.loads(game_backup_pickle)
+        persistency._restore_static_data(restored, saved_static)
+        self.game = restored
         print(
             f"Loaded pre-pretense save, number of BLUFOR squadrons: {len(self.game.blue.air_wing.squadrons)}"
         )

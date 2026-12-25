@@ -59,7 +59,9 @@ def inject_custom_payloads(user_path: Path) -> None:
         )
     # We configure these as fallbacks so that the user's payloads override ours.
     PayloadDirectories.set_fallback(payloads)
-    PayloadDirectories.set_preferred(user_path / "MissionEditor" / "UnitPayloads")
+    user_payloads = user_path / "MissionEditor" / "UnitPayloads"
+    if user_payloads != PayloadDirectories.user():
+        PayloadDirectories.set_preferred(user_payloads)
 
 
 def on_game_load(game: Optional[Game]) -> None:

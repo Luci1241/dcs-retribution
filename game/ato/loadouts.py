@@ -422,35 +422,46 @@ class Loadout:
         from game.theater import TheaterGroundObject
         from game.transfers import Convoy
 
-        targets: tuple[Any, ...] = ()
+        target_ids: list[Any] = []
+        seen_ids: set[Any] = set()
         unit: Any
         if isinstance(target, Convoy):
             for unit in target.units:
                 if unit.dcs_unit_type and unit.dcs_unit_type.id:
-                    targets += (unit.dcs_unit_type.id,)
+                    uid = unit.dcs_unit_type.id
+                    if uid not in seen_ids:
+                        seen_ids.add(uid)
+                        target_ids.append(uid)
         elif isinstance(target, TheaterGroundObject):
             for unit in target.units:
                 if unit.type and unit.type.id:
-                    targets += (unit.type.id,)
+                    uid = unit.type.id
+                    if uid not in seen_ids:
+                        seen_ids.add(uid)
+                        target_ids.append(uid)
 
-        if not targets:
+        if not target_ids:
             return payload
 
-        adjusted_payload = copy.deepcopy(payload)
-
-        # payload is a list of (pylon_number, pylon_data) tuples
-        for pylon_number, pylon_data in adjusted_payload:
+        targets = tuple(target_ids)
+        overrides: dict[int, Any] = {}
+        for pylon_number, pylon_data in payload:
             clsid = pylon_data.get("clsid")
             if not clsid:
                 continue
-
             weapon = Weapon.with_clsid(clsid)
             if weapon is None:
                 continue
-
-            # Get target-based overrides from the weapon definition
             target_overrides = weapon.get_target_overrides(targets)
             if target_overrides:
-                pylon_data["settings"] = target_overrides
+                overrides[pylon_number] = target_overrides
+
+        if not overrides:
+            return payload
+
+        adjusted_payload = copy.deepcopy(payload)
+        for pylon_number, pylon_data in adjusted_payload:
+            if pylon_number in overrides:
+                pylon_data["settings"] = overrides[pylon_number]
 
         return adjusted_payload

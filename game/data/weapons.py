@@ -21,36 +21,39 @@ PydcsWeapon = Any
 PydcsWeaponAssignment = tuple[int, PydcsWeapon]
 
 
+_WEAPON_MIGRATIONS = {
+    "AGM-88C HARM - High Speed Anti-Radiation Missile": "AGM-88C HARM",
+    "Kh-25MPU (Updated AS-12 Kegler) - 320kg, ARM, IN & Pas Rdr": "Kh-25MPU",
+    "Kh-31P (AS-17 Krypton) - 600kg, ARM, IN & Pas Rdr": "Kh-31P",
+    "Kh-58U (AS-11 Kilter) - 640kg, ARM, IN & Pas Rdr": "Kh-58U",
+}
+
+_CLSID_MIGRATIONS = {
+    "{SUPERHORNET_PYLON_03_IB_FT_1X_FPU-8A}": "{SUPERHORNET_PYLON_03_IB_FT_1X_FPU-12A}",
+    "{SUPERHORNET_PYLON_04_IB_FT_1X_FPU-8A}": "{SUPERHORNET_PYLON_04_IB_FT_1X_FPU-12A}",
+    "{SUPERHORNET_PYLON_08_IB_FT_1X_FPU-8A}": "{SUPERHORNET_PYLON_08_IB_FT_1X_FPU-12A}",
+    "{SUPERHORNET_PYLON_09_IB_FT_1X_FPU-8A}": "{SUPERHORNET_PYLON_09_IB_FT_1X_FPU-12A}",
+    "{SUPERHORNET_PYLON_03_MB_FT_1X_FPU-8A}": "{SUPERHORNET_PYLON_03_MB_FT_1X_FPU-12A}",
+    "{SUPERHORNET_PYLON_09_MB_FT_1X_FPU-8A}": "{SUPERHORNET_PYLON_09_MB_FT_1X_FPU-12A}",
+    "{SUPERHORNET_PYLON_03_IB_FT_1X_FPU-8A_HV}": "{SUPERHORNET_PYLON_03_IB_FT_1X_FPU-12A_HV}",
+    "{SUPERHORNET_PYLON_04_IB_FT_1X_FPU-8A_HV}": "{SUPERHORNET_PYLON_04_IB_FT_1X_FPU-12A_HV}",
+    "{SUPERHORNET_PYLON_08_IB_FT_1X_FPU-8A_HV}": "{SUPERHORNET_PYLON_08_IB_FT_1X_FPU-12A_HV}",
+    "{SUPERHORNET_PYLON_09_IB_FT_1X_FPU-8A_HV}": "{SUPERHORNET_PYLON_09_IB_FT_1X_FPU-12A_HV}",
+    "{SUPERHORNET_PYLON_03_MB_FT_1X_FPU-8A_HV}": "{SUPERHORNET_PYLON_03_MB_FT_1X_FPU-12A_HV}",
+    "{SUPERHORNET_PYLON_09_MB_FT_1X_FPU-8A_HV}": "{SUPERHORNET_PYLON_09_MB_FT_1X_FPU-12A_HV}",
+    "{SUPERHORNET_PYLON_02_MB_JS_2X_BRU_AGM-154C}": "{SUPERHORNET_PYLON_02_MB_JS_2X_BRU55_AGM-154A}",
+}
+
+
 def weapons_migrator(name: str) -> str:
-    migration_map = {
-        "AGM-88C HARM - High Speed Anti-Radiation Missile": "AGM-88C HARM",
-        "Kh-25MPU (Updated AS-12 Kegler) - 320kg, ARM, IN & Pas Rdr": "Kh-25MPU",
-        "Kh-31P (AS-17 Krypton) - 600kg, ARM, IN & Pas Rdr": "Kh-31P",
-        "Kh-58U (AS-11 Kilter) - 640kg, ARM, IN & Pas Rdr": "Kh-58U",
-    }
-    while name in migration_map:
-        name = migration_map[name]
+    while name in _WEAPON_MIGRATIONS:
+        name = _WEAPON_MIGRATIONS[name]
     return name
 
 
 def clsid_migrator(clsid: str) -> str:
-    migration_map = {
-        "{SUPERHORNET_PYLON_03_IB_FT_1X_FPU-8A}": "{SUPERHORNET_PYLON_03_IB_FT_1X_FPU-12A}",
-        "{SUPERHORNET_PYLON_04_IB_FT_1X_FPU-8A}": "{SUPERHORNET_PYLON_04_IB_FT_1X_FPU-12A}",
-        "{SUPERHORNET_PYLON_08_IB_FT_1X_FPU-8A}": "{SUPERHORNET_PYLON_08_IB_FT_1X_FPU-12A}",
-        "{SUPERHORNET_PYLON_09_IB_FT_1X_FPU-8A}": "{SUPERHORNET_PYLON_09_IB_FT_1X_FPU-12A}",
-        "{SUPERHORNET_PYLON_03_MB_FT_1X_FPU-8A}": "{SUPERHORNET_PYLON_03_MB_FT_1X_FPU-12A}",
-        "{SUPERHORNET_PYLON_09_MB_FT_1X_FPU-8A}": "{SUPERHORNET_PYLON_09_MB_FT_1X_FPU-12A}",
-        "{SUPERHORNET_PYLON_03_IB_FT_1X_FPU-8A_HV}": "{SUPERHORNET_PYLON_03_IB_FT_1X_FPU-12A_HV}",
-        "{SUPERHORNET_PYLON_04_IB_FT_1X_FPU-8A_HV}": "{SUPERHORNET_PYLON_04_IB_FT_1X_FPU-12A_HV}",
-        "{SUPERHORNET_PYLON_08_IB_FT_1X_FPU-8A_HV}": "{SUPERHORNET_PYLON_08_IB_FT_1X_FPU-12A_HV}",
-        "{SUPERHORNET_PYLON_09_IB_FT_1X_FPU-8A_HV}": "{SUPERHORNET_PYLON_09_IB_FT_1X_FPU-12A_HV}",
-        "{SUPERHORNET_PYLON_03_MB_FT_1X_FPU-8A_HV}": "{SUPERHORNET_PYLON_03_MB_FT_1X_FPU-12A_HV}",
-        "{SUPERHORNET_PYLON_09_MB_FT_1X_FPU-8A_HV}": "{SUPERHORNET_PYLON_09_MB_FT_1X_FPU-12A_HV}",
-        "{SUPERHORNET_PYLON_02_MB_JS_2X_BRU_AGM-154C}": "{SUPERHORNET_PYLON_02_MB_JS_2X_BRU55_AGM-154A}",
-    }
-    while clsid in migration_map:
-        clsid = migration_map[clsid]
+    while clsid in _CLSID_MIGRATIONS:
+        clsid = _CLSID_MIGRATIONS[clsid]
     return clsid
 
 
@@ -404,33 +407,54 @@ class Pylon:
             if weapon.available_on(date, faction):
                 yield weapon
 
+    _pylon_cache: ClassVar[Dict[Any, Dict[int, Pylon]]] = {}
+
     @classmethod
-    def for_aircraft(cls, aircraft: AircraftType, number: int) -> Pylon:
+    def clear_cache(cls) -> None:
+        cls._pylon_cache.clear()
+
+    @classmethod
+    def _build_pylons_for_aircraft(cls, dcs_unit_type: Any) -> Dict[int, Pylon]:
+        cached = cls._pylon_cache.get(dcs_unit_type)
+        if cached is not None:
+            return cached
+
         # In pydcs these are all arbitrary inner classes of the aircraft type.
         # The only way to identify them is by their name.
         pylons = [
             v
-            for v in aircraft.dcs_unit_type.__dict__.values()
+            for v in dcs_unit_type.__dict__.values()
             if inspect.isclass(v) and v.__name__.startswith("Pylon")
         ]
 
-        # And that Pylon class has members with irrelevant names that have
-        # values of (pylon number, allowed weapon).
-        allowed = set()
+        allowed_by_number: Dict[int, set[Weapon]] = {}
         for pylon in pylons:
             for key, value in pylon.__dict__.items():
                 if key.startswith("__"):
                     continue
                 pylon_number, weapon = value
-                if pylon_number != number:
-                    continue
                 allowed_weapon = Weapon.with_clsid(weapon["clsid"])
                 if allowed_weapon is not None:
-                    allowed.add(allowed_weapon)
+                    allowed_by_number.setdefault(pylon_number, set()).add(
+                        allowed_weapon
+                    )
 
-        return cls(number, allowed)
+        built = {
+            number: cls(number, allowed_by_number.get(number, set()))
+            for number in dcs_unit_type.pylons
+        }
+        cls._pylon_cache[dcs_unit_type] = built
+        return built
+
+    @classmethod
+    def for_aircraft(cls, aircraft: AircraftType, number: int) -> Pylon:
+        built = cls._build_pylons_for_aircraft(aircraft.dcs_unit_type)
+        if number in built:
+            return built[number]
+        return cls(number, set())
 
     @classmethod
     def iter_pylons(cls, aircraft: AircraftType) -> Iterator[Pylon]:
-        for pylon in sorted(list(aircraft.dcs_unit_type.pylons)):
-            yield cls.for_aircraft(aircraft, pylon)
+        built = cls._build_pylons_for_aircraft(aircraft.dcs_unit_type)
+        for pylon in sorted(built.keys()):
+            yield built[pylon]
