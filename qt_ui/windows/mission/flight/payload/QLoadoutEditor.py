@@ -85,8 +85,25 @@ class QLoadoutEditor(QGroupBox):
 
         self.setLayout(vbox)
 
+        degraded = self._degrade_loadout_once(self.flight_member)
         for pylon_editor in self.iter_pylon_editors():
-            pylon_editor.set_from(self.flight_member.loadout)
+            pylon_editor.set_from(degraded, already_degraded=True)
+
+    def _degrade_loadout_once(self, flight_member: FlightMember) -> "Loadout":
+        loadout = flight_member.loadout
+        if self.game.settings.restrict_weapons_by_date:
+            should_apply_overrides = (
+                not flight_member.is_player
+                or self.game.settings.apply_target_overrides_to_loadouts
+            )
+            target = self.flight.package.target if should_apply_overrides else None
+            return loadout.degrade_for_date(
+                self.flight.unit_type,
+                self.game.date,
+                self.flight.squadron.coalition.faction,
+                target,
+            )
+        return loadout
 
     def iter_pylon_editors(self) -> Iterator[QPylonEditor]:
         yield from self.findChildren(QPylonEditor)
@@ -95,8 +112,9 @@ class QLoadoutEditor(QGroupBox):
         self.flight_member = flight_member
         with block_signals(self):
             self.setChecked(self.flight_member.use_custom_loadout)
+        degraded = self._degrade_loadout_once(flight_member)
         for pylon_editor in self.iter_pylon_editors():
-            pylon_editor.set_flight_member(flight_member)
+            pylon_editor.set_flight_member(flight_member, degraded_loadout=degraded)
 
     def _backup_payloads(self) -> None:
         ac_id = self.flight.unit_type.dcs_unit_type.id

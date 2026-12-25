@@ -562,8 +562,14 @@ class FactionSelection(QtWidgets.QWizardPage):
         self.updateUnitRecap()
 
     def updateUnitRecap(self):
-        red_faction = FACTIONS[self.redFactionSelect.currentText()]
-        blue_faction = FACTIONS[self.blueFactionSelect.currentText()]
+        blue_name = self.blueFactionSelect.currentText()
+        red_name = self.redFactionSelect.currentText()
+        pair = (blue_name, red_name)
+        if getattr(self, "_last_recap_pair", None) == pair:
+            return
+        self._last_recap_pair = pair
+        red_faction = FACTIONS[red_name]
+        blue_faction = FACTIONS[blue_name]
 
         template = jinja_env.get_template("factiontemplate_EN.j2")
 

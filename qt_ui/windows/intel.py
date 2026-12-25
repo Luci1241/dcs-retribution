@@ -168,9 +168,11 @@ class IntelWindow(QDialog):
     def refresh_layout(self) -> None:
         # Clear the existing layout
         if self.layout():
-            idx = 0
-            while child := self.layout().itemAt(idx):
-                self.layout().removeItem(child)
+            while (child := self.layout().takeAt(0)) is not None:
+                widget = child.widget()
+                if widget is not None:
+                    widget.setParent(None)
+                    widget.deleteLater()
 
         # Add the new layout
         own_faction = QCheckBox("Enemy Info")

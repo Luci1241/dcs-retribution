@@ -80,7 +80,15 @@ def set_position(
         )
     events = GameUpdateEvents()
     update_package_waypoints_if_primary_flight(waypoint, flight, events)
-    package_model.update_tot()
+    from PySide6.QtCore import QCoreApplication, QMetaObject, Qt
+
+    if QCoreApplication.instance() is not None:
+        # PySide6 6.4 stubs mis-annotate member as bytes; runtime requires str.
+        QMetaObject.invokeMethod(  # type: ignore[call-overload]
+            package_model, "update_tot", Qt.ConnectionType.QueuedConnection
+        )
+    else:
+        package_model.update_tot()
     EventStream.put_nowait(events.update_flight(flight))
 
 

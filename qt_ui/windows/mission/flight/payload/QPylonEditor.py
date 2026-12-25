@@ -312,8 +312,10 @@ class QPylonEditor(QWidget):
             self._register_clean_weapon(weapon)
         return weapon
 
-    def matching_weapon(self, loadout: Loadout) -> Optional[Weapon]:
-        if self.game.settings.restrict_weapons_by_date:
+    def matching_weapon(
+        self, loadout: Loadout, already_degraded: bool = False
+    ) -> Optional[Weapon]:
+        if not already_degraded and self.game.settings.restrict_weapons_by_date:
             should_apply_overrides = (
                 not self.flight_member.is_player
                 or self.game.settings.apply_target_overrides_to_loadouts
@@ -327,10 +329,17 @@ class QPylonEditor(QWidget):
             )
         return self.weapon_from_loadout(loadout)
 
-    def set_flight_member(self, flight_member: FlightMember) -> None:
+    def set_flight_member(
+        self,
+        flight_member: FlightMember,
+        degraded_loadout: Optional[Loadout] = None,
+    ) -> None:
         self.flight_member = flight_member
-        self.set_from(self.flight_member.loadout)
+        if degraded_loadout is not None:
+            self.set_from(degraded_loadout, already_degraded=True)
+        else:
+            self.set_from(self.flight_member.loadout)
 
-    def set_from(self, loadout: Loadout) -> None:
-        weapon = self.matching_weapon(loadout)
+    def set_from(self, loadout: Loadout, already_degraded: bool = False) -> None:
+        weapon = self.matching_weapon(loadout, already_degraded=already_degraded)
         self._set_displayed_weapon(weapon)

@@ -10,6 +10,7 @@ from PySide6.QtCore import (
     QModelIndex,
     Qt,
     Signal,
+    Slot,
 )
 from PySide6.QtGui import QIcon
 
@@ -213,6 +214,7 @@ class PackageModel(QAbstractListModel):
             self.package.auto_asap = asap
             self.update_tot()
 
+    @Slot()
     def update_tot(self) -> None:
         with self.game_model.sim_controller.paused_sim():
             if self.package.auto_asap:

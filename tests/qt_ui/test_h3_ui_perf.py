@@ -82,3 +82,52 @@ def test_package_model_cleanup_disconnects_and_bounds_data_changed(
     model.cleanup()
     fake_sim_update.disconnect.assert_called_once_with(model.on_sim_update)
     assert "AttributeError" not in capsys.readouterr().err
+
+
+def test_waypoints_set_position_marshals_update_tot_on_qt_thread(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from unittest.mock import patch
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QApplication
+    from dcs.terrain import Caucasus
+    from game.server.leaflet import LeafletPoint
+    from game.server.waypoints import routes as wp_routes
+
+    _app = QApplication.instance() or QApplication([])
+    waypoint = SimpleNamespace(
+        position=None,
+        waypoint_type=SimpleNamespace(name="NAV"),
+    )
+    flight = MagicMock(
+        blue=True,
+        flight_plan=SimpleNamespace(waypoints=[waypoint]),
+        package=SimpleNamespace(waypoints=None, primary_flight=None, flights=[]),
+    )
+    game = SimpleNamespace(
+        theater=SimpleNamespace(terrain=Caucasus()),
+        db=SimpleNamespace(flights=SimpleNamespace(get=lambda _fid: flight)),
+    )
+    fake_pkg_model = MagicMock()
+    fake_game_model = SimpleNamespace(
+        ato_model_for=lambda _b: SimpleNamespace(
+            find_matching_package_model=lambda _p: fake_pkg_model
+        )
+    )
+    with (
+        patch.object(wp_routes.GameContext, "get_model", return_value=fake_game_model),
+        patch.object(wp_routes, "update_package_waypoints_if_primary_flight"),
+        patch("game.server.EventStream.put_nowait"),
+        patch("PySide6.QtCore.QMetaObject.invokeMethod") as mock_invoke,
+    ):
+        wp_routes.set_position(
+            MagicMock(),
+            1,
+            LeafletPoint(lat=42.0, lng=42.0),
+            cast(Any, game),
+        )
+        mock_invoke.assert_called_once_with(
+            fake_pkg_model, "update_tot", Qt.ConnectionType.QueuedConnection
+        )
+        fake_pkg_model.update_tot.assert_not_called()
+    assert "AttributeError" not in capsys.readouterr().err

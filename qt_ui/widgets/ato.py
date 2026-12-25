@@ -91,9 +91,8 @@ class QFlightList(QListView):
 
     def set_package(self, model: Optional[PackageModel]) -> None:
         """Sets the package model to display."""
-        if model is None:
-            self.disconnect_model()
-        else:
+        self.disconnect_model()
+        if model is not None:
             self.package_model = model
             self.setItemDelegate(FlightDelegate(model.package))
             self.setModel(model)
@@ -111,7 +110,10 @@ class QFlightList(QListView):
         """
         model = self.model()
         if model is not None and isinstance(model, PackageModel):
-            model.deleted.disconnect(self.disconnect_model)
+            try:
+                model.deleted.disconnect(self.disconnect_model)
+            except (RuntimeError, TypeError):
+                pass
         self.setModel(NullListModel())
 
     @property

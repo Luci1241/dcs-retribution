@@ -313,6 +313,9 @@ class TheaterConfiguration(QtWidgets.QWizardPage):
         self.faction_selection.updateUnitRecap()
 
 
+_CAMPAIGN_ICON_CACHE: dict[str, QtGui.QIcon] = {}
+
+
 class QCampaignItem(QStandardItem):
     def __init__(self, campaign: Campaign) -> None:
         super(QCampaignItem, self).__init__()
@@ -327,7 +330,12 @@ class QCampaignItem(QStandardItem):
         if not icon_path.exists():
             icon_path = campaign.fallback_icon_path
 
-        self.setIcon(QtGui.QIcon(QPixmap(str(icon_path))))
+        icon_key = str(icon_path)
+        icon = _CAMPAIGN_ICON_CACHE.get(icon_key)
+        if icon is None:
+            icon = QtGui.QIcon(QPixmap(icon_key))
+            _CAMPAIGN_ICON_CACHE[icon_key] = icon
+        self.setIcon(icon)
         self.setEditable(False)
         if campaign.is_compatible:
             name = campaign.name
