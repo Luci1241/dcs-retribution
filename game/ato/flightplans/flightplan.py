@@ -87,7 +87,7 @@ class FlightPlan(ABC, Generic[LayoutT]):
         else:
             last_index = waypoints.index(until) + 1
 
-        return zip(self.waypoints[:last_index], self.waypoints[1:last_index])
+        return zip(waypoints[:last_index], waypoints[1:last_index])
 
     def best_speed_between_waypoints(
         self, a: FlightWaypoint, b: FlightWaypoint
@@ -157,10 +157,11 @@ class FlightPlan(ABC, Generic[LayoutT]):
         """Returns the farthest waypoint of the flight plan from a ControlPoint.
         :arg cp The ControlPoint to measure distance from.
         """
-        if not self.waypoints:
+        waypoints = self.waypoints
+        if not waypoints:
             return meters(0)
         return max(
-            [meters(cp.position.distance_to_point(w.position)) for w in self.waypoints]
+            [meters(cp.position.distance_to_point(w.position)) for w in waypoints]
         )
 
     def default_tot_offset(self) -> timedelta:
@@ -173,14 +174,18 @@ class FlightPlan(ABC, Generic[LayoutT]):
 
     def _travel_time_to_waypoint(self, destination: FlightWaypoint) -> timedelta:
         total = timedelta()
-
-        if destination not in self.waypoints:
+        waypoints = self.waypoints
+        try:
+            last_index = waypoints.index(destination) + 1
+        except ValueError as ex:
             raise PlanningError(
                 f"Did not find destination waypoint {destination} in "
                 f"waypoints for {self.flight}"
-            )
+            ) from ex
 
-        for previous_waypoint, waypoint in self.edges(until=destination):
+        for previous_waypoint, waypoint in zip(
+            waypoints[:last_index], waypoints[1:last_index]
+        ):
             total += self.total_time_between_waypoints(previous_waypoint, waypoint)
 
         # Trim microseconds. Our simulation tick rate is 1 second, so anything that

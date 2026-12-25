@@ -74,12 +74,12 @@ class ObjectiveFinder:
     def _targets_by_range(
         self, targets: Iterable[MissionTargetType]
     ) -> Iterator[MissionTargetType]:
+        friendly_cps = list(self.friendly_control_points())
         target_ranges: list[tuple[MissionTargetType, float]] = []
         for target in targets:
-            ranges: list[float] = []
-            for cp in self.friendly_control_points():
-                ranges.append(target.distance_to(cp))
-            target_ranges.append((target, min(ranges)))
+            target_ranges.append(
+                (target, min(target.distance_to(cp) for cp in friendly_cps))
+            )
 
         target_ranges = sorted(target_ranges, key=operator.itemgetter(1))
         for target, _range in target_ranges:
@@ -92,6 +92,7 @@ class ObjectiveFinder:
         point (airfield or fleet).
         """
         targets: list[tuple[BuildingGroundObject, float]] = []
+        friendly_cps = list(self.friendly_control_points())
         # Building objectives are made of several individual TGOs (one per
         # building).
         found_targets: set[str] = set()
@@ -128,10 +129,15 @@ class ObjectiveFinder:
                     continue
                 if ground_object.name in found_targets:
                     continue
-                ranges: list[float] = []
-                for friendly_cp in self.friendly_control_points():
-                    ranges.append(ground_object.distance_to(friendly_cp))
-                targets.append((ground_object, min(ranges)))
+                targets.append(
+                    (
+                        ground_object,
+                        min(
+                            ground_object.distance_to(friendly_cp)
+                            for friendly_cp in friendly_cps
+                        ),
+                    )
+                )
                 found_targets.add(ground_object.name)
         targets = sorted(targets, key=operator.itemgetter(1))
         for target, _range in targets:

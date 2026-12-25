@@ -6,10 +6,11 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Dict, List, TYPE_CHECKING
 
 from dcs.mission import Mission
-from jinja2 import Environment, FileSystemLoader, select_autoescape
+from jinja2 import Environment, FileSystemLoader, Template, select_autoescape
 
 from game.ato.flightwaypoint import FlightWaypoint
 from game.ground_forces.combat_stance import CombatStance
@@ -146,23 +147,28 @@ def format_intra_flight_channel(flight: FlightData) -> str:
     return f"{channel_name} ({frequency})"
 
 
+@lru_cache(maxsize=1)
+def _get_briefing_template() -> Template:
+    env = Environment(
+        loader=FileSystemLoader("resources/briefing/templates"),
+        autoescape=select_autoescape(
+            disabled_extensions=("",),
+            default_for_string=True,
+            default=True,
+        ),
+        trim_blocks=True,
+        lstrip_blocks=True,
+    )
+    env.filters["waypoint_timing"] = format_waypoint_time
+    env.filters["intra_flight_channel"] = format_intra_flight_channel
+    return env.get_template("briefingtemplate_EN.j2")
+
+
 class BriefingGenerator(MissionInfoGenerator):
     def __init__(self, mission: Mission, game: Game):
         super().__init__(mission, game)
         self.allied_flights_by_departure: Dict[str, List[FlightData]] = {}
-        env = Environment(
-            loader=FileSystemLoader("resources/briefing/templates"),
-            autoescape=select_autoescape(
-                disabled_extensions=("",),
-                default_for_string=True,
-                default=True,
-            ),
-            trim_blocks=True,
-            lstrip_blocks=True,
-        )
-        env.filters["waypoint_timing"] = format_waypoint_time
-        env.filters["intra_flight_channel"] = format_intra_flight_channel
-        self.template = env.get_template("briefingtemplate_EN.j2")
+        self.template = _get_briefing_template()
 
     def generate(self) -> None:
         """Generate the mission briefing"""

@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 import random
 import re
+from collections import defaultdict
 from dataclasses import dataclass
 from typing import Iterator, List, Optional, TYPE_CHECKING, Tuple
 
@@ -632,24 +633,140 @@ class ProcurementAi:
         return random.choice(affordable_units)
 
     def reinforce_front_line(self, budget: float) -> float:
-        if not self.faction.frontline_units and not self.faction.artillery_units:
+        if budget <= 0 or (
+            not self.faction.frontline_units and not self.faction.artillery_units
+        ):
             return budget
 
         # TODO: Attempt to transfer from reserves.
+        faction_units = list(
+            set(self.faction.frontline_units) | set(self.faction.artillery_units)
+        )
+        units_by_class: dict[UnitClass, list[GroundUnitType]] = defaultdict(list)
+        for u in faction_units:
+            units_by_class[u.unit_class].append(u)
+
+        accessible_classes: list[tuple[UnitClass, float]] = []
+        for unit_class in UnitClass:
+            if not self.faction.has_access_to_unit_class(unit_class):
+                continue
+            desired_ratio = (
+                self.faction.doctrine.ground_unit_procurement_ratios.for_unit_class(
+                    unit_class
+                )
+            )
+            if desired_ratio:
+                accessible_classes.append((unit_class, desired_ratio))
+
+        transfers = self.game.coalition_for(self.is_player).transfers
+        owned = self.owned_points
+        reserves_factor = (
+            self.game.settings.frontline_reserves_factor
+            if self.is_player.is_blue
+            else self.game.settings.frontline_reserves_factor_red
+        )
+        fr_factor = reserves_factor / 100.0
+        reserve_target = (
+            self.game.settings.reserves_procurement_target
+            if self.is_player.is_blue
+            else self.game.settings.reserves_procurement_target_red
+        )
+
+        frontline_cps: list[tuple[ControlPoint, float]] = []
+        reserve_cps: list[ControlPoint] = []
+        for cp in owned:
+            if cp.has_active_frontline and cp.has_ground_unit_source(self.game):
+                frontline_cps.append((cp, cp.frontline_unit_count_limit * fr_factor))
+            if not cp.is_global and cp.can_recruit_ground_units(self.game):
+                reserve_cps.append(cp)
+
+        if not frontline_cps and not reserve_cps:
+            return budget
+
+        allocated_total: dict[int, int] = {}
+        total_cost: dict[int, float] = {}
+        class_costs: dict[int, dict[UnitClass, float]] = {}
+        for cp in (cp for cp, _ in frontline_cps):
+            cp_id = id(cp)
+            alloc = cp.allocated_ground_units(transfers)
+            allocated_total[cp_id] = alloc.total
+            costs: dict[UnitClass, float] = defaultdict(float)
+            cp_total = 0.0
+            for unit_type, count in alloc.all.items():
+                cost = unit_type.price * count
+                cp_total += cost
+                costs[unit_type.unit_class] += cost
+            total_cost[cp_id] = cp_total
+            class_costs[cp_id] = costs
+        for cp in reserve_cps:
+            cp_id = id(cp)
+            if cp_id in allocated_total:
+                continue
+            alloc = cp.allocated_ground_units(transfers)
+            allocated_total[cp_id] = alloc.total
+            costs = defaultdict(float)
+            cp_total = 0.0
+            for unit_type, count in alloc.all.items():
+                cost = unit_type.price * count
+                cp_total += cost
+                costs[unit_type.unit_class] += cost
+            total_cost[cp_id] = cp_total
+            class_costs[cp_id] = costs
 
         while budget > 0:
-            cp = self.ground_reinforcement_candidate()
-            if cp is None:
+            understaffed: Optional[ControlPoint] = None
+            worst_supply = math.inf
+            for cp, purchase_target in frontline_cps:
+                total = allocated_total[id(cp)]
+                if total >= purchase_target:
+                    continue
+                if total < worst_supply:
+                    worst_supply = total
+                    understaffed = cp
+
+            if understaffed is None:
+                for cp in reserve_cps:
+                    total = allocated_total[id(cp)]
+                    if total >= reserve_target:
+                        continue
+                    if total < worst_supply:
+                        worst_supply = total
+                        understaffed = cp
+
+            if understaffed is None:
                 break
 
-            most_needed_type = self.most_needed_unit_class(cp)
-            unit = self.affordable_ground_unit_of_class(budget, most_needed_type)
-            if unit is None:
+            understaffed_id = id(understaffed)
+            worst_balanced: Optional[UnitClass] = None
+            worst_fulfillment = math.inf
+            cp_total_cost = total_cost[understaffed_id]
+            cp_class_costs = class_costs[understaffed_id]
+            for unit_class, desired_ratio in accessible_classes:
+                current_ratio = (
+                    cp_class_costs[unit_class] / cp_total_cost if cp_total_cost else 0.0
+                )
+                if current_ratio >= desired_ratio:
+                    continue
+                fulfillment = current_ratio / desired_ratio
+                if fulfillment < worst_fulfillment:
+                    worst_fulfillment = fulfillment
+                    worst_balanced = unit_class
+            most_needed_type = (
+                worst_balanced if worst_balanced is not None else UnitClass.TANK
+            )
+
+            of_class = units_by_class.get(most_needed_type) or faction_units
+            affordable_units = [u for u in of_class if u.price <= budget]
+            if not affordable_units:
                 # Can't afford any more units.
                 break
+            unit = random.choice(affordable_units)
 
             budget -= unit.price
-            cp.ground_unit_orders.order({unit: 1})
+            understaffed.ground_unit_orders.order({unit: 1})
+            allocated_total[understaffed_id] += 1
+            total_cost[understaffed_id] += unit.price
+            cp_class_costs[unit.unit_class] += unit.price
 
         return budget
 

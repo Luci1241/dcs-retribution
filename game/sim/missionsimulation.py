@@ -35,9 +35,11 @@ class MissionSimulation:
         self.completed = False
         self.time = self.game.conditions.start_time
         self.miz_generated_at: float = 0.0
+        self._has_clients: Optional[bool] = None
 
     def begin_simulation(self) -> None:
         self.time = self.game.conditions.start_time
+        self._has_clients = self.game.ato_has_clients()
         self.aircraft_simulation.begin_simulation()
 
     def tick(
@@ -57,18 +59,17 @@ class MissionSimulation:
             return events
 
         # Stop fast forward if there are no clients and the settings require a player to reach a certain state.
-        if (
-            not self.game.ato_has_clients()
-            and self.game.settings.fast_forward_stop_condition
-            in {
-                FastForwardStopCondition.PLAYER_TAKEOFF,
-                FastForwardStopCondition.PLAYER_TAXI,
-                FastForwardStopCondition.PLAYER_STARTUP,
-                FastForwardStopCondition.PLAYER_AT_IP,
-            }
-        ):
-            events.complete_simulation()
-            return events
+        if self.game.settings.fast_forward_stop_condition in {
+            FastForwardStopCondition.PLAYER_TAKEOFF,
+            FastForwardStopCondition.PLAYER_TAXI,
+            FastForwardStopCondition.PLAYER_STARTUP,
+            FastForwardStopCondition.PLAYER_AT_IP,
+        }:
+            if self._has_clients is None:
+                self._has_clients = self.game.ato_has_clients()
+            if not self._has_clients:
+                events.complete_simulation()
+                return events
 
         self.aircraft_simulation.on_game_tick(
             events, self.time, TICK, combat_resolution_method, force_continue

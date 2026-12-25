@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import copy
 import logging
 from datetime import datetime
+from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -54,6 +56,12 @@ if TYPE_CHECKING:
 CARCASS_SUPPRESS_RADIUS_M = 5.0
 
 
+@lru_cache(maxsize=1)
+def _load_default_options() -> dict[str, Any]:
+    with open("resources/default_options.lua", "r", encoding="utf-8") as f:
+        return cast(dict[str, Any], dcs.lua.loads(f.read())["options"])
+
+
 class MissionGenerator:
     def __init__(self, game: Game, time: datetime) -> None:
         self.game = game
@@ -75,15 +83,14 @@ class MissionGenerator:
         self.p_country = self.country_assigner.primary_blue
         self.e_country = self.country_assigner.primary_red
 
-        with open("resources/default_options.lua", "r", encoding="utf-8") as f:
-            options = dcs.lua.loads(f.read())["options"]
-            ext_view = game.settings.external_views_allowed
-            options["miscellaneous"]["f11_free_camera"] = ext_view
-            options["miscellaneous"]["f5_nearest_ac"] = ext_view
-            options["difficulty"]["spectatorExternalViews"] = ext_view
-            sc_deck_crew = game.settings.supercarrier_deck_crew
-            options["plugins"]["Supercarrier"]["deck_crew"] = sc_deck_crew
-            self.mission.options.load_from_dict(options)
+        options = copy.deepcopy(_load_default_options())
+        ext_view = game.settings.external_views_allowed
+        options["miscellaneous"]["f11_free_camera"] = ext_view
+        options["miscellaneous"]["f5_nearest_ac"] = ext_view
+        options["difficulty"]["spectatorExternalViews"] = ext_view
+        sc_deck_crew = game.settings.supercarrier_deck_crew
+        options["plugins"]["Supercarrier"]["deck_crew"] = sc_deck_crew
+        self.mission.options.load_from_dict(options)
 
     def generate_miz(self, output: Path) -> UnitMap:
         if self.generation_started:

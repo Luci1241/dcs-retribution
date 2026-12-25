@@ -45,6 +45,33 @@ from .strikeingress import StrikeIngressBuilder
 from .sweepingress import SweepIngressBuilder
 from .target import TargetBuilder
 
+_WAYPOINT_BUILDERS: dict[FlightWaypointType, type[PydcsWaypointBuilder]] = {
+    FlightWaypointType.CARGO_STOP: CargoStopBuilder,
+    FlightWaypointType.DROPOFF_ZONE: LandingZoneBuilder,
+    FlightWaypointType.INGRESS_AIR_ASSAULT: AirAssaultIngressBuilder,
+    FlightWaypointType.INGRESS_ANTI_SHIP: AntiShipIngressBuilder,
+    FlightWaypointType.INGRESS_ARMED_RECON: ArmedReconIngressBuilder,
+    FlightWaypointType.INGRESS_BAI: BaiIngressBuilder,
+    FlightWaypointType.INGRESS_CAS: CasIngressBuilder,
+    FlightWaypointType.INGRESS_DEAD: DeadIngressBuilder,
+    FlightWaypointType.INGRESS_OCA_AIRCRAFT: OcaAircraftIngressBuilder,
+    FlightWaypointType.INGRESS_OCA_RUNWAY: OcaRunwayIngressBuilder,
+    FlightWaypointType.INGRESS_SEAD: SeadIngressBuilder,
+    FlightWaypointType.INGRESS_SEAD_SWEEP: SeadSweepIngressBuilder,
+    FlightWaypointType.INGRESS_STRIKE: StrikeIngressBuilder,
+    FlightWaypointType.INGRESS_SWEEP: SweepIngressBuilder,
+    FlightWaypointType.JOIN: JoinPointBuilder,
+    FlightWaypointType.LANDING_POINT: LandingPointBuilder,
+    FlightWaypointType.LOITER: HoldPointBuilder,
+    FlightWaypointType.PATROL: RaceTrackEndBuilder,
+    FlightWaypointType.PATROL_TRACK: RaceTrackBuilder,
+    FlightWaypointType.PICKUP_ZONE: LandingZoneBuilder,
+    FlightWaypointType.REFUEL: RefuelPointBuilder,
+    FlightWaypointType.SPLIT: SplitPointBuilder,
+    FlightWaypointType.TARGET_GROUP_LOC: TargetBuilder,
+    FlightWaypointType.TARGET_POINT: TargetBuilder,
+}
+
 
 class WaypointGenerator:
     def __init__(
@@ -167,33 +194,7 @@ class WaypointGenerator:
                 eta_locked_after = True
 
     def builder_for_waypoint(self, waypoint: FlightWaypoint) -> PydcsWaypointBuilder:
-        builders = {
-            FlightWaypointType.CARGO_STOP: CargoStopBuilder,
-            FlightWaypointType.DROPOFF_ZONE: LandingZoneBuilder,
-            FlightWaypointType.INGRESS_AIR_ASSAULT: AirAssaultIngressBuilder,
-            FlightWaypointType.INGRESS_ANTI_SHIP: AntiShipIngressBuilder,
-            FlightWaypointType.INGRESS_ARMED_RECON: ArmedReconIngressBuilder,
-            FlightWaypointType.INGRESS_BAI: BaiIngressBuilder,
-            FlightWaypointType.INGRESS_CAS: CasIngressBuilder,
-            FlightWaypointType.INGRESS_DEAD: DeadIngressBuilder,
-            FlightWaypointType.INGRESS_OCA_AIRCRAFT: OcaAircraftIngressBuilder,
-            FlightWaypointType.INGRESS_OCA_RUNWAY: OcaRunwayIngressBuilder,
-            FlightWaypointType.INGRESS_SEAD: SeadIngressBuilder,
-            FlightWaypointType.INGRESS_SEAD_SWEEP: SeadSweepIngressBuilder,
-            FlightWaypointType.INGRESS_STRIKE: StrikeIngressBuilder,
-            FlightWaypointType.INGRESS_SWEEP: SweepIngressBuilder,
-            FlightWaypointType.JOIN: JoinPointBuilder,
-            FlightWaypointType.LANDING_POINT: LandingPointBuilder,
-            FlightWaypointType.LOITER: HoldPointBuilder,
-            FlightWaypointType.PATROL: RaceTrackEndBuilder,
-            FlightWaypointType.PATROL_TRACK: RaceTrackBuilder,
-            FlightWaypointType.PICKUP_ZONE: LandingZoneBuilder,
-            FlightWaypointType.REFUEL: RefuelPointBuilder,
-            FlightWaypointType.SPLIT: SplitPointBuilder,
-            FlightWaypointType.TARGET_GROUP_LOC: TargetBuilder,
-            FlightWaypointType.TARGET_POINT: TargetBuilder,
-        }
-        builder = builders.get(waypoint.waypoint_type, DefaultWaypointBuilder)
+        builder = _WAYPOINT_BUILDERS.get(waypoint.waypoint_type, DefaultWaypointBuilder)
         return builder(
             waypoint,
             self.group,

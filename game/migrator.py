@@ -158,12 +158,17 @@ class Migrator:
             self.game.db.flights.remove(fid)
 
     def _release_untasked_flights(self) -> None:
+        counts_by_db: dict[int, dict[Any, int]] = {}
         for cp in self.game.theater.controlpoints:
             for s in cp.squadrons:
-                count = 0
-                for f in s.flight_db.objects.values():
-                    if f.squadron == s:
-                        count += f.count
+                db_id = id(s.flight_db)
+                sq_counts = counts_by_db.get(db_id)
+                if sq_counts is None:
+                    sq_counts = {}
+                    for f in s.flight_db.objects.values():
+                        sq_counts[f.squadron] = sq_counts.get(f.squadron, 0) + f.count
+                    counts_by_db[db_id] = sq_counts
+                count = sq_counts.get(s, 0)
                 s.return_all_pilots_and_aircraft()
                 new_claim = min(count, s.owned_aircraft)
                 s.claim_inventory(new_claim)
@@ -176,6 +181,7 @@ class Migrator:
             "CHN": "China",
         }
         # Squadrons
+        parking_cache: dict[tuple[int, bool, bool, bool], int] = {}
         for cp in self.game.theater.controlpoints:
             for s in cp.squadrons:
                 preferred_task = max(
@@ -193,13 +199,21 @@ class Migrator:
 
                 # code below is used to fix corruptions wrt overpopulation
                 parking_type = ParkingType().from_squadron(s)
-                if (
-                    s.owned_aircraft < 0
-                    or s.location.unclaimed_parking(parking_type) < 0
-                ):
-                    s.owned_aircraft = max(
-                        0, s.location.unclaimed_parking(parking_type) + s.owned_aircraft
-                    )
+                cache_key = (
+                    id(s.location),
+                    parking_type.include_fixed_wing,
+                    parking_type.include_fixed_wing_stol,
+                    parking_type.include_rotary_wing,
+                )
+                unclaimed = parking_cache.get(cache_key)
+                if unclaimed is None:
+                    unclaimed = s.location.unclaimed_parking(parking_type)
+                    parking_cache[cache_key] = unclaimed
+                if s.owned_aircraft < 0 or unclaimed < 0:
+                    s.owned_aircraft = max(0, unclaimed + s.owned_aircraft)
+                    loc_id = id(s.location)
+                    for k in [key for key in parking_cache if key[0] == loc_id]:
+                        del parking_cache[k]
 
                 if self.is_liberation:
                     s.set_auto_assignable_mission_types(s.auto_assignable_mission_types)
