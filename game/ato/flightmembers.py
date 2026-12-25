@@ -15,10 +15,15 @@ if TYPE_CHECKING:
 
 
 class FlightMembers(IFlightRoster):
-    def __init__(self, flight: Flight, initial_size: int = 0) -> None:
+    def __init__(
+        self,
+        flight: Flight,
+        initial_size: int = 0,
+        skip_default_loadout: bool = False,
+    ) -> None:
         self.flight = flight
         self.members: list[FlightMember] = []
-        self.resize(initial_size)
+        self.resize(initial_size, skip_default_loadout=skip_default_loadout)
 
     @property
     def squadron(self) -> Squadron:
@@ -51,7 +56,7 @@ class FlightMembers(IFlightRoster):
     def missing_pilots(self) -> int:
         return len([m for m in self.members if m.pilot is None])
 
-    def resize(self, new_size: int) -> None:
+    def resize(self, new_size: int, skip_default_loadout: bool = False) -> None:
         if self.max_size > new_size:
             for member in self.members[new_size:]:
                 if (pilot := member.pilot) is not None:
@@ -62,9 +67,14 @@ class FlightMembers(IFlightRoster):
             return
         if self.max_size:
             loadout = self.members[0].loadout.clone()
+        elif skip_default_loadout:
+            loadout = Loadout.empty_loadout()
         else:
             loadout = Loadout.default_for(self.flight)
-        if self.flight.squadron.aircraft.variant_id == "F-15I Ra'am":
+        if (
+            not skip_default_loadout
+            and self.flight.squadron.aircraft.variant_id == "F-15I Ra'am"
+        ):
             loadout.pylons[16] = Weapon.with_clsid("{IDF_MODS_PROJECT_F-15I_Raam_Dome}")
         for _ in range(new_size - self.max_size):
             member = FlightMember(self.flight.squadron.claim_available_pilot(), loadout)

@@ -67,6 +67,7 @@ class Flight(
         callsign_tcn: Optional[str] = None,
         claim_inv: bool = True,
         ingress_standoff: Optional[Distance] = None,
+        idle: bool = False,
     ) -> None:
         self.id = uuid.uuid4()
         self.package = package
@@ -76,7 +77,9 @@ class Flight(
         if claim_inv:
             self.squadron.claim_inventory(count)
         if roster is None:
-            self.roster = FlightMembers(self, initial_size=count)
+            self.roster = FlightMembers(
+                self, initial_size=count, skip_default_loadout=idle
+            )
         else:
             self.roster = FlightMembers.from_roster(self, roster)
         self.divert = divert
@@ -112,14 +115,22 @@ class Flight(
 
         # Will be replaced with a more appropriate FlightPlan later, but start with a
         # cheaply constructed one since adding more flights to the package may affect
-        # the optimal layout.
-        from .flightplans.flightplanbuildertypes import FlightPlanBuilderTypes
+        # the optimal layout. Idle aircraft defer builder creation unless accessed.
+        if idle:
+            self._flight_plan_builder: Any = None
+        else:
+            from .flightplans.flightplanbuildertypes import FlightPlanBuilderTypes
 
-        self._flight_plan_builder = FlightPlanBuilderTypes.for_flight(self)(self)
+            self._flight_plan_builder = FlightPlanBuilderTypes.for_flight(self)(self)
 
         is_f18 = self.squadron.aircraft.dcs_unit_type.id == FA_18C_hornet.id
         on_land = not self.squadron.location.is_fleet
-        if on_land and is_f18 and self.coalition.game.settings.atflir_autoswap:
+        if (
+            not idle
+            and on_land
+            and is_f18
+            and self.coalition.game.settings.atflir_autoswap
+        ):
             for fm in self.roster.members:
                 fm.loadout.pylons[F18_TGP_PYLON] = Weapon.with_clsid(
                     str(
@@ -152,6 +163,10 @@ class Flight(
 
     @property
     def flight_plan(self) -> FlightPlan[Any]:
+        if self._flight_plan_builder is None:
+            from .flightplans.flightplanbuildertypes import FlightPlanBuilderTypes
+
+            self._flight_plan_builder = FlightPlanBuilderTypes.for_flight(self)(self)
         return self._flight_plan_builder.get_or_build()
 
     def degrade_to_custom_flight_plan(self) -> None:

@@ -4,6 +4,7 @@ import logging
 from datetime import datetime
 from functools import cached_property
 from typing import Any, Dict, List, TYPE_CHECKING, Tuple
+from uuid import UUID
 
 from dcs import Point
 from dcs.action import AITaskPush
@@ -14,7 +15,7 @@ from dcs.datalinks.datalinkbase import DataLinkSettingsWithFlightLead
 from dcs.datalinks.link16 import Link16Network, ViperLink16NetworkMemberLink
 from dcs.mission import Mission
 from dcs.task import RunScript
-from dcs.terrain.terrain import NoParkingSlotError
+from dcs.terrain.terrain import NoParkingSlotError, ParkingSlot
 from dcs.triggers import TriggerOnce, Event
 from dcs.unit import Skill
 from dcs.unitgroup import FlyingGroup, StaticGroup
@@ -86,6 +87,7 @@ class AircraftGenerator:
         self.ewrj_package_dict: Dict[int, List[FlyingGroup[Any]]] = {}
         self.ewrj = settings.plugins.get("ewrj")
         self.need_ecm = settings.plugin_option("ewrj.ecm_required")
+        self._parking_slot_cache: dict[tuple[UUID, Any], list[ParkingSlot]] = {}
 
     @cached_property
     def use_client(self) -> bool:
@@ -249,6 +251,15 @@ class AircraftGenerator:
             # Creating a flight even those this isn't a fragged mission lets us
             # reuse the existing debriefing code.
             # TODO: Special flight type?
+            is_opfor_client_slot = (
+                squadron.coalition.player.is_red
+                and squadron.aircraft.flyable
+                and (
+                    self.game.settings.enable_squadron_pilot_limits
+                    or squadron.number_of_available_pilots > 0
+                )
+                and self.game.settings.untasked_opfor_client_slots
+            )
             flight = Flight(
                 Package(squadron.location, self.game.db.flights),
                 squadron,
@@ -257,6 +268,7 @@ class AircraftGenerator:
                 StartType.COLD,
                 divert=None,
                 claim_inv=False,
+                idle=not is_opfor_client_slot,
             )
             flight.state = Completed(flight, self.game.settings)
 
@@ -269,17 +281,10 @@ class AircraftGenerator:
                 self.ground_spawns_large,
                 self.ground_spawns,
                 self.mission_data,
+                parking_slot_cache=self._parking_slot_cache,
             ).create_idle_aircraft()
             if group:
-                if (
-                    squadron.coalition.player.is_red
-                    and squadron.aircraft.flyable
-                    and (
-                        self.game.settings.enable_squadron_pilot_limits
-                        or squadron.number_of_available_pilots > 0
-                    )
-                    and self.game.settings.untasked_opfor_client_slots
-                ):
+                if is_opfor_client_slot:
                     flight.state = WaitingForStart(
                         flight, self.game.settings, self.game.conditions.start_time
                     )
@@ -301,6 +306,7 @@ class AircraftGenerator:
             self.ground_spawns_large,
             self.ground_spawns,
             self.mission_data,
+            parking_slot_cache=self._parking_slot_cache,
         ).create_flight_group()
 
         flight_data = FlightGroupConfigurator(

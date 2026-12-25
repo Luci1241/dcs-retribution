@@ -1,6 +1,7 @@
 import logging
 import random
 from typing import Any, Union, Tuple, Optional, List
+from uuid import UUID
 
 from dcs import Mission
 from dcs.country import Country
@@ -60,6 +61,9 @@ HELI_ALT = 500
 
 
 _NEVATIM_SLOTS = frozenset(str(n) for n in range(55, 66))
+_RAMON_EXCLUDED_SLOTS = frozenset(
+    str(n) for n in (1, 2, 3, 4, 5, 6, 13, 14, 15, 16, 17, 18, 61)
+)
 
 
 class FlightGroupSpawner:
@@ -73,6 +77,7 @@ class FlightGroupSpawner:
         ground_spawns_large: dict[ControlPoint, list[Tuple[StaticGroup, Point]]],
         ground_spawns: dict[ControlPoint, list[Tuple[StaticGroup, Point]]],
         mission_data: MissionData,
+        parking_slot_cache: Optional[dict[tuple[UUID, Any], list[ParkingSlot]]] = None,
     ) -> None:
         self.flight = flight
         self.country = country
@@ -82,6 +87,22 @@ class FlightGroupSpawner:
         self.ground_spawns_large = ground_spawns_large
         self.ground_spawns = ground_spawns
         self.mission_data = mission_data
+        self._parking_slot_cache = parking_slot_cache
+
+    def _free_parking_slots(
+        self, airfield: Airfield, ac_type: Any
+    ) -> list[ParkingSlot]:
+        if self._parking_slot_cache is None:
+            return airfield.dcs_airport.free_parking_slots(ac_type)
+        key = (airfield.id, ac_type)
+        slots = self._parking_slot_cache.get(key)
+        if slots is None:
+            slots = airfield.dcs_airport.free_parking_slots(ac_type)
+            self._parking_slot_cache[key] = slots
+        else:
+            # Prune slots claimed by other aircraft types or earlier spawns.
+            slots[:] = [s for s in slots if s.unit_id is None]
+        return slots
 
     def create_flight_group(self) -> FlyingGroup[Any]:
         """Creates the group for the flight and adds it to the mission.
@@ -134,18 +155,15 @@ class FlightGroupSpawner:
                 ac_type = self.flight.unit_type.dcs_unit_type
                 slots = [
                     slot
-                    for slot in cp.dcs_airport.free_parking_slots(ac_type)
-                    if slot.slot_name in [str(n) for n in range(55, 66)]
+                    for slot in self._free_parking_slots(cp, ac_type)
+                    if slot.slot_name in _NEVATIM_SLOTS
                 ]
             elif self._check_ramon_airbase_hack(cp):
                 ac_type = self.flight.unit_type.dcs_unit_type
                 slots = [
                     slot
-                    for slot in cp.dcs_airport.free_parking_slots(ac_type)
-                    if slot.slot_name
-                    not in [
-                        str(n) for n in [1, 2, 3, 4, 5, 6, 13, 14, 15, 16, 17, 18, 61]
-                    ]
+                    for slot in self._free_parking_slots(cp, ac_type)
+                    if slot.slot_name not in _RAMON_EXCLUDED_SLOTS
                 ]
             group = self._generate_at_airfield(
                 name=namegen.next_aircraft_name(self.country, self.flight),
@@ -253,8 +271,8 @@ class FlightGroupSpawner:
                     if self._check_nevatim_hack(cp):
                         slots = [
                             slot
-                            for slot in cp.dcs_airport.free_parking_slots(
-                                self.flight.squadron.aircraft.dcs_unit_type
+                            for slot in self._free_parking_slots(
+                                cp, self.flight.squadron.aircraft.dcs_unit_type
                             )
                             if slot.slot_name in _NEVATIM_SLOTS
                         ]
@@ -263,14 +281,10 @@ class FlightGroupSpawner:
                         # TODO: get rid of the ramon airbase hack once fixed in DCS...
                         slots = [
                             slot
-                            for slot in cp.dcs_airport.free_parking_slots(
-                                self.flight.squadron.aircraft.dcs_unit_type
+                            for slot in self._free_parking_slots(
+                                cp, self.flight.squadron.aircraft.dcs_unit_type
                             )
-                            if slot.slot_name
-                            not in [
-                                str(n)
-                                for n in [1, 2, 3, 4, 5, 6, 13, 14, 15, 16, 17, 18, 61]
-                            ]
+                            if slot.slot_name not in _RAMON_EXCLUDED_SLOTS
                         ]
                         return self._generate_at_airfield(name, cp, slots)
                     else:
@@ -368,14 +382,18 @@ class FlightGroupSpawner:
         # starts or (less likely) downgrade to warm starts to avoid the issue when the
         # player is generating the mission for multiplayer (which would need a new
         # option).
-        self.flight.unit_type.dcs_unit_type.load_payloads()
+        ac_type = self.flight.unit_type.dcs_unit_type
+        ac_type.load_payloads()
+        start_type = self._start_type_at_airfield(airfield)
+        if parking_slots is None and start_type != DcsStartType.Runway:
+            parking_slots = self._free_parking_slots(airfield, ac_type)
         return self.mission.flight_group_from_airport(
             country=self.country,
             name=name,
-            aircraft_type=self.flight.unit_type.dcs_unit_type,
+            aircraft_type=ac_type,
             airport=airfield.airport,
             maintask=None,
-            start_type=self._start_type_at_airfield(airfield),
+            start_type=start_type,
             group_size=self.flight.count,
             parking_slots=parking_slots,
             callsign_name=self.flight.callsign.name if self.flight.callsign else None,
