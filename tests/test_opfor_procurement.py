@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import random
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import patch
@@ -8,9 +9,10 @@ from unittest.mock import patch
 from dcs.mapping import Point
 from dcs.terrain import Caucasus
 
+from game.config import RUNWAY_REPAIR_COST
 from game.data.units import UnitClass
 from game.game import Game
-from game.procurement import ProcurementAi, _describe_tgo_type
+from game.procurement import ProcurementAi, _describe_tgo_type, _weighted_order
 from game.theater import Player
 from game.theater.theatergroup import SceneryUnit, TheaterUnit
 from game.theater.theatergroundobject import SamGroundObject, TheaterGroundObject
@@ -291,7 +293,10 @@ def test_opfor_spending_priority_ground_then_air_then_destroyed_armor_then_aa() 
     # repairs damaged armor (20), then rebuilds SHOEBILL armor (40), leaving HARAMBE (50).
     # Phase 2 (initialize_turn): spend_budget buys the 1 replacement aircraft (30),
     # leaving 5 and never mutating TGOs.
-    with patch("game.procurement.ParkingType.from_squadron", return_value=None):
+    with (
+        patch("game.procurement.ParkingType.from_squadron", return_value=None),
+        patch("game.procurement.random.random", return_value=0.5),
+    ):
         after_tgo = ai.spend_tgo_budget(95)
         leftover = ai.spend_budget(after_tgo)
 
@@ -651,7 +656,8 @@ def test_opfor_per_turn_caps_for_unit_repairs_and_site_rebuilds() -> None:
     faction = cast(Any, SimpleNamespace(frontline_units=[], artillery_units=[]))
     ai = ProcurementAi(game, Player.RED, faction, False, True, False)
 
-    leftover = ai.spend_tgo_budget(5000)
+    with patch("game.procurement.random.random", return_value=0.5):
+        leftover = ai.spend_tgo_budget(5000)
     repaired_count = sum(1 for u in site_a.units + site_b.units if u.alive) - 2
     rebuilt_count = sum(1 for t in dead_sites if not t.is_dead)
     assert repaired_count == 3
@@ -716,7 +722,8 @@ def test_opfor_prioritizes_armor_t72_over_closer_aa_under_caps_and_frontline_def
     faction = cast(Any, SimpleNamespace(frontline_units=[], artillery_units=[]))
     ai = ProcurementAi(game, Player.RED, faction, False, True, False)
 
-    ai.spend_tgo_budget(500)
+    with patch("game.procurement.random.random", return_value=0.5):
+        ai.spend_tgo_budget(500)
     assert all(u.alive for u in far_armor.units)
     assert len(closer_aa.dead_units) == 1
 
@@ -767,3 +774,354 @@ def test_describe_tgo_type_ignores_parenthetical_sa_hints() -> None:
 
     tgo_ewr = _fake_tgo("WATCHER", "ewr", pos, [], None)
     assert _describe_tgo_type(tgo_ewr) == "EWR"
+
+
+def test_opfor_prefers_active_frontline_over_closer_isolated_blue_cp() -> None:
+    terrain = Caucasus()
+    front_aa = _fake_tgo(
+        "FRONT_AA",
+        "aa",
+        Point(90_000, 0, terrain),
+        [
+            _fake_unit(50, alive=True, pos=Point(90_000, 0, terrain), name="SA-15 Tor"),
+            _fake_unit(
+                50,
+                alive=False,
+                pos=Point(90_000, 0, terrain),
+                repair_ready_turn=20,
+                name="SA-15 Tor",
+            ),
+        ],
+        None,
+    )
+    rear_aa = _fake_tgo(
+        "REAR_AA",
+        "aa",
+        Point(280_000, 0, terrain),
+        [
+            _fake_unit(
+                50, alive=True, pos=Point(280_000, 0, terrain), name="SA-15 Tor"
+            ),
+            _fake_unit(
+                50,
+                alive=False,
+                pos=Point(280_000, 0, terrain),
+                repair_ready_turn=20,
+                name="SA-15 Tor",
+            ),
+        ],
+        None,
+    )
+    game, _messages, _cleared = _make_stub_game(turn=20, red_tgos=[rear_aa, front_aa])
+    game_any = cast(Any, game)
+    game_any.settings.opfor_max_tgo_unit_repairs_per_turn = 1
+    isolated_blue_cp = SimpleNamespace(
+        name="ISLAND CP",
+        position=Point(300_000, 0, terrain),
+        ground_objects=[],
+    )
+    game_any.theater.player_points = lambda: [isolated_blue_cp]
+    game_any.theater.conflicts = lambda: [
+        SimpleNamespace(position=Point(80_000, 0, terrain))
+    ]
+
+    faction = cast(Any, SimpleNamespace(frontline_units=[], artillery_units=[]))
+    ai = ProcurementAi(game, Player.RED, faction, False, True, False)
+
+    with patch("game.procurement.random.random", return_value=0.5):
+        ai.spend_tgo_budget(500)
+    assert all(u.alive for u in front_aa.units)
+    assert len(rear_aa.dead_units) == 1
+
+    # When no active frontlines exist, fall back to closest opposing CP (ISLAND CP).
+    front_aa.units[1].alive = False
+    front_aa.units[1].repair_ready_turn = 20
+    game_any.theater.conflicts = lambda: []
+    with patch("game.procurement.random.random", return_value=0.5):
+        ai.spend_tgo_budget(500)
+    assert all(u.alive for u in rear_aa.units)
+    assert len(front_aa.dead_units) == 1
+
+
+def test_opfor_frontline_aa_outweighs_deep_rear_armor() -> None:
+    terrain = Caucasus()
+    front_aa = _fake_tgo(
+        "FRONT_AA",
+        "aa",
+        Point(10_000, 0, terrain),
+        [
+            _fake_unit(50, alive=True, pos=Point(10_000, 0, terrain), name="SA-15 Tor"),
+            _fake_unit(
+                50,
+                alive=False,
+                pos=Point(10_000, 0, terrain),
+                repair_ready_turn=20,
+                name="SA-15 Tor",
+            ),
+        ],
+        None,
+    )
+    rear_armor = _fake_tgo(
+        "REAR_ARMOR",
+        "armor",
+        Point(250_000, 0, terrain),
+        [
+            _fake_unit(20, alive=True, pos=Point(250_000, 0, terrain), name="T-72B"),
+            _fake_unit(
+                20,
+                alive=False,
+                pos=Point(250_000, 0, terrain),
+                repair_ready_turn=20,
+                name="T-72B",
+            ),
+        ],
+        None,
+    )
+    game, _messages, _cleared = _make_stub_game(
+        turn=20, red_tgos=[rear_armor, front_aa]
+    )
+    game_any = cast(Any, game)
+    game_any.settings.opfor_max_tgo_unit_repairs_per_turn = 1
+    game_any.theater.conflicts = lambda: [
+        SimpleNamespace(position=Point(0, 0, terrain))
+    ]
+    faction = cast(Any, SimpleNamespace(frontline_units=[], artillery_units=[]))
+    ai = ProcurementAi(game, Player.RED, faction, False, True, False)
+
+    with patch("game.procurement.random.random", return_value=0.5):
+        ai.spend_tgo_budget(500)
+    assert all(u.alive for u in front_aa.units)
+    assert len(rear_armor.dead_units) == 1
+
+
+def test_opfor_weighted_selection_favors_frontline_without_locking_out_rear() -> None:
+    terrain = Caucasus()
+    front_aa = _fake_tgo(
+        "FRONT_AA",
+        "aa",
+        Point(10_000, 0, terrain),
+        [_fake_unit(50, alive=False, pos=Point(10_000, 0, terrain))],
+        None,
+    )
+    rear_aa = _fake_tgo(
+        "REAR_AA",
+        "aa",
+        Point(250_000, 0, terrain),
+        [_fake_unit(50, alive=False, pos=Point(250_000, 0, terrain))],
+        None,
+    )
+    game, _messages, _cleared = _make_stub_game(turn=20, red_tgos=[rear_aa, front_aa])
+    faction = cast(Any, SimpleNamespace(frontline_units=[], artillery_units=[]))
+    ai = ProcurementAi(game, Player.RED, faction, False, True, False)
+
+    rng = random.Random(12345)
+    weights = {
+        front_aa: ai._tgo_selection_weight(front_aa, 10_000.0, 20),
+        rear_aa: ai._tgo_selection_weight(rear_aa, 250_000.0, 20),
+    }
+    front_first = 0
+    draws = 500
+    with patch("game.procurement.random.random", side_effect=rng.random):
+        for _ in range(draws):
+            ordered = _weighted_order([rear_aa, front_aa], lambda t: weights[t])
+            if ordered[0] is front_aa:
+                front_first += 1
+
+    share = front_first / draws
+    assert 0.75 < share < 0.97
+
+
+def test_opfor_overdue_turns_increase_tgo_weight() -> None:
+    terrain = Caucasus()
+    pos = Point(50_000, 0, terrain)
+    fresh_aa = _fake_tgo(
+        "FRESH_AA",
+        "aa",
+        pos,
+        [
+            _fake_unit(50, alive=True, pos=pos, name="SA-15 Tor"),
+            _fake_unit(
+                50, alive=False, pos=pos, repair_ready_turn=20, name="SA-15 Tor"
+            ),
+        ],
+        None,
+    )
+    overdue_aa = _fake_tgo(
+        "OVERDUE_AA",
+        "aa",
+        pos,
+        [
+            _fake_unit(50, alive=True, pos=pos, name="SA-15 Tor"),
+            _fake_unit(
+                50, alive=False, pos=pos, repair_ready_turn=14, name="SA-15 Tor"
+            ),
+        ],
+        None,
+    )
+    game, _messages, _cleared = _make_stub_game(
+        turn=20, red_tgos=[fresh_aa, overdue_aa]
+    )
+    game_any = cast(Any, game)
+    game_any.settings.opfor_max_tgo_unit_repairs_per_turn = 1
+    game_any.theater.conflicts = lambda: [
+        SimpleNamespace(position=Point(0, 0, terrain))
+    ]
+    faction = cast(Any, SimpleNamespace(frontline_units=[], artillery_units=[]))
+    ai = ProcurementAi(game, Player.RED, faction, False, True, False)
+
+    with patch("game.procurement.random.random", return_value=0.5):
+        ai.spend_tgo_budget(500)
+    assert all(u.alive for u in overdue_aa.units)
+    assert len(fresh_aa.dead_units) == 1
+
+
+def test_opfor_air_wing_and_runways_and_reserves_prioritize_active_frontline_blue_unchanged() -> (
+    None
+):
+    @dataclass(frozen=True)
+    class _StubGroundUnit:
+        price: int
+        unit_class: UnitClass
+
+    terrain = Caucasus()
+    front_pos = Point(0, 0, terrain)
+    isolated_blue_pos = Point(300_000, 0, terrain)
+
+    # 1. Runway repairs: OPFOR picks closer to active frontline; Blue keeps owned_points order.
+    def _make_runway_cp(name: str, x: float) -> Any:
+        state = {"repaired": False}
+
+        def _begin_repair() -> None:
+            state["repaired"] = True
+
+        return SimpleNamespace(
+            name=name,
+            position=Point(x, 0, terrain),
+            runway_can_be_repaired=True,
+            begin_runway_repair=_begin_repair,
+            state=state,
+            ground_objects=[],
+        )
+
+    rear_rwy_red = _make_runway_cp("REAR_RWY", 280_000)
+    front_rwy_red = _make_runway_cp("FRONT_RWY", 50_000)
+    rear_rwy_blue = _make_runway_cp("BLUE_REAR_RWY", 280_000)
+    front_rwy_blue = _make_runway_cp("BLUE_FRONT_RWY", 50_000)
+
+    game, _msgs, _cleared = _make_stub_game(turn=10, red_tgos=[])
+    game_any = cast(Any, game)
+    game_any.theater.conflicts = lambda: [SimpleNamespace(position=front_pos)]
+    game_any.theater.enemy_points = lambda: [rear_rwy_red, front_rwy_red]
+    game_any.theater.player_points = lambda: [rear_rwy_blue, front_rwy_blue]
+    faction = cast(Any, SimpleNamespace(frontline_units=[], artillery_units=[]))
+
+    ai_red_rwy = ProcurementAi(game, Player.RED, faction, True, False, False)
+    assert ai_red_rwy.repair_runways(RUNWAY_REPAIR_COST) == 0
+    assert front_rwy_red.state["repaired"]
+    assert not rear_rwy_red.state["repaired"]
+
+    ai_blue_rwy = ProcurementAi(game, Player.BLUE, faction, True, False, False)
+    assert ai_blue_rwy.repair_runways(RUNWAY_REPAIR_COST) == 0
+    assert rear_rwy_blue.state["repaired"]
+    assert not front_rwy_blue.state["repaired"]
+
+    # 2. Air wing refills: OPFOR refills squadron closer to active frontline ahead of one near isolated Blue CP.
+    class _StubSq:
+        def __init__(self, x: float) -> None:
+            self.aircraft = SimpleNamespace(
+                price=50, helicopter=False, lha_capable=False
+            )
+            self.location = SimpleNamespace(
+                position=Point(x, 0, terrain), unclaimed_parking=lambda _p: 5
+            )
+            self.owned_aircraft = 0
+            self.max_size = 2
+            self.pending_deliveries = 0
+            self.pilot_limits_enabled = False
+            self.expected_pilots_next_turn = 10
+
+        @property
+        def expected_size_next_turn(self) -> int:
+            return self.owned_aircraft + self.pending_deliveries
+
+        @staticmethod
+        def has_aircraft_capacity_for(_n: int) -> bool:
+            return True
+
+    sq_rear = _StubSq(280_000)
+    sq_front = _StubSq(50_000)
+    game_any.theater.player_points = lambda: [
+        SimpleNamespace(position=isolated_blue_pos, ground_objects=[])
+    ]
+    game_any.air_wing_for = lambda _p: SimpleNamespace(
+        squadrons=[sq_rear, sq_front],
+        iter_squadrons=lambda: iter([sq_rear, sq_front]),
+    )
+    ai_red_air = ProcurementAi(game, Player.RED, faction, False, False, True)
+    with patch("game.procurement.ParkingType.from_squadron", return_value=None):
+        assert ai_red_air.replenish_air_wing(50) == 0
+    assert sq_front.pending_deliveries == 1
+    assert sq_rear.pending_deliveries == 0
+
+    # 3. Reserve ground CPs: OPFOR prefers closer reserve initially, then balances rear reserve too.
+    unit_type = _StubGroundUnit(price=10, unit_class=UnitClass.TANK)
+
+    def _make_reserve_cp(name: str, x: float) -> Any:
+        orders: list[dict[Any, int]] = []
+        return SimpleNamespace(
+            name=name,
+            position=Point(x, 0, terrain),
+            ground_objects=[],
+            has_active_frontline=False,
+            has_ground_unit_source=lambda _g: False,
+            frontline_unit_count_limit=10,
+            is_global=False,
+            can_recruit_ground_units=lambda _g: True,
+            allocated_ground_units=lambda _t: SimpleNamespace(
+                total=0, total_value=0, all={}
+            ),
+            ground_unit_orders=SimpleNamespace(order=lambda d: orders.append(d)),
+            orders=orders,
+        )
+
+    red_res_rear = _make_reserve_cp("RED_RES_REAR", 300_000)
+    red_res_front = _make_reserve_cp("RED_RES_FRONT", 50_000)
+    blue_res_rear = _make_reserve_cp("BLUE_RES_REAR", 300_000)
+    blue_res_front = _make_reserve_cp("BLUE_RES_FRONT", 50_000)
+
+    game_any.settings.frontline_reserves_factor = 100
+    game_any.settings.frontline_reserves_factor_red = 100
+    game_any.settings.reserves_procurement_target_red = 10
+    game_any.settings.reserves_procurement_target = 10
+    game_any.theater.enemy_points = lambda: [red_res_rear, red_res_front]
+    game_any.theater.player_points = lambda: [blue_res_rear, blue_res_front]
+    game_any.coalition_for(Player.RED).transfers = SimpleNamespace()
+    game_any.coalition_for = lambda _p: SimpleNamespace(
+        procurement_requests=set(), transfers=SimpleNamespace()
+    )
+    ground_faction = cast(
+        Any,
+        SimpleNamespace(
+            frontline_units=[unit_type],
+            artillery_units=[],
+            all_aircrafts=[],
+            has_access_to_unit_class=lambda _c: False,
+        ),
+    )
+
+    ai_red_res = ProcurementAi(game, Player.RED, ground_faction, False, True, False)
+    assert ai_red_res.reinforce_front_line(10) == 0
+    assert len(red_res_front.orders) == 1
+    assert len(red_res_rear.orders) == 0
+
+    # With budget for 6 units, closer reserve builds a lead and rear reserve still gets units.
+    red_res_front.orders.clear()
+    red_res_rear.orders.clear()
+    assert ai_red_res.reinforce_front_line(60) == 0
+    assert len(red_res_front.orders) > len(red_res_rear.orders) > 0
+
+    # Blue keeps strict lowest-total ordering (first listed tie wins).
+    ai_blue_res = ProcurementAi(game, Player.BLUE, ground_faction, False, True, False)
+    assert ai_blue_res.reinforce_front_line(10) == 0
+    assert len(blue_res_rear.orders) == 1
+    assert len(blue_res_front.orders) == 0

@@ -5,7 +5,7 @@ import random
 import re
 from collections import defaultdict
 from dataclasses import dataclass
-from typing import Iterator, List, Optional, TYPE_CHECKING, Tuple
+from typing import Callable, Iterator, List, Optional, TYPE_CHECKING, Tuple, TypeVar
 
 from game.config import RUNWAY_REPAIR_COST
 from game.data.units import UnitClass
@@ -18,6 +18,7 @@ from game.theater.theatergroundobject import (
 )
 
 if TYPE_CHECKING:
+    from dcs.mapping import Point
     from game import Game
     from game.ato import FlightType
     from game.factions.faction import Faction
@@ -25,11 +26,32 @@ if TYPE_CHECKING:
     from game.squadrons import Squadron
     from game.theater.theatergroup import TheaterUnit
 
-TGO_REPLACEMENT_PRIORITY: dict[str, int] = {
-    "armor": 0,
-    "aa": 1,
-    "ewr": 2,
+_T = TypeVar("_T")
+
+TGO_CATEGORY_WEIGHTS: dict[str, float] = {
+    "armor": 2.0,
+    "aa": 1.0,
+    "ewr": 0.5,
 }
+TGO_FRONTLINE_DISTANCE_SCALE_KM: float = 60.0
+TGO_FRONTLINE_DISTANCE_POWER: float = 1.5
+TGO_OVERDUE_WEIGHT_PER_TURN: float = 0.15
+TGO_UNIT_PRICE_LOG_WEIGHT: float = 0.10
+RESERVE_FRONTLINE_PENALTY_SCALE: float = 0.5
+RESERVE_FRONTLINE_HALF_DIST_KM: float = 150.0
+
+
+def _weighted_order(items: list[_T], weight_fn: Callable[[_T], float]) -> list[_T]:
+    """Return items ordered by weighted random draw without replacement."""
+    keyed: list[tuple[float, int, _T]] = []
+    for idx, item in enumerate(items):
+        weight = max(weight_fn(item), 1e-9)
+        u = random.random()
+        draw = -math.log(u if u > 0.0 else 1e-12) / weight
+        keyed.append((draw, idx, item))
+    keyed.sort(key=lambda entry: (entry[0], entry[1]))
+    return [entry[2] for entry in keyed]
+
 
 _AA_SYSTEM_PATTERN = re.compile(
     r"\b(SA-\d+[A-Z]?|S-\d{3}|HQ-\d+|Patriot|Hawk|Rapier|Roland|NASAMS|Pantsir|Tor|"
@@ -380,28 +402,66 @@ class ProcurementAi:
             return False
         if tgo.sea_object or tgo.is_naval_control_point or not tgo.purchasable:
             return False
-        if tgo.category not in TGO_REPLACEMENT_PRIORITY:
+        if tgo.category not in TGO_CATEGORY_WEIGHTS:
             return False
         return any(
             u.repairable and u.unit_type is not None and u.unit_type.price > 0
             for u in tgo.units
         )
 
-    def _closest_opposing_cp_distance(self, tgo: TheaterGroundObject) -> float:
+    def _frontline_reference_points(self) -> list[Point]:
+        """Return active frontline positions, falling back to opposing CPs."""
+        conflicts_fn = getattr(self.game.theater, "conflicts", None)
+        if callable(conflicts_fn):
+            frontline_positions = [fl.position for fl in conflicts_fn()]
+            if frontline_positions:
+                return frontline_positions
         opposing = (
             self.game.theater.enemy_points()
             if self.is_player.is_blue
             else self.game.theater.player_points()
         )
-        if not opposing:
-            return 0.0
-        return min(tgo.position.distance_to_point(cp.position) for cp in opposing)
+        return [cp.position for cp in opposing]
 
-    def _tgo_priority_key(self, tgo: TheaterGroundObject) -> tuple[int, float]:
-        return (
-            TGO_REPLACEMENT_PRIORITY.get(tgo.category, 99),
-            self._closest_opposing_cp_distance(tgo),
+    @staticmethod
+    def _distance_to_frontline(pos: Point, refs: list[Point]) -> float:
+        if not refs:
+            return 0.0
+        return min(pos.distance_to_point(ref) for ref in refs)
+
+    def _tgo_selection_weight(
+        self,
+        tgo: TheaterGroundObject,
+        dist_m: float,
+        ready_turn: Optional[int],
+        unit_price: float = 0.0,
+    ) -> float:
+        cat_weight = TGO_CATEGORY_WEIGHTS.get(tgo.category, 0.25)
+        dist_km = max(0.0, dist_m / 1000.0)
+        dist_weight = 1.0 / (
+            1.0
+            + (dist_km / TGO_FRONTLINE_DISTANCE_SCALE_KM)
+            ** TGO_FRONTLINE_DISTANCE_POWER
         )
+        overdue_turns = (
+            max(0, self.game.turn - ready_turn) if ready_turn is not None else 0
+        )
+        overdue_factor = 1.0 + TGO_OVERDUE_WEIGHT_PER_TURN * overdue_turns
+        price_factor = (
+            1.0 + TGO_UNIT_PRICE_LOG_WEIGHT * math.log1p(max(0.0, unit_price))
+            if unit_price > 0.0
+            else 1.0
+        )
+        return cat_weight * dist_weight * overdue_factor * price_factor
+
+    @staticmethod
+    def _reserve_priority_score(total: int, target: int, dist_m: float) -> float:
+        fill_ratio = total / target
+        dist_km = max(0.0, dist_m / 1000.0)
+        dist_penalty = RESERVE_FRONTLINE_PENALTY_SCALE * (
+            dist_km / (dist_km + RESERVE_FRONTLINE_HALF_DIST_KM)
+        )
+        return fill_ratio + dist_penalty
 
     def _revive_unit(self, tgo: TheaterGroundObject, unit: TheaterUnit) -> None:
         unit.repair_ready_turn = None
@@ -438,6 +498,8 @@ class ProcurementAi:
         self, budget: float, all_replaceable: list[TheaterGroundObject]
     ) -> tuple[float, int]:
         """Repair eligible dead units in living damaged OPFOR TGOs with caps & priority."""
+        refs = self._frontline_reference_points()
+        tgo_dist_m: dict[int, float] = {}
         candidates: list[tuple[TheaterGroundObject, TheaterUnit]] = []
         for tgo in all_replaceable:
             if tgo.is_dead:
@@ -451,21 +513,32 @@ class ProcurementAi:
                     continue
                 ready_turn = getattr(unit, "repair_ready_turn", None)
                 if ready_turn is not None and self.game.turn >= ready_turn:
+                    tgo_id = id(tgo)
+                    if tgo_id not in tgo_dist_m:
+                        tgo_dist_m[tgo_id] = self._distance_to_frontline(
+                            tgo.position, refs
+                        )
                     candidates.append((tgo, unit))
 
-        candidates.sort(
-            key=lambda item: (
-                TGO_REPLACEMENT_PRIORITY.get(item[0].category, 99),
-                self._closest_opposing_cp_distance(item[0]),
-                -(item[1].unit_type.price if item[1].unit_type is not None else 0),
-            )
+        ordered = _weighted_order(
+            candidates,
+            lambda item: self._tgo_selection_weight(
+                item[0],
+                tgo_dist_m[id(item[0])],
+                getattr(item[1], "repair_ready_turn", None),
+                (
+                    float(item[1].unit_type.price)
+                    if item[1].unit_type is not None
+                    else 0.0
+                ),
+            ),
         )
 
         max_repairs = self._opfor_max_unit_repairs()
         repaired_total = 0
         repaired_per_tgo: dict[TheaterGroundObject, int] = {}
 
-        for tgo, unit in candidates:
+        for tgo, unit in ordered:
             if max_repairs > 0 and repaired_total >= max_repairs:
                 break
             if unit.unit_type is None:
@@ -489,22 +562,11 @@ class ProcurementAi:
 
     def replenish_air_wing(self, budget: float) -> float:
         """Proactively buy replacement aircraft round-robin for depleted squadrons."""
-        opposing = (
-            self.game.theater.enemy_points()
-            if self.is_player.is_blue
-            else self.game.theater.player_points()
-        )
+        refs = self._frontline_reference_points()
 
         def squadron_sort_key(sq: Squadron) -> tuple[bool, float]:
             threatened = bool(self.threat_zones.threatened(sq.location.position))
-            dist = (
-                min(
-                    sq.location.position.distance_to_point(cp.position)
-                    for cp in opposing
-                )
-                if opposing
-                else 0.0
-            )
+            dist = self._distance_to_frontline(sq.location.position, refs)
             return (threatened, dist)
 
         squadrons = sorted(
@@ -565,12 +627,23 @@ class ProcurementAi:
             and tgo.rebuild_ready_turn is not None
             and self.game.turn >= tgo.rebuild_ready_turn
         ]
-        ready.sort(key=self._tgo_priority_key)
+        refs = self._frontline_reference_points()
+        tgo_dist_m = {
+            id(tgo): self._distance_to_frontline(tgo.position, refs) for tgo in ready
+        }
+        ordered = _weighted_order(
+            ready,
+            lambda tgo: self._tgo_selection_weight(
+                tgo,
+                tgo_dist_m[id(tgo)],
+                tgo.rebuild_ready_turn,
+            ),
+        )
 
         max_rebuilds = self._opfor_max_rebuilds()
         rebuilt_total = 0
 
-        for tgo in ready:
+        for tgo in ordered:
             if max_rebuilds > 0 and rebuilt_total >= max_rebuilds:
                 break
             repairable_units = [
@@ -599,7 +672,14 @@ class ProcurementAi:
         return budget, rebuilt_total
 
     def repair_runways(self, budget: float) -> float:
-        for control_point in self.owned_points:
+        control_points = self.owned_points
+        if not self.is_player.is_blue:
+            refs = self._frontline_reference_points()
+            control_points = sorted(
+                control_points,
+                key=lambda cp: self._distance_to_frontline(cp.position, refs),
+            )
+        for control_point in control_points:
             if budget < RUNWAY_REPAIR_COST:
                 break
             if control_point.runway_can_be_repaired:
@@ -683,6 +763,14 @@ class ProcurementAi:
         if not frontline_cps and not reserve_cps:
             return budget
 
+        reserve_dist_m: dict[int, float] = {}
+        if not self.is_player.is_blue and reserve_cps:
+            refs = self._frontline_reference_points()
+            reserve_dist_m = {
+                id(cp): self._distance_to_frontline(cp.position, refs)
+                for cp in reserve_cps
+            }
+
         allocated_total: dict[int, int] = {}
         total_cost: dict[int, float] = {}
         class_costs: dict[int, dict[UnitClass, float]] = {}
@@ -725,13 +813,27 @@ class ProcurementAi:
                     understaffed = cp
 
             if understaffed is None:
-                for cp in reserve_cps:
-                    total = allocated_total[id(cp)]
-                    if total >= reserve_target:
-                        continue
-                    if total < worst_supply:
-                        worst_supply = total
-                        understaffed = cp
+                if self.is_player.is_blue:
+                    for cp in reserve_cps:
+                        total = allocated_total[id(cp)]
+                        if total >= reserve_target:
+                            continue
+                        if total < worst_supply:
+                            worst_supply = total
+                            understaffed = cp
+                else:
+                    worst_score = math.inf
+                    for cp in reserve_cps:
+                        cp_id = id(cp)
+                        total = allocated_total[cp_id]
+                        if total >= reserve_target:
+                            continue
+                        score = self._reserve_priority_score(
+                            total, reserve_target, reserve_dist_m[cp_id]
+                        )
+                        if score < worst_score:
+                            worst_score = score
+                            understaffed = cp
 
             if understaffed is None:
                 break
@@ -904,6 +1006,13 @@ class ProcurementAi:
         #
         # Also, do not bother buying units at bases that will never connect
         # to a front line.
+        refs = self._frontline_reference_points() if not self.is_player.is_blue else []
+        worst_score = math.inf
+        target = (
+            self.game.settings.reserves_procurement_target
+            if self.is_player.is_blue
+            else self.game.settings.reserves_procurement_target_red
+        )
         for cp in self.owned_points:
             if cp.is_global:
                 continue
@@ -913,17 +1022,22 @@ class ProcurementAi:
             allocated = cp.allocated_ground_units(
                 self.game.coalition_for(self.is_player).transfers
             )
-            target = (
-                self.game.settings.reserves_procurement_target
-                if self.is_player.is_blue
-                else self.game.settings.reserves_procurement_target_red
-            )
             if allocated.total >= target:
                 continue
 
-            if allocated.total < worst_supply:
-                worst_supply = allocated.total
-                understaffed = cp
+            if self.is_player.is_blue:
+                if allocated.total < worst_supply:
+                    worst_supply = allocated.total
+                    understaffed = cp
+            else:
+                score = self._reserve_priority_score(
+                    allocated.total,
+                    target,
+                    self._distance_to_frontline(cp.position, refs),
+                )
+                if score < worst_score:
+                    worst_score = score
+                    understaffed = cp
 
         return understaffed
 
