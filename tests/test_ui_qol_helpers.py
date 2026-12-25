@@ -1197,6 +1197,7 @@ def test_standoff_spinner_minimum_widths_prevent_clipping(capsys: Any) -> None:
     import os
 
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from pathlib import Path
     from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import QApplication, QComboBox, QFrame, QWidget
     from qt_ui.uiconstants import EVENT_ICONS
@@ -1205,123 +1206,132 @@ def test_standoff_spinner_minimum_widths_prevent_clipping(capsys: Any) -> None:
         QFlightWaypointTab,
     )
 
-    _app = QApplication.instance() or QApplication([])
+    app = cast(QApplication, QApplication.instance() or QApplication([]))
+    prev_css = app.styleSheet()
+    dcs_css = Path("resources/stylesheets/style-dcs.css").read_text(encoding="utf-8")
+    app.setStyleSheet(dcs_css)
+    try:
+        # QFlightWaypointTab minimum width & inner lineEdit check under style-dcs.css.
+        from game.ato.flighttype import FlightType
 
-    # QFlightWaypointTab minimum width check via real init_ui().
-    from game.ato.flighttype import FlightType
-
-    fake_flight = SimpleNamespace(
-        flight_type=FlightType.STRIKE,
-        is_helo=False,
-        blue=True,
-        ingress_standoff=None,
-        flight_plan=SimpleNamespace(waypoints=[]),
-        state=SimpleNamespace(is_waiting_for_start=False),
-        departure=SimpleNamespace(
-            position=SimpleNamespace(distance_to_point=lambda _p: 0)
-        ),
-        iter_members=lambda: iter([]),
-    )
-    fake_pkg = SimpleNamespace(
-        target=SimpleNamespace(
-            mission_types=lambda for_player=None: [],
-            is_friendly=lambda _p: False,
-            position=None,
-        ),
-        flights=[fake_flight],
-    )
-    fake_wt: Any = QFlightWaypointTab.__new__(QFlightWaypointTab)
-    QFrame.__init__(fake_wt)
-    fake_wt.game = SimpleNamespace(
-        settings=SimpleNamespace(plugin_option=lambda _n: False)
-    )
-    fake_wt.package = fake_pkg
-    fake_wt.flight = fake_flight
-    fake_wt.package_model = None
-    fake_wt.recreate_buttons = []
-    with patch(
-        "qt_ui.windows.mission.flight.waypoints.QFlightWaypointTab.QFlightWaypointList",
-        return_value=QFrame(),
-    ):
-        fake_wt.init_ui()
-    expected_wt_w = (
-        fake_wt.ingress_standoff.fontMetrics().horizontalAdvance("Auto (Doctrine)") + 32
-    )
-    assert fake_wt.ingress_standoff.minimumWidth() >= expected_wt_w
-    fake_wt.close()
-
-    class _DummySelector(QComboBox):
-        def __init__(self, *args: Any, **kwargs: Any) -> None:
-            super().__init__()
-            self.aircraft_available = 0
-
-        def update_items(self, *args: Any, **kwargs: Any) -> None:
-            pass
-
-    class _DummyRoster(QWidget):
-        def __init__(self, *args: Any, **kwargs: Any) -> None:
-            super().__init__()
-            self.roster = None
-            self.pilots_changed = SimpleNamespace(
-                connect=lambda _fn: None, emit=lambda: None
-            )
-
-        def resize(self, *args: Any) -> None:
-            pass
-
-        def replace(self, *args: Any) -> None:
-            pass
-
-    fake_game = cast(
-        Any,
-        SimpleNamespace(
-            theater=SimpleNamespace(controlpoints=[]),
-            settings=SimpleNamespace(
-                default_start_type=SimpleNamespace(value="Cold"),
-                default_start_type_client=SimpleNamespace(value="Cold"),
+        fake_flight = SimpleNamespace(
+            flight_type=FlightType.STRIKE,
+            is_helo=False,
+            blue=True,
+            ingress_standoff=None,
+            flight_plan=SimpleNamespace(waypoints=[]),
+            state=SimpleNamespace(is_waiting_for_start=False),
+            departure=SimpleNamespace(
+                position=SimpleNamespace(distance_to_point=lambda _p: 0)
             ),
-            blue=SimpleNamespace(
-                air_wing=SimpleNamespace(best_available_aircrafts_for=lambda _t: [])
+            iter_members=lambda: iter([]),
+        )
+        fake_pkg = SimpleNamespace(
+            target=SimpleNamespace(
+                mission_types=lambda for_player=None: [],
+                is_friendly=lambda _p: False,
+                position=None,
             ),
-            red=SimpleNamespace(
-                air_wing=SimpleNamespace(best_available_aircrafts_for=lambda _t: [])
+            flights=[fake_flight],
+        )
+        fake_wt: Any = QFlightWaypointTab.__new__(QFlightWaypointTab)
+        QFrame.__init__(fake_wt)
+        fake_wt.game = SimpleNamespace(
+            settings=SimpleNamespace(plugin_option=lambda _n: False)
+        )
+        fake_wt.package = fake_pkg
+        fake_wt.flight = fake_flight
+        fake_wt.package_model = None
+        fake_wt.recreate_buttons = []
+        with patch(
+            "qt_ui.windows.mission.flight.waypoints.QFlightWaypointTab.QFlightWaypointList",
+            return_value=QFrame(),
+        ):
+            fake_wt.init_ui()
+        fake_wt.show()
+        app.processEvents()
+        wt_le = fake_wt.ingress_standoff.lineEdit()
+        assert wt_le is not None
+        wt_text_w = wt_le.fontMetrics().horizontalAdvance("Auto (Doctrine)")
+        assert wt_le.contentsRect().width() >= wt_text_w + 8
+        fake_wt.close()
+
+        class _DummySelector(QComboBox):
+            def __init__(self, *args: Any, **kwargs: Any) -> None:
+                super().__init__()
+                self.aircraft_available = 0
+
+            def update_items(self, *args: Any, **kwargs: Any) -> None:
+                pass
+
+        class _DummyRoster(QWidget):
+            def __init__(self, *args: Any, **kwargs: Any) -> None:
+                super().__init__()
+                self.roster = None
+                self.pilots_changed = SimpleNamespace(
+                    connect=lambda _fn: None, emit=lambda: None
+                )
+
+            def resize(self, *args: Any) -> None:
+                pass
+
+            def replace(self, *args: Any) -> None:
+                pass
+
+        fake_game = cast(
+            Any,
+            SimpleNamespace(
+                theater=SimpleNamespace(controlpoints=[]),
+                settings=SimpleNamespace(
+                    default_start_type=SimpleNamespace(value="Cold"),
+                    default_start_type_client=SimpleNamespace(value="Cold"),
+                ),
+                blue=SimpleNamespace(
+                    air_wing=SimpleNamespace(best_available_aircrafts_for=lambda _t: [])
+                ),
+                red=SimpleNamespace(
+                    air_wing=SimpleNamespace(best_available_aircrafts_for=lambda _t: [])
+                ),
             ),
-        ),
-    )
-    with (
-        patch.dict(EVENT_ICONS, {"strike": QIcon()}, clear=False),
-        patch(
-            "qt_ui.windows.mission.flight.QFlightCreator.QFlightTypeComboBox",
-            _DummySelector,
-        ),
-        patch(
-            "qt_ui.windows.mission.flight.QFlightCreator.QAircraftTypeSelector",
-            _DummySelector,
-        ),
-        patch(
-            "qt_ui.windows.mission.flight.QFlightCreator.SquadronSelector",
-            _DummySelector,
-        ),
-        patch(
-            "qt_ui.windows.mission.flight.QFlightCreator.QArrivalAirfieldSelector",
-            _DummySelector,
-        ),
-        patch(
-            "qt_ui.windows.mission.flight.QFlightCreator.FlightRosterEditor",
-            lambda *a, **k: _DummyRoster(),
-        ),
-        patch(
-            "qt_ui.windows.mission.flight.QFlightCreator.QHBoxLayout.addLayout",
-            lambda self, *a: None,
-        ),
-    ):
-        creator = QFlightCreator(fake_game, cast(Any, fake_pkg), is_ownfor=True)
-    expected_cr_w = (
-        creator.standoff_spinner.fontMetrics().horizontalAdvance("Auto (Doctrine)") + 32
-    )
-    assert creator.minimumWidth() >= 460
-    assert creator.standoff_spinner.minimumWidth() >= expected_cr_w
-    creator.close()
+        )
+        with (
+            patch.dict(EVENT_ICONS, {"strike": QIcon()}, clear=False),
+            patch(
+                "qt_ui.windows.mission.flight.QFlightCreator.QFlightTypeComboBox",
+                _DummySelector,
+            ),
+            patch(
+                "qt_ui.windows.mission.flight.QFlightCreator.QAircraftTypeSelector",
+                _DummySelector,
+            ),
+            patch(
+                "qt_ui.windows.mission.flight.QFlightCreator.SquadronSelector",
+                _DummySelector,
+            ),
+            patch(
+                "qt_ui.windows.mission.flight.QFlightCreator.QArrivalAirfieldSelector",
+                _DummySelector,
+            ),
+            patch(
+                "qt_ui.windows.mission.flight.QFlightCreator.FlightRosterEditor",
+                lambda *a, **k: _DummyRoster(),
+            ),
+            patch(
+                "qt_ui.windows.mission.flight.QFlightCreator.QHBoxLayout.addLayout",
+                lambda self, *a: None,
+            ),
+        ):
+            creator = QFlightCreator(fake_game, cast(Any, fake_pkg), is_ownfor=True)
+        creator.show()
+        app.processEvents()
+        cr_le = creator.standoff_spinner.lineEdit()
+        assert cr_le is not None
+        cr_text_w = cr_le.fontMetrics().horizontalAdvance("Auto (Doctrine)")
+        assert creator.minimumWidth() >= 460
+        assert cr_le.contentsRect().width() >= cr_text_w + 8
+        creator.close()
+    finally:
+        app.setStyleSheet(prev_css)
 
     captured = capsys.readouterr()
     assert "AttributeError" not in captured.err

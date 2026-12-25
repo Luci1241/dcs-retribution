@@ -114,12 +114,24 @@ class QFlightCreator(QDialog):
         self.standoff_spinner.setSingleStep(5)
         self.standoff_spinner.setSuffix(" nm")
         self.standoff_spinner.setSpecialValueText("Auto (Doctrine)")
-        standoff_min_w = max(
-            145,
-            self.standoff_spinner.fontMetrics().horizontalAdvance("Auto (Doctrine)")
-            + 44,
+        self.standoff_spinner.ensurePolished()
+        standoff_le = self.standoff_spinner.lineEdit()
+        standoff_text_w = max(
+            self.standoff_spinner.fontMetrics().horizontalAdvance("Auto (Doctrine)"),
+            (
+                standoff_le.fontMetrics().horizontalAdvance("Auto (Doctrine)")
+                if standoff_le is not None
+                else 0
+            ),
+        )
+        standoff_min_w = max(180, standoff_text_w + 56)
+        # Override style-dcs.css's global `QSpinBox { min-width: 40px; }`.
+        self.standoff_spinner.setStyleSheet(
+            f"QSpinBox {{ min-width: {standoff_min_w}px; }}"
         )
         self.standoff_spinner.setMinimumWidth(standoff_min_w)
+        if standoff_le is not None:
+            standoff_le.home(False)
         self.standoff_spinner.setToolTip(
             "Target ingress standoff distance in nautical miles. Leave at the "
             "auto-seeded value to follow doctrine/weapon standoff, or dial a "

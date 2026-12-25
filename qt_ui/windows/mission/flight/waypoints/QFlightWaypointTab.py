@@ -140,12 +140,25 @@ class QFlightWaypointTab(QFrame):
         self.ingress_standoff.setRange(0, 150)
         self.ingress_standoff.setSingleStep(5)
         self.ingress_standoff.setSuffix(" nm")
-        standoff_min_w = max(
-            145,
-            self.ingress_standoff.fontMetrics().horizontalAdvance("Auto (Doctrine)")
-            + 44,
+        self.ingress_standoff.setSpecialValueText("Auto (Doctrine)")
+        self.ingress_standoff.ensurePolished()
+        standoff_le = self.ingress_standoff.lineEdit()
+        standoff_text_w = max(
+            self.ingress_standoff.fontMetrics().horizontalAdvance("Auto (Doctrine)"),
+            (
+                standoff_le.fontMetrics().horizontalAdvance("Auto (Doctrine)")
+                if standoff_le is not None
+                else 0
+            ),
+        )
+        standoff_min_w = max(180, standoff_text_w + 56)
+        # Override style-dcs.css's global `QSpinBox { min-width: 40px; }`.
+        self.ingress_standoff.setStyleSheet(
+            f"QSpinBox {{ min-width: {standoff_min_w}px; }}"
         )
         self.ingress_standoff.setMinimumWidth(standoff_min_w)
+        if standoff_le is not None:
+            standoff_le.home(False)
         self.ingress_standoff.setToolTip(
             "Override the package ingress standoff distance in nautical miles. "
             "Set to 0 to use automatic doctrine/weapon standoff."
@@ -418,6 +431,8 @@ class QFlightWaypointTab(QFrame):
         )
         with block_signals(self.ingress_standoff):
             self.ingress_standoff.setValue(value)
+        if value == 0 and (le := self.ingress_standoff.lineEdit()) is not None:
+            le.home(False)
         self.ingress_standoff.setEnabled(eligible)
         self.apply_ingress_standoff.setEnabled(eligible)
         if not eligible:
