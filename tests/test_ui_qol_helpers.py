@@ -1424,3 +1424,102 @@ def test_pass_turn_emits_monotonic_progress_and_dialog_cleans_up() -> None:
             )
     assert len(seen_dialogs) == 1
     assert seen_dialogs[0].closed is True
+
+
+def test_package_filter_proxy_sorts_by_tot_and_updates_dynamically() -> None:
+    import datetime
+    import os
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QApplication
+    from qt_ui.models import AtoModel
+    from qt_ui.widgets.ato import PackageFilterProxyModel
+
+    _app = QApplication.instance() or QApplication([])
+
+    class _FakePkg:
+        def __init__(
+            self,
+            desc: str,
+            target: str,
+            tot: datetime.datetime | None,
+            has_players: bool = False,
+        ) -> None:
+            self.package_description = desc
+            self.target = SimpleNamespace(name=target)
+            self.custom_name = None
+            self.time_over_target = tot
+            self.has_players = has_players
+            self.auto_asap = False
+            self.flights: list[Any] = []
+
+    def _pkg(
+        desc: str,
+        target: str,
+        tot: datetime.datetime | None,
+        has_players: bool = False,
+    ) -> Any:
+        return _FakePkg(desc, target, tot, has_players)
+
+    p_late = _pkg("BARCAP", "Kish Intl", datetime.datetime(2026, 1, 1, 10, 40, 0))
+    p_mid_a = _pkg("Strike", "COYOTE", datetime.datetime(2026, 1, 1, 10, 18, 30), True)
+    p_mid_b = _pkg("AEW&C", "Kish Intl", datetime.datetime(2026, 1, 1, 10, 26, 59))
+    p_early = _pkg("AEW&C", "FOB Seerik", datetime.datetime(2026, 1, 1, 10, 9, 31))
+    p_tie = _pkg("BARCAP", "FOB Seerik", datetime.datetime(2026, 1, 1, 10, 40, 0))
+    p_none = _pkg("CAP", "NoTOT", None)
+
+    class _DummySimController:
+        def __init__(self) -> None:
+            self.sim_update = SimpleNamespace(connect=lambda _fn: None)
+
+        def paused_sim(self) -> Any:
+            from contextlib import nullcontext
+
+            return nullcontext()
+
+    fake_gm: Any = SimpleNamespace(
+        game=None,
+        sim_controller=_DummySimController(),
+    )
+    fake_ato: Any = SimpleNamespace(
+        packages=[p_mid_b, p_mid_a, p_late, p_early, p_tie, p_none]
+    )
+    ato_model = AtoModel(fake_gm, fake_ato)
+    proxy = PackageFilterProxyModel()
+    proxy.setSourceModel(ato_model)
+    proxy.sort(0, Qt.SortOrder.AscendingOrder)
+
+    def _ordered_targets() -> list[str]:
+        return [
+            proxy.index(r, 0).data(AtoModel.PackageRole).target.name
+            for r in range(proxy.rowCount())
+        ]
+
+    # Chronological ascending TOT; equal 10:40:00 keeps creation order (Kish before Seerik);
+    # None sorts last.
+    ordered = [
+        proxy.index(r, 0).data(AtoModel.PackageRole) for r in range(proxy.rowCount())
+    ]
+    assert ordered == [p_early, p_mid_a, p_mid_b, p_late, p_tie, p_none]
+
+    # mapToSource stays aligned with sorted proxy rows.
+    assert proxy.mapToSource(proxy.index(0, 0)).row() == 3
+    assert proxy.mapToSource(proxy.index(1, 0)).row() == 1
+
+    # Dynamic re-sort when TOT changes via PackageModel.set_tot / notify_package_tot_changed.
+    pm_late = ato_model.get_package_model(ato_model.index(2, 0))
+    pm_late.set_tot(datetime.datetime(2026, 1, 1, 10, 0, 0))
+    ordered_after = [
+        proxy.index(r, 0).data(AtoModel.PackageRole) for r in range(proxy.rowCount())
+    ]
+    assert ordered_after == [p_late, p_early, p_mid_a, p_mid_b, p_tie, p_none]
+
+    # Filtering composes cleanly with TOT sorting.
+    proxy.set_search_text("Kish")
+    assert _ordered_targets() == ["Kish Intl", "Kish Intl"]
+    proxy.set_search_text("")
+    proxy.set_players_only(True)
+    assert [
+        proxy.index(r, 0).data(AtoModel.PackageRole) for r in range(proxy.rowCount())
+    ] == [p_mid_a]

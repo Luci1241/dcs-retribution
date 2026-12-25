@@ -316,6 +316,27 @@ class PackageFilterProxyModel(QSortFilterProxyModel):
         super().__init__(parent)
         self._search_text: str = ""
         self._players_only: bool = False
+        self.setDynamicSortFilter(True)
+
+    def lessThan(self, source_left: QModelIndex, source_right: QModelIndex) -> bool:
+        left_pkg = source_left.data(AtoModel.PackageRole)
+        right_pkg = source_right.data(AtoModel.PackageRole)
+        if left_pkg is None or right_pkg is None:
+            return super().lessThan(source_left, source_right)
+        if not (
+            hasattr(left_pkg, "time_over_target")
+            and hasattr(right_pkg, "time_over_target")
+        ):
+            return super().lessThan(source_left, source_right)
+        left_tot = left_pkg.time_over_target
+        right_tot = right_pkg.time_over_target
+        if left_tot != right_tot:
+            if left_tot is None:
+                return False
+            if right_tot is None:
+                return True
+            return left_tot < right_tot
+        return source_left.row() < source_right.row()
 
     def set_search_text(self, text: str) -> None:
         normalized = text.strip().casefold()
@@ -367,6 +388,7 @@ class QPackageList(QListView):
         self.ato_model = model
         self.proxy_model = PackageFilterProxyModel(self)
         self.proxy_model.setSourceModel(model)
+        self.proxy_model.sort(0, Qt.SortOrder.AscendingOrder)
         self.setModel(self.proxy_model)
         self.setItemDelegate(PackageDelegate(game_model))
         self.setIconSize(QSize(0, 0))
@@ -386,6 +408,7 @@ class QPackageList(QListView):
             pass
         self.ato_model = model
         self.proxy_model.setSourceModel(model)
+        self.proxy_model.sort(0, Qt.SortOrder.AscendingOrder)
         self.ato_model.rowsInserted.connect(self.on_new_packages)
 
     @property

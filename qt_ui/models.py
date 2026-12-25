@@ -248,7 +248,9 @@ class AtoModel(QAbstractListModel):
         super().__init__()
         self.game_model = game_model
         self.ato = ato
-        self.package_models = DeletableChildModelManager(PackageModel, game_model)
+        self.package_models = DeletableChildModelManager(
+            self._create_package_model, game_model
+        )
         self.game_model.sim_controller.sim_update.connect(self.on_sim_update)
 
     @property
@@ -267,6 +269,23 @@ class AtoModel(QAbstractListModel):
         elif role == AtoModel.PackageRole:
             return package
         return None
+
+    def _create_package_model(
+        self, package: Package, game_model: GameModel
+    ) -> PackageModel:
+        model = PackageModel(package, game_model)
+        model.tot_changed.connect(
+            lambda pkg=package: self.notify_package_tot_changed(pkg)
+        )
+        return model
+
+    def notify_package_tot_changed(self, package: Package) -> None:
+        try:
+            row = self.ato.packages.index(package)
+        except ValueError:
+            return
+        idx = self.index(row, 0)
+        self.dataChanged.emit(idx, idx)
 
     def add_package(self, package: Package) -> None:
         """Adds a package to the ATO."""

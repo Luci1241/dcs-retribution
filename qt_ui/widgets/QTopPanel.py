@@ -271,6 +271,8 @@ class QTopPanel(QFrame):
         clicked = mbox.clickedButton()
         if clicked == auto:
             self.fix_tots(negative_starts)
+            for pkg in negative_starts:
+                self.game_model.ato_model.notify_package_tot_changed(pkg)
             return True
         elif clicked == ignore:
             return True
