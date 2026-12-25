@@ -407,7 +407,7 @@ class Pylon:
             if weapon.available_on(date, faction):
                 yield weapon
 
-    _pylon_cache: ClassVar[Dict[Any, Dict[int, Pylon]]] = {}
+    _pylon_cache: ClassVar[Dict[Any, tuple[Any, Dict[int, Pylon]]]] = {}
 
     @classmethod
     def clear_cache(cls) -> None:
@@ -415,16 +415,25 @@ class Pylon:
 
     @classmethod
     def _build_pylons_for_aircraft(cls, dcs_unit_type: Any) -> Dict[int, Pylon]:
+        unit_dict = dcs_unit_type.__dict__
+        pylon_sig = (
+            frozenset(dcs_unit_type.pylons),
+            tuple(
+                (k, id(v), len(v.__dict__))
+                for k, v in unit_dict.items()
+                if k.startswith("Pylon") and inspect.isclass(v)
+            ),
+        )
         cached = cls._pylon_cache.get(dcs_unit_type)
-        if cached is not None:
-            return cached
+        if cached is not None and cached[0] == pylon_sig:
+            return cached[1]
 
         # In pydcs these are all arbitrary inner classes of the aircraft type.
         # The only way to identify them is by their name.
         pylons = [
             v
-            for v in dcs_unit_type.__dict__.values()
-            if inspect.isclass(v) and v.__name__.startswith("Pylon")
+            for k, v in unit_dict.items()
+            if k.startswith("Pylon") and inspect.isclass(v)
         ]
 
         allowed_by_number: Dict[int, set[Weapon]] = {}
@@ -443,7 +452,7 @@ class Pylon:
             number: cls(number, allowed_by_number.get(number, set()))
             for number in dcs_unit_type.pylons
         }
-        cls._pylon_cache[dcs_unit_type] = built
+        cls._pylon_cache[dcs_unit_type] = (pylon_sig, built)
         return built
 
     @classmethod

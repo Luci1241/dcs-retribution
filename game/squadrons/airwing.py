@@ -69,7 +69,11 @@ class AirWing:
         ignore_range: bool = False,
     ) -> list[Squadron]:
         airfield_cache = ObjectiveDistanceCache.get_closest_airfields(location)
-        best_aircraft = AircraftType.priority_list_for_task(task)
+        base_priority = AircraftType.priority_list_for_task(task)
+        rank_map: dict[AircraftType, int] = {
+            ac: idx for idx, ac in enumerate(base_priority)
+        }
+        next_rank = len(base_priority)
         ordered: list[Squadron] = []
         for control_point in airfield_cache.operational_airfields:
             if control_point.captured != self.player:
@@ -86,17 +90,18 @@ class AirWing:
                     location, task, size, heli, this_turn, ignore_range
                 ):
                     capable_at_base.append(squadron)
-                    if squadron.aircraft not in best_aircraft:
-                        # If it is not already in the list it should be the last one
-                        best_aircraft.append(squadron.aircraft)
+                    if squadron.aircraft not in rank_map:
+                        rank_map[squadron.aircraft] = next_rank
+                        next_rank += 1
 
             ordered.extend(
                 sorted(
                     capable_at_base,
-                    key=lambda s: best_aircraft.index(s.aircraft),
+                    key=lambda s: rank_map[s.aircraft],
                 )
             )
 
+        denom = max(1, next_rank)
         return sorted(
             ordered,
             key=lambda s: (
@@ -106,7 +111,7 @@ class AirWing:
                 int(s.primary_task != task)
                 + Distance.from_meters(s.location.distance_to(location)).nautical_miles
                 / self.settings.primary_task_distance_factor
-                + best_aircraft.index(s.aircraft) / len(best_aircraft),
+                + rank_map[s.aircraft] / denom,
             ),
         )
 

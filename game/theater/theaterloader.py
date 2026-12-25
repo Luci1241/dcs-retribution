@@ -48,7 +48,7 @@ _TERRAIN_CLASSES_BY_NAME: dict[str, type[Terrain]] = {
 
 class _LazyTerrainsByName(dict[str, Terrain]):
     def __getitem__(self, name: str) -> Terrain:
-        if name not in self:
+        if not super().__contains__(name):
             cls: Any = _TERRAIN_CLASSES_BY_NAME[name]
             self[name] = cls()
         return super().__getitem__(name)

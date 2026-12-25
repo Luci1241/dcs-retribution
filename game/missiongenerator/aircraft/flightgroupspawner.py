@@ -59,6 +59,9 @@ RTB_DISTANCE = 5000
 HELI_ALT = 500
 
 
+_NEVATIM_SLOTS = frozenset(str(n) for n in range(55, 66))
+
+
 class FlightGroupSpawner:
     def __init__(
         self,
@@ -245,16 +248,6 @@ class FlightGroupSpawner:
                     if pad_group is not None:
                         return pad_group
 
-                if (
-                    cp.has_ground_spawns
-                    and len(self.ground_spawns[cp])
-                    + len(self.ground_spawns_roadbase[cp])
-                    >= self.flight.count
-                    and (self.flight.client_count > 0 or is_heli)
-                ):
-                    pad_group = self._generate_at_cp_ground_spawn(name, cp)
-                    if pad_group is not None:
-                        return pad_group
                 try:
                     # TODO: get rid of the nevatim hack once fixed in DCS...
                     if self._check_nevatim_hack(cp):
@@ -263,7 +256,7 @@ class FlightGroupSpawner:
                             for slot in cp.dcs_airport.free_parking_slots(
                                 self.flight.squadron.aircraft.dcs_unit_type
                             )
-                            if slot.slot_name in [str(n) for n in range(55, 66)]
+                            if slot.slot_name in _NEVATIM_SLOTS
                         ]
                         return self._generate_at_airfield(name, cp, slots)
                     elif self._check_ramon_airbase_hack(cp):

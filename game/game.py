@@ -825,6 +825,22 @@ class Game:
         except (KeyError, TypeError, ValueError, OverflowError):
             return None
 
+    def __getstate__(self) -> dict[str, Any]:
+        state = self.__dict__.copy()
+        state.pop("_carcass_keys", None)
+        return state
+
+    def _get_carcass_keys(self) -> set[tuple[str, int, int]]:
+        keys: Optional[set[tuple[str, int, int]]] = getattr(self, "_carcass_keys", None)
+        if keys is None:
+            keys = set()
+            for d in self.__destroyed_units:
+                k = self._safe_carcass_key(d)
+                if k is not None:
+                    keys.add(k)
+            self._carcass_keys: Optional[set[tuple[str, int, int]]] = keys
+        return keys
+
     def add_destroyed_units(self, data: dict[str, Union[float, str]]) -> None:
         pos = Point(
             cast(float, data["x"]), cast(float, data["z"]), self.theater.terrain
@@ -837,10 +853,11 @@ class Game:
         # crashes turn commit; an unkeyable entry (key None) can't be deduped, so
         # it's just recorded — mirroring _dedup's keep-them-untouched behaviour.
         key = self._safe_carcass_key(data)
-        if key is not None and any(
-            self._safe_carcass_key(d) == key for d in self.__destroyed_units
-        ):
-            return
+        if key is not None:
+            keys = self._get_carcass_keys()
+            if key in keys:
+                return
+            keys.add(key)
         self.__destroyed_units.append(data)
 
     def get_destroyed_units(self) -> list[dict[str, Union[float, str]]]:
@@ -861,6 +878,7 @@ class Game:
                 seen.add(key)
                 deduped.append(d)
         self.__destroyed_units = deduped
+        self._carcass_keys = seen
 
     def clear_destroyed_units_near(
         self, positions: Iterable[Point], radius_m: float = 25.0
@@ -884,6 +902,8 @@ class Game:
             else:
                 kept.append(d)
         self.__destroyed_units = kept
+        if removed:
+            self._carcass_keys = None
         return removed
 
     def prune_destroyed_units(self, index: LiveUnitIndex) -> None:
@@ -906,6 +926,8 @@ class Game:
                 continue
             if not occupied:
                 kept.append(d)
+        if len(kept) != len(self.__destroyed_units):
+            self._carcass_keys = None
         self.__destroyed_units = kept
 
     def position_culled(self, pos: Point) -> bool:

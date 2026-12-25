@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import pickle
 import shutil
 from pathlib import Path
@@ -457,14 +458,27 @@ def load_game(path: str) -> Optional[Game]:
 
 def save_game(game: Game) -> bool:
     with logged_duration("Saving game"):
+        tmp_path: Optional[Path] = None
         try:
-            with open(_temporary_save_file(), "wb") as f:
+            target = Path(game.savepath)
+            tmp_path = target.with_name(f".{target.name}.tmp")
+            with open(tmp_path, "wb") as f:
                 data = _unload_static_data(game)
-                pickle.dump(game, f)
-                _restore_static_data(game, data)
-            shutil.copy(_temporary_save_file(), game.savepath)
+                try:
+                    pickle.dump(game, f, protocol=pickle.HIGHEST_PROTOCOL)
+                finally:
+                    _restore_static_data(game, data)
+            try:
+                os.replace(tmp_path, target)
+            except OSError:
+                shutil.move(str(tmp_path), str(target))
             return True
         except Exception:
+            if tmp_path is not None and tmp_path.exists():
+                try:
+                    tmp_path.unlink()
+                except OSError:
+                    pass
             logging.exception("Could not save game")
             return False
 
