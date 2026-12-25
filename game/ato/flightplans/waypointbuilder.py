@@ -597,11 +597,26 @@ class WaypointBuilder:
         ):
             hold_dist = min(override.meters * 0.90, ingress2tgt_dist * 0.95)
         elif arm_standoff is not None and arm_standoff > max_threat:
-            desired = max(
-                max_threat.meters * 1.15,
-                min_buffer,
-                min(arm_standoff.meters * 0.85, ingress2tgt_dist * 0.95),
-            )
+            is_ai_only = getattr(self.flight, "client_count", 0) == 0
+            if is_ai_only:
+                # AI SEAD should stay safely outside the target SAM's lethal WEZ,
+                # but press close enough to trigger short-range SHORAD radars and
+                # stay comfortably inside DCS AI's native ARM engagement envelope.
+                safe_dist = max(
+                    max_threat.meters * 1.15,
+                    max_threat.meters + min_buffer,
+                    nautical_miles(10).meters,
+                )
+                desired = max(
+                    max_threat.meters,
+                    min(safe_dist, arm_standoff.meters * 0.95),
+                )
+            else:
+                desired = max(
+                    max_threat.meters * 1.15,
+                    min_buffer,
+                    min(arm_standoff.meters * 0.85, ingress2tgt_dist * 0.95),
+                )
             hold_dist = min(desired, ingress2tgt_dist * 0.95)
         else:
             threat_range = min_buffer

@@ -176,7 +176,9 @@ class PretenseFlightGroupConfigurator(FlightGroupConfigurator):
 
         if self.flight.flight_type == FlightType.SEAD:
             loadout = member.loadout.default_for_task_and_aircraft(
-                FlightType.SEAD_SWEEP, self.flight.unit_type.dcs_unit_type
+                FlightType.SEAD_SWEEP,
+                self.flight.unit_type.dcs_unit_type,
+                for_player=member.is_player,
             )
 
         if self.game.settings.restrict_weapons_by_date:

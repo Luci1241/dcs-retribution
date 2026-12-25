@@ -228,6 +228,12 @@ class Loadout:
                 and payload["name"].endswith(" (AIM-174B)")
             ):
                 continue
+            if (
+                aircraft.dcs_unit_type is F_16C_50
+                and not is_f16v_pobit_active()
+                and payload["name"].endswith((" (PoBit)", " (PoBit AI)"))
+            ):
+                continue
             if not cls.valid_payload(payload["pylons"], aircraft.dcs_unit_type):
                 msg = f'Incompatible loadout for {aircraft} skipped: {payload["name"]}'
                 logging.warning(msg)
@@ -284,6 +290,8 @@ class Loadout:
         cls,
         task: FlightType,
         dcs_unit_type: Optional[Type[FlyingType]] = None,
+        *,
+        for_player: bool = True,
     ) -> Iterator[str]:
         # This is a list of mappings from the FlightType of a Flight to the type of
         # payload defined in the resources/payloads/UNIT_TYPE.lua file. A Flight has no
@@ -347,9 +355,12 @@ class Loadout:
         loadout_names[FlightType.OCA_RUNWAY].extend(loadout_names[FlightType.STRIKE])
         candidate_names = list(loadout_names[task])
         if dcs_unit_type is F_16C_50 and is_f16v_pobit_active():
-            yield from (
-                f"{n} (PoBit)" for n in candidate_names if n.startswith("Retribution ")
-            )
+            for n in candidate_names:
+                if not n.startswith("Retribution "):
+                    continue
+                if not for_player:
+                    yield f"{n} (PoBit AI)"
+                yield f"{n} (PoBit)"
         if dcs_unit_type is FA_18C_hornet and is_ch_aim174b_active():
             yield from (
                 f"{n} (AIM-174B)"
@@ -359,9 +370,17 @@ class Loadout:
         yield from candidate_names
 
     @classmethod
-    def default_for(cls, flight: Flight) -> Loadout:
+    def default_for(
+        cls, flight: Flight, *, for_player: Optional[bool] = None
+    ) -> Loadout:
+        if for_player is None:
+            roster = getattr(flight, "roster", None)
+            for_player = bool(roster is not None and roster.player_count > 0)
         return cls.default_for_task_and_aircraft(
-            flight.flight_type, flight.unit_type.dcs_unit_type, flight.package.target
+            flight.flight_type,
+            flight.unit_type.dcs_unit_type,
+            flight.package.target,
+            for_player=for_player,
         )
 
     @classmethod
@@ -370,10 +389,14 @@ class Loadout:
         task: FlightType,
         dcs_unit_type: Type[FlyingType],
         target: Optional[MissionTarget] = None,
+        *,
+        for_player: bool = True,
     ) -> Loadout:
         # Iterate through each possible payload type for a given aircraft.
         # Some aircraft have custom loadouts that in aren't the standard set.
-        for name in cls.default_loadout_names_for(task, dcs_unit_type):
+        for name in cls.default_loadout_names_for(
+            task, dcs_unit_type, for_player=for_player
+        ):
             # This operation is cached, but must be called before load_by_name will
             # work.
             dcs_unit_type.load_payloads()

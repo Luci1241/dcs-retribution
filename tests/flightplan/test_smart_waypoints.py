@@ -726,3 +726,91 @@ def test_sead_search_point_respects_explicit_ingress_standoff() -> None:
     pt = builder._sead_search_point(tgt)
     dist_nm = pt.distance_to_point(target_pos) / nautical_miles(1).meters
     assert abs(dist_nm - 90.0) < 0.2
+
+
+def test_sead_search_point_ai_vs_player_standoff() -> None:
+    from game.data.weapons import WeaponType
+
+    terrain = Caucasus()
+    target_pos = Point(nautical_miles(120).meters, 0, terrain)
+    ingress_pos = Point(nautical_miles(25).meters, 0, terrain)
+    harm_c = SimpleNamespace(
+        name="AGM-88C HARM",
+        clsid="{B06DD79A-F21E-4EB9-BD9D-AB3844618C93}",
+        weapon_group=SimpleNamespace(type=WeaponType.ARM),
+    )
+    siaw = SimpleNamespace(
+        name="AGM-88J HARM",
+        clsid="{POBIT_F16V_SIAW}",
+        weapon_group=SimpleNamespace(type=WeaponType.ARM),
+    )
+
+    def _make_builder(weapon: Any, client_count: int) -> WaypointBuilder:
+        member = SimpleNamespace(loadout=SimpleNamespace(pylons={3: weapon}))
+        flight = SimpleNamespace(
+            flight_type=FlightType.SEAD,
+            client_count=client_count,
+            package=SimpleNamespace(waypoints=SimpleNamespace(ingress=ingress_pos)),
+            coalition=SimpleNamespace(
+                doctrine=ALL_DOCTRINES[0],
+                opponent=SimpleNamespace(threat_zone=None),
+                nav_mesh=None,
+                bullseye=None,
+                game=SimpleNamespace(
+                    settings=SimpleNamespace(sead_threat_buffer_min_distance=5)
+                ),
+            ),
+            is_helo=False,
+            iter_members=lambda: iter([member]),
+            any_member_has_weapon_of_type=lambda t: t is WeaponType.ARM,
+        )
+        return WaypointBuilder(cast(Any, flight))
+
+    tor_tgt = cast(
+        Any,
+        SimpleNamespace(
+            position=target_pos,
+            strike_targets=[SimpleNamespace(threat_range=nautical_miles(6.5))],
+        ),
+    )
+    sa10_tgt = cast(
+        Any,
+        SimpleNamespace(
+            position=target_pos,
+            strike_targets=[SimpleNamespace(threat_range=nautical_miles(40))],
+        ),
+    )
+
+    # AI-only SEAD with AGM-88C vs 6.5 nm Tor holds at max(6.5*1.15, 6.5+5, 10) = 11.5 nm.
+    ai_tor_pt = _make_builder(harm_c, client_count=0)._sead_search_point(tor_tgt)
+    ai_tor_nm = ai_tor_pt.distance_to_point(target_pos) / nautical_miles(1).meters
+    assert 11.4 <= ai_tor_nm <= 11.6
+
+    # AI-only SEAD with AGM-88C vs 40 nm SA-10 caps at arm_standoff * 0.95 = 42.75 nm.
+    ai_sa10_pt = _make_builder(harm_c, client_count=0)._sead_search_point(sa10_tgt)
+    ai_sa10_nm = ai_sa10_pt.distance_to_point(target_pos) / nautical_miles(1).meters
+    assert 42.6 <= ai_sa10_nm <= 42.9
+
+    # AI-only SEAD with AGM-88C vs 44 nm SAM (where 0.95*arm < max_threat < arm)
+    # must never drop inside the SAM's 44 nm lethal WEZ.
+    near_max_tgt = cast(
+        Any,
+        SimpleNamespace(
+            position=target_pos,
+            strike_targets=[SimpleNamespace(threat_range=nautical_miles(44))],
+        ),
+    )
+    ai_near_max_pt = _make_builder(harm_c, client_count=0)._sead_search_point(
+        near_max_tgt
+    )
+    ai_near_max_nm = (
+        ai_near_max_pt.distance_to_point(target_pos) / nautical_miles(1).meters
+    )
+    assert ai_near_max_nm >= 44.0 - 0.1
+
+    # Player SEAD with AGM-88J vs 6.5 nm Tor preserves full 75 * 0.85 = 63.75 nm standoff.
+    player_tor_pt = _make_builder(siaw, client_count=1)._sead_search_point(tor_tgt)
+    player_tor_nm = (
+        player_tor_pt.distance_to_point(target_pos) / nautical_miles(1).meters
+    )
+    assert 63.6 <= player_tor_nm <= 63.9

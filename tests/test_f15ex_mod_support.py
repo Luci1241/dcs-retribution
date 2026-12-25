@@ -1,5 +1,6 @@
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 import pytest
 from dcs.payloads import PayloadDirectories
@@ -456,5 +457,374 @@ def test_f16v_pobit_aim260a_weapon_yaml_and_payloads() -> None:
         dead = Loadout.default_for_task_and_aircraft(FlightType.DEAD, F_16C_50)
         assert dead.pylons[1] is not None and dead.pylons[1].clsid == clsid
         assert dead.pylons[9] is not None and dead.pylons[9].clsid == clsid
+    finally:
+        eject_f16v_pobit()
+
+
+def test_f16v_pobit_ai_vs_player_default_loadouts() -> None:
+    from dcs.planes import F_16C_50
+
+    from game.ato.flighttype import FlightType
+    from game.ato.loadouts import Loadout
+    from game.data.weapons import Pylon
+    from game.dcs.aircrafttype import AircraftType
+    from pydcs_extensions.f16v_pobit import eject_f16v_pobit, inject_f16v_pobit
+
+    f16 = AircraftType.named("F-16CM Fighting Falcon (Block 50)")
+    client_only_pobit_ag = {
+        "{POBIT_F16V_SIAW}",
+        "{F16V_BRU61_4*GBU53}",
+        "{POBIT_F16V_AGM158}",
+        "{POBIT_F16V_AGM84H}",
+        "{POBIT_F16V_AWW13}",
+    }
+    ai_ag_tasks = {
+        FlightType.SEAD: "Retribution SEAD (PoBit AI)",
+        FlightType.SEAD_ESCORT: "Retribution SEAD Escort (PoBit AI)",
+        FlightType.SEAD_SWEEP: "Retribution SEAD Sweep (PoBit AI)",
+        FlightType.DEAD: "Retribution DEAD (PoBit AI)",
+        FlightType.STRIKE: "Retribution Strike (PoBit AI)",
+        FlightType.OCA_AIRCRAFT: "Retribution OCA/Aircraft (PoBit AI)",
+        FlightType.BAI: "Retribution BAI (PoBit AI)",
+        FlightType.CAS: "Retribution CAS (PoBit AI)",
+        FlightType.ANTISHIP: "Retribution Anti-ship (PoBit AI)",
+        FlightType.ARMED_RECON: "Retribution CAS (PoBit AI)",
+    }
+    shared_pobit_tasks = (
+        FlightType.OCA_RUNWAY,
+        FlightType.BARCAP,
+        FlightType.TARCAP,
+        FlightType.ESCORT,
+        FlightType.SWEEP,
+        FlightType.INTERCEPTION,
+    )
+
+    try:
+        eject_f16v_pobit()
+        F_16C_50._payloads_loaded = False  # type: ignore[attr-defined]
+        inactive_names = {lo.name for lo in Loadout.iter_for_aircraft(f16)}
+        assert not any(n.endswith((" (PoBit)", " (PoBit AI)")) for n in inactive_names)
+        assert (
+            Loadout.default_for_task_and_aircraft(
+                FlightType.SEAD, F_16C_50, for_player=False
+            ).name
+            == "Retribution SEAD"
+        )
+        assert (
+            Loadout.default_for_task_and_aircraft(
+                FlightType.SEAD, F_16C_50, for_player=True
+            ).name
+            == "Retribution SEAD"
+        )
+
+        inject_f16v_pobit()
+        for task, expected_ai_name in ai_ag_tasks.items():
+            ai_lo = Loadout.default_for_task_and_aircraft(
+                task, F_16C_50, for_player=False
+            )
+            assert ai_lo.name == expected_ai_name, f"{task}: {ai_lo.name}"
+            for station, weapon in ai_lo.pylons.items():
+                assert weapon is not None
+                assert weapon.clsid not in client_only_pobit_ag, (
+                    f"{task} AI loadout leaked client-only {weapon.clsid} "
+                    f"on station {station}"
+                )
+                assert Pylon.for_aircraft(f16, station).can_equip(weapon), (
+                    f"{task} AI loadout incompatible {weapon.clsid} "
+                    f"on station {station}"
+                )
+            for station in (1, 9):
+                w = ai_lo.pylons.get(station)
+                assert w is not None and w.clsid == "{POBIT_F16V_AIM120C7}"
+            for station in (2, 8):
+                w = ai_lo.pylons.get(station)
+                assert w is not None and w.clsid == "{POBIT_F16V_AIM2000}"
+            assert (
+                ai_lo.pylons[13] is not None
+                and ai_lo.pylons[13].clsid == "{F16V_cft_03}"
+            )
+            assert (
+                ai_lo.pylons[14] is not None
+                and ai_lo.pylons[14].clsid == "{F16V_aux_02}"
+            )
+            assert (
+                ai_lo.pylons[15] is not None
+                and ai_lo.pylons[15].clsid == "{F16V_pids_plus_EWNS}"
+            )
+
+            player_lo = Loadout.default_for_task_and_aircraft(
+                task, F_16C_50, for_player=True
+            )
+            expected_player_name = (
+                "Retribution CAS (PoBit)"
+                if task is FlightType.ARMED_RECON
+                else f"Retribution {task.value} (PoBit)"
+            )
+            assert player_lo.name == expected_player_name
+
+        # A-A tasks and OCA/Runway (already stock GBU-31V3B) keep (PoBit) for both.
+        for task in shared_pobit_tasks:
+            ai_lo = Loadout.default_for_task_and_aircraft(
+                task, F_16C_50, for_player=False
+            )
+            player_lo = Loadout.default_for_task_and_aircraft(
+                task, F_16C_50, for_player=True
+            )
+            assert ai_lo.name == f"Retribution {task.value} (PoBit)"
+            assert player_lo.name == f"Retribution {task.value} (PoBit)"
+    finally:
+        eject_f16v_pobit()
+
+
+def test_flight_members_select_pobit_ai_vs_player_without_roster_attr() -> None:
+    from types import SimpleNamespace
+    from typing import Any, cast
+
+    from dcs.planes import F_16C_50
+
+    from game.ato.flightmembers import FlightMembers
+    from game.ato.flighttype import FlightType
+    from pydcs_extensions.f16v_pobit import eject_f16v_pobit, inject_f16v_pobit
+
+    try:
+        inject_f16v_pobit()
+        ai_pilot = SimpleNamespace(player=False, name="AI-1")
+        player_pilot = SimpleNamespace(player=True, name="Player-1")
+
+        def _make_flight(pilot: Any) -> Any:
+            squadron = SimpleNamespace(
+                aircraft=SimpleNamespace(
+                    variant_id="F-16CM Fighting Falcon (Block 50)"
+                ),
+                claim_available_pilot=lambda: pilot,
+                return_pilot=lambda _p: None,
+            )
+            return SimpleNamespace(
+                flight_type=FlightType.SEAD,
+                unit_type=SimpleNamespace(dcs_unit_type=F_16C_50),
+                package=SimpleNamespace(target=None),
+                squadron=squadron,
+            )
+
+        # FlightMembers.__init__ -> resize() (flight.roster is NOT set yet)
+        ai_members = FlightMembers(cast(Any, _make_flight(ai_pilot)), initial_size=1)
+        assert ai_members.members[0].loadout.name == "Retribution SEAD (PoBit AI)"
+
+        player_members = FlightMembers(
+            cast(Any, _make_flight(player_pilot)), initial_size=1
+        )
+        assert player_members.members[0].loadout.name == "Retribution SEAD (PoBit)"
+
+        # FlightMembers.from_roster() (flight.roster is NOT set yet)
+        ai_roster = SimpleNamespace(pilots=[ai_pilot], player_count=0)
+        ai_from_roster = FlightMembers.from_roster(
+            cast(Any, _make_flight(ai_pilot)), cast(Any, ai_roster)
+        )
+        assert ai_from_roster.members[0].loadout.name == "Retribution SEAD (PoBit AI)"
+
+        player_roster = SimpleNamespace(pilots=[player_pilot], player_count=1)
+        player_from_roster = FlightMembers.from_roster(
+            cast(Any, _make_flight(player_pilot)), cast(Any, player_roster)
+        )
+        assert player_from_roster.members[0].loadout.name == "Retribution SEAD (PoBit)"
+    finally:
+        eject_f16v_pobit()
+
+
+def test_general_settings_reconcile_pobit_loadout_on_player_toggle(
+    capsys: Any,
+) -> None:
+    from types import SimpleNamespace
+    from typing import Any, cast
+
+    from dcs.planes import F_16C_50
+
+    from game.ato.flighttype import FlightType
+    from game.ato.loadouts import Loadout
+    from pydcs_extensions.f16v_pobit import eject_f16v_pobit, inject_f16v_pobit
+    from qt_ui.windows.mission.flight.settings.QGeneralFlightSettingsTab import (
+        QGeneralFlightSettingsTab,
+    )
+
+    try:
+        inject_f16v_pobit()
+        ai_lo = Loadout.default_for_task_and_aircraft(
+            FlightType.SEAD, F_16C_50, for_player=False
+        )
+        rebound = {"count": 0}
+        member = SimpleNamespace(
+            is_player=False,
+            loadout=ai_lo,
+            tgp_laser_code=None,
+            release_tgp_laser_code=lambda: None,
+        )
+
+        class _FakeRoster:
+            def __init__(self, m: Any) -> None:
+                self.members = [m]
+
+            def use_same_loadout_for_all_members(self) -> None:
+                for m in self.members[1:]:
+                    m.loadout = self.members[0].loadout
+
+        flight = SimpleNamespace(
+            flight_type=FlightType.SEAD,
+            unit_type=SimpleNamespace(dcs_unit_type=F_16C_50),
+            package=SimpleNamespace(target=None),
+            coalition=SimpleNamespace(
+                game=SimpleNamespace(
+                    settings=SimpleNamespace(default_player_laser_code=None),
+                    laser_code_registry=None,
+                )
+            ),
+            use_same_loadout_for_all_members=True,
+            roster=_FakeRoster(member),
+            iter_members=lambda: iter([member]),
+            client_count=0,
+        )
+        payload_tab = SimpleNamespace(
+            property_editor=SimpleNamespace(build_props=lambda _f: None),
+            own_laser_code_info=SimpleNamespace(bind_to_selected_member=lambda: None),
+            weapon_laser_code_selector=SimpleNamespace(rebuild=lambda: None),
+            rebind_to_selected_member=lambda: rebound.__setitem__(
+                "count", rebound["count"] + 1
+            ),
+        )
+        tab = cast(
+            Any,
+            SimpleNamespace(
+                flight=cast(Any, flight),
+                payload_tab=cast(Any, payload_tab),
+            ),
+        )
+        tab._reconcile_pobit_loadout = (
+            lambda *_args: QGeneralFlightSettingsTab._reconcile_pobit_loadout(
+                tab, *_args
+            )
+        )
+
+        # AI -> Player swaps (PoBit AI) -> (PoBit)
+        member.is_player = True
+        flight.client_count = 1
+        QGeneralFlightSettingsTab.on_player_toggle(tab)
+        QGeneralFlightSettingsTab._reconcile_pobit_loadout(tab)
+        assert member.loadout.name == "Retribution SEAD (PoBit)"
+        assert rebound["count"] == 1
+
+        # Player -> AI swaps (PoBit) -> (PoBit AI)
+        member.is_player = False
+        flight.client_count = 0
+        QGeneralFlightSettingsTab.on_player_toggle(tab)
+        QGeneralFlightSettingsTab._reconcile_pobit_loadout(tab)
+        assert member.loadout.name == "Retribution SEAD (PoBit AI)"
+        assert rebound["count"] == 2
+
+        # Custom loadout is preserved untouched.
+        member.loadout = member.loadout.derive_custom("Custom")
+        member.is_player = True
+        flight.client_count = 1
+        QGeneralFlightSettingsTab.on_player_toggle(tab)
+        QGeneralFlightSettingsTab._reconcile_pobit_loadout(tab)
+        assert member.loadout.name == "Custom"
+        assert member.loadout.is_custom is True
+        assert rebound["count"] == 2
+        assert "AttributeError" not in capsys.readouterr().err
+    finally:
+        eject_f16v_pobit()
+
+
+def test_qflight_creator_player_toggle_updates_pobit_loadout(
+    capsys: Any,
+) -> None:
+    from types import SimpleNamespace
+    from typing import Any, cast
+
+    from PySide6.QtWidgets import QApplication, QComboBox
+    from dcs.planes import F_16C_50
+
+    from game.ato.flighttype import FlightType
+    from game.ato.loadouts import Loadout
+    from pydcs_extensions.f16v_pobit import eject_f16v_pobit, inject_f16v_pobit
+    from qt_ui.windows.mission.flight.QFlightCreator import QFlightCreator
+
+    app = QApplication.instance() or QApplication([])
+    assert app is not None
+
+    try:
+        inject_f16v_pobit()
+        creator = cast(Any, SimpleNamespace())
+        creator._is_player_flight = lambda: QFlightCreator._is_player_flight(creator)
+        creator._select_default_loadout = (
+            lambda **kw: QFlightCreator._select_default_loadout(creator, **kw)
+        )
+        loadout_combo = QComboBox()
+        start_combo = QComboBox()
+        start_combo.addItem("Cold")
+        start_combo.addItem("Warm")
+
+        ai_lo = Loadout.default_for_task_and_aircraft(
+            FlightType.SEAD, F_16C_50, for_player=False
+        )
+        player_lo = Loadout.default_for_task_and_aircraft(
+            FlightType.SEAD, F_16C_50, for_player=True
+        )
+        loadout_combo.addItem(player_lo.name, player_lo)
+        loadout_combo.addItem(ai_lo.name, ai_lo)
+
+        roster = SimpleNamespace(player_count=0)
+        creator.loadout_selector = cast(Any, loadout_combo)
+        creator.start_type = start_combo
+        creator.task_selector = cast(
+            Any, SimpleNamespace(currentData=lambda: FlightType.SEAD)
+        )
+        creator.aircraft_selector = cast(
+            Any,
+            SimpleNamespace(
+                currentData=lambda: SimpleNamespace(
+                    dcs_unit_type=F_16C_50, helicopter=False
+                )
+            ),
+        )
+        creator.squadron_selector = cast(Any, SimpleNamespace(currentData=lambda: None))
+        creator.roster_editor = cast(Any, SimpleNamespace(roster=roster))
+        creator.game = cast(
+            Any,
+            SimpleNamespace(
+                settings=SimpleNamespace(
+                    default_start_type=SimpleNamespace(value="Cold"),
+                    default_start_type_client=SimpleNamespace(value="Warm"),
+                )
+            ),
+        )
+        creator._loadout_manually_edited = False
+        reset_calls = {"count": 0}
+        creator._reset_standoff_from_loadout = lambda: reset_calls.__setitem__(
+            "count", reset_calls["count"] + 1
+        )
+
+        QFlightCreator.on_pilot_selected(creator)
+        assert loadout_combo.currentText() == "Retribution SEAD (PoBit AI)"
+        assert reset_calls["count"] == 1
+
+        roster.player_count = 1
+        QFlightCreator.on_pilot_selected(creator)
+        assert loadout_combo.currentText() == "Retribution SEAD (PoBit)"
+        assert reset_calls["count"] == 2
+
+        # Re-running with the same player state (same loadout index) does NOT reset standoff.
+        QFlightCreator.on_pilot_selected(creator)
+        assert loadout_combo.currentText() == "Retribution SEAD (PoBit)"
+        assert reset_calls["count"] == 2
+
+        # Once user manually picks a loadout, toggling pilot preserves their choice.
+        QFlightCreator._on_loadout_changed(creator, 1)
+        loadout_combo.setCurrentIndex(1)
+        roster.player_count = 0
+        QFlightCreator.on_pilot_selected(creator)
+        assert loadout_combo.currentText() == "Retribution SEAD (PoBit AI)"
+        roster.player_count = 1
+        QFlightCreator.on_pilot_selected(creator)
+        assert loadout_combo.currentText() == "Retribution SEAD (PoBit AI)"
+        assert "AttributeError" not in capsys.readouterr().err
     finally:
         eject_f16v_pobit()

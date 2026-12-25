@@ -109,6 +109,7 @@ class QFlightCreator(QDialog):
             LoadoutDelegate(self.loadout_selector, self.aircraft_selector.currentData)
         )
         self._standoff_manually_edited: bool = False
+        self._loadout_manually_edited: bool = False
         self.standoff_spinner = QSpinBox()
         self.standoff_spinner.setRange(0, 150)
         self.standoff_spinner.setSingleStep(5)
@@ -375,6 +376,8 @@ class QFlightCreator(QDialog):
             start_type = self.game.settings.default_start_type
 
         self.start_type.setCurrentText(start_type.value)
+        if not self._loadout_manually_edited:
+            self._select_default_loadout()
 
     def current_loadout(self) -> Loadout:
         loadout = self.loadout_selector.current_loadout()
@@ -427,6 +430,7 @@ class QFlightCreator(QDialog):
         self._update_standoff_hint()
 
     def _on_loadout_changed(self, _index: int) -> None:
+        self._loadout_manually_edited = True
         self._reset_standoff_from_loadout()
 
     def _on_standoff_edited(self, value: int) -> None:
@@ -454,7 +458,33 @@ class QFlightCreator(QDialog):
             self.standoff_hint.setText(f"<small>{mode}</small>")
             self.standoff_hint.setToolTip(f"{mode} ingress standoff.")
 
+    def _is_player_flight(self) -> bool:
+        roster_editor = getattr(self, "roster_editor", None)
+        roster = roster_editor.roster if roster_editor is not None else None
+        return bool(roster is not None and roster.player_count > 0)
+
+    def _select_default_loadout(self, *, force_reset_standoff: bool = False) -> None:
+        ac_type = self.aircraft_selector.currentData()
+        if ac_type is None or not self.loadout_selector.isEnabled():
+            return
+        prev_index = self.loadout_selector.currentIndex()
+        changed = False
+        with block_signals(self.loadout_selector):
+            for loadout_name in Loadout.default_loadout_names_for(
+                self.task_selector.currentData(),
+                ac_type.dcs_unit_type,
+                for_player=self._is_player_flight(),
+            ):
+                index = self.loadout_selector.findText(loadout_name)
+                if index != -1:
+                    self.loadout_selector.setCurrentIndex(index)
+                    changed = index != prev_index
+                    break
+        if force_reset_standoff or changed:
+            self._reset_standoff_from_loadout()
+
     def _init_loadout_selector(self):
+        self._loadout_manually_edited = False
         with block_signals(self.loadout_selector):
             self.loadout_selector.clear()
             ac_type = self.aircraft_selector.currentData()
@@ -472,14 +502,7 @@ class QFlightCreator(QDialog):
             self.loadout_selector.setDisabled(False)
             for loadout in loadouts:
                 self.loadout_selector.addItem(loadout.name, loadout)
-            for loadout_name in Loadout.default_loadout_names_for(
-                self.task_selector.currentData(), ac_type.dcs_unit_type
-            ):
-                index = self.loadout_selector.findText(loadout_name)
-                if index != -1:
-                    self.loadout_selector.setCurrentIndex(index)
-                    break
-        self._reset_standoff_from_loadout()
+        self._select_default_loadout(force_reset_standoff=True)
 
 
 class LoadoutDelegate(QStyledItemDelegate):

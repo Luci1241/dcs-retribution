@@ -32,7 +32,7 @@ class FlightMembers(IFlightRoster):
     @staticmethod
     def from_roster(flight: Flight, roster: FlightRoster) -> FlightMembers:
         members = FlightMembers(flight)
-        loadout = Loadout.default_for(flight)
+        loadout = Loadout.default_for(flight, for_player=roster.player_count > 0)
         if flight.squadron.aircraft.variant_id == "F-15I Ra'am":
             loadout.pylons[16] = Weapon.with_clsid("{IDF_MODS_PROJECT_F-15I_Raam_Dome}")
         members.members = [FlightMember(p, loadout) for p in roster.pilots]
@@ -57,6 +57,8 @@ class FlightMembers(IFlightRoster):
         return len([m for m in self.members if m.pilot is None])
 
     def resize(self, new_size: int, skip_default_loadout: bool = False) -> None:
+        if new_size == self.max_size:
+            return
         if self.max_size > new_size:
             for member in self.members[new_size:]:
                 if (pilot := member.pilot) is not None:
@@ -67,17 +69,26 @@ class FlightMembers(IFlightRoster):
             return
         if self.max_size:
             loadout = self.members[0].loadout.clone()
-        elif skip_default_loadout:
-            loadout = Loadout.empty_loadout()
+            claimed_pilots = [
+                self.flight.squadron.claim_available_pilot()
+                for _ in range(new_size - self.max_size)
+            ]
         else:
-            loadout = Loadout.default_for(self.flight)
+            claimed_pilots = [
+                self.flight.squadron.claim_available_pilot() for _ in range(new_size)
+            ]
+            if skip_default_loadout:
+                loadout = Loadout.empty_loadout()
+            else:
+                has_player = any(p is not None and p.player for p in claimed_pilots)
+                loadout = Loadout.default_for(self.flight, for_player=has_player)
         if (
             not skip_default_loadout
             and self.flight.squadron.aircraft.variant_id == "F-15I Ra'am"
         ):
             loadout.pylons[16] = Weapon.with_clsid("{IDF_MODS_PROJECT_F-15I_Raam_Dome}")
-        for _ in range(new_size - self.max_size):
-            member = FlightMember(self.flight.squadron.claim_available_pilot(), loadout)
+        for pilot in claimed_pilots:
+            member = FlightMember(pilot, loadout)
             member.use_custom_loadout = loadout.is_custom
             self.members.append(member)
 

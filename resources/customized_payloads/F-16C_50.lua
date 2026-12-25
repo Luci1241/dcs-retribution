@@ -1808,6 +1808,645 @@ local unitPayloads = {
 				[1] = 30,
 			},
 		},
+		[31] = {
+			["displayName"] = "Retribution SEAD (PoBit AI)",
+			["name"] = "Retribution SEAD (PoBit AI)",
+			["pylons"] = {
+				[1] = {
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
+					["num"] = 1,
+				},
+				[2] = {
+					["CLSID"] = "{POBIT_F16V_AIM2000}",
+					["num"] = 2,
+				},
+				[3] = {
+					["CLSID"] = "{B06DD79A-F21E-4EB9-BD9D-AB3844618C93}",
+					["num"] = 3,
+				},
+				[4] = {
+					["CLSID"] = "{B06DD79A-F21E-4EB9-BD9D-AB3844618C93}",
+					["num"] = 4,
+				},
+				[5] = {
+					["CLSID"] = "{8A0BE8AE-58D4-4572-9263-3144C0D06364}",
+					["num"] = 5,
+				},
+				[6] = {
+					["CLSID"] = "{B06DD79A-F21E-4EB9-BD9D-AB3844618C93}",
+					["num"] = 6,
+				},
+				[7] = {
+					["CLSID"] = "{B06DD79A-F21E-4EB9-BD9D-AB3844618C93}",
+					["num"] = 7,
+				},
+				[8] = {
+					["CLSID"] = "{POBIT_F16V_AIM2000}",
+					["num"] = 8,
+				},
+				[9] = {
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
+					["num"] = 9,
+				},
+				[10] = {
+					["CLSID"] = "{AN_ASQ_213}",
+					["num"] = 10,
+				},
+				[11] = {
+					["CLSID"] = "{AN_AAQ_33}",
+					["num"] = 11,
+				},
+				[12] = {
+					["CLSID"] = "{F16V_cft_03}",
+					["num"] = 13,
+				},
+				[13] = {
+					["CLSID"] = "{F16V_aux_02}",
+					["num"] = 14,
+				},
+				[14] = {
+					["CLSID"] = "{F16V_pids_plus_EWNS}",
+					["num"] = 15,
+					["settings"] = {
+						["F16V_PIDS_L_CHAFF"] = 60,
+						["F16V_PIDS_L_FLARE"] = 30,
+						["F16V_PIDS_R_CHAFF"] = 30,
+						["F16V_PIDS_R_FLARE"] = 60,
+					},
+				},
+			},
+			["tasks"] = {
+				[1] = 29,
+			},
+		},
+		[32] = {
+			["displayName"] = "Retribution SEAD Escort (PoBit AI)",
+			["name"] = "Retribution SEAD Escort (PoBit AI)",
+			["pylons"] = {
+				[1] = {
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
+					["num"] = 1,
+				},
+				[2] = {
+					["CLSID"] = "{POBIT_F16V_AIM2000}",
+					["num"] = 2,
+				},
+				[3] = {
+					["CLSID"] = "{B06DD79A-F21E-4EB9-BD9D-AB3844618C93}",
+					["num"] = 3,
+				},
+				[4] = {
+					["CLSID"] = "{F376DBEE-4CAE-41BA-ADD9-B2910AC95DEC}",
+					["num"] = 4,
+				},
+				[5] = {
+					["CLSID"] = "{8A0BE8AE-58D4-4572-9263-3144C0D06364}",
+					["num"] = 5,
+				},
+				[6] = {
+					["CLSID"] = "{F376DBEE-4CAE-41BA-ADD9-B2910AC95DEC}",
+					["num"] = 6,
+				},
+				[7] = {
+					["CLSID"] = "{B06DD79A-F21E-4EB9-BD9D-AB3844618C93}",
+					["num"] = 7,
+				},
+				[8] = {
+					["CLSID"] = "{POBIT_F16V_AIM2000}",
+					["num"] = 8,
+				},
+				[9] = {
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
+					["num"] = 9,
+				},
+				[10] = {
+					["CLSID"] = "{AN_ASQ_213}",
+					["num"] = 10,
+				},
+				[11] = {
+					["CLSID"] = "{AN_AAQ_33}",
+					["num"] = 11,
+				},
+				[12] = {
+					["CLSID"] = "{F16V_cft_03}",
+					["num"] = 13,
+				},
+				[13] = {
+					["CLSID"] = "{F16V_aux_02}",
+					["num"] = 14,
+				},
+				[14] = {
+					["CLSID"] = "{F16V_pids_plus_EWNS}",
+					["num"] = 15,
+					["settings"] = {
+						["F16V_PIDS_L_CHAFF"] = 60,
+						["F16V_PIDS_L_FLARE"] = 30,
+						["F16V_PIDS_R_CHAFF"] = 30,
+						["F16V_PIDS_R_FLARE"] = 60,
+					},
+				},
+			},
+			["tasks"] = {
+				[1] = 29,
+			},
+		},
+		[33] = {
+			["displayName"] = "Retribution SEAD Sweep (PoBit AI)",
+			["name"] = "Retribution SEAD Sweep (PoBit AI)",
+			["pylons"] = {
+				[1] = {
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
+					["num"] = 1,
+				},
+				[2] = {
+					["CLSID"] = "{POBIT_F16V_AIM2000}",
+					["num"] = 2,
+				},
+				[3] = {
+					["CLSID"] = "{B06DD79A-F21E-4EB9-BD9D-AB3844618C93}",
+					["num"] = 3,
+				},
+				[4] = {
+					["CLSID"] = "{B06DD79A-F21E-4EB9-BD9D-AB3844618C93}",
+					["num"] = 4,
+				},
+				[5] = {
+					["CLSID"] = "{8A0BE8AE-58D4-4572-9263-3144C0D06364}",
+					["num"] = 5,
+				},
+				[6] = {
+					["CLSID"] = "{B06DD79A-F21E-4EB9-BD9D-AB3844618C93}",
+					["num"] = 6,
+				},
+				[7] = {
+					["CLSID"] = "{B06DD79A-F21E-4EB9-BD9D-AB3844618C93}",
+					["num"] = 7,
+				},
+				[8] = {
+					["CLSID"] = "{POBIT_F16V_AIM2000}",
+					["num"] = 8,
+				},
+				[9] = {
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
+					["num"] = 9,
+				},
+				[10] = {
+					["CLSID"] = "{AN_ASQ_213}",
+					["num"] = 10,
+				},
+				[11] = {
+					["CLSID"] = "{AN_AAQ_33}",
+					["num"] = 11,
+				},
+				[12] = {
+					["CLSID"] = "{F16V_cft_03}",
+					["num"] = 13,
+				},
+				[13] = {
+					["CLSID"] = "{F16V_aux_02}",
+					["num"] = 14,
+				},
+				[14] = {
+					["CLSID"] = "{F16V_pids_plus_EWNS}",
+					["num"] = 15,
+					["settings"] = {
+						["F16V_PIDS_L_CHAFF"] = 60,
+						["F16V_PIDS_L_FLARE"] = 30,
+						["F16V_PIDS_R_CHAFF"] = 30,
+						["F16V_PIDS_R_FLARE"] = 60,
+					},
+				},
+			},
+			["tasks"] = {
+				[1] = 29,
+			},
+		},
+		[34] = {
+			["displayName"] = "Retribution DEAD (PoBit AI)",
+			["name"] = "Retribution DEAD (PoBit AI)",
+			["pylons"] = {
+				[1] = {
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
+					["num"] = 1,
+				},
+				[2] = {
+					["CLSID"] = "{POBIT_F16V_AIM2000}",
+					["num"] = 2,
+				},
+				[3] = {
+					["CLSID"] = "{BRU57_2*AGM-154A}",
+					["num"] = 3,
+				},
+				[4] = {
+					["CLSID"] = "{B06DD79A-F21E-4EB9-BD9D-AB3844618C93}",
+					["num"] = 4,
+				},
+				[5] = {
+					["CLSID"] = "{8A0BE8AE-58D4-4572-9263-3144C0D06364}",
+					["num"] = 5,
+				},
+				[6] = {
+					["CLSID"] = "{B06DD79A-F21E-4EB9-BD9D-AB3844618C93}",
+					["num"] = 6,
+				},
+				[7] = {
+					["CLSID"] = "{BRU57_2*AGM-154A}",
+					["num"] = 7,
+				},
+				[8] = {
+					["CLSID"] = "{POBIT_F16V_AIM2000}",
+					["num"] = 8,
+				},
+				[9] = {
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
+					["num"] = 9,
+				},
+				[10] = {
+					["CLSID"] = "{AN_ASQ_213}",
+					["num"] = 10,
+				},
+				[11] = {
+					["CLSID"] = "{AN_AAQ_33}",
+					["num"] = 11,
+				},
+				[12] = {
+					["CLSID"] = "{F16V_cft_03}",
+					["num"] = 13,
+				},
+				[13] = {
+					["CLSID"] = "{F16V_aux_02}",
+					["num"] = 14,
+				},
+				[14] = {
+					["CLSID"] = "{F16V_pids_plus_EWNS}",
+					["num"] = 15,
+					["settings"] = {
+						["F16V_PIDS_L_CHAFF"] = 60,
+						["F16V_PIDS_L_FLARE"] = 30,
+						["F16V_PIDS_R_CHAFF"] = 30,
+						["F16V_PIDS_R_FLARE"] = 60,
+					},
+				},
+			},
+			["tasks"] = {
+				[1] = 29,
+			},
+		},
+		[35] = {
+			["displayName"] = "Retribution Strike (PoBit AI)",
+			["name"] = "Retribution Strike (PoBit AI)",
+			["pylons"] = {
+				[1] = {
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
+					["num"] = 1,
+				},
+				[2] = {
+					["CLSID"] = "{POBIT_F16V_AIM2000}",
+					["num"] = 2,
+				},
+				[3] = {
+					["CLSID"] = "{GBU-31V3B}",
+					["num"] = 3,
+				},
+				[4] = {
+					["CLSID"] = "{F376DBEE-4CAE-41BA-ADD9-B2910AC95DEC}",
+					["num"] = 4,
+				},
+				[5] = {
+					["CLSID"] = "{8A0BE8AE-58D4-4572-9263-3144C0D06364}",
+					["num"] = 5,
+				},
+				[6] = {
+					["CLSID"] = "{F376DBEE-4CAE-41BA-ADD9-B2910AC95DEC}",
+					["num"] = 6,
+				},
+				[7] = {
+					["CLSID"] = "{GBU-31V3B}",
+					["num"] = 7,
+				},
+				[8] = {
+					["CLSID"] = "{POBIT_F16V_AIM2000}",
+					["num"] = 8,
+				},
+				[9] = {
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
+					["num"] = 9,
+				},
+				[10] = {
+					["CLSID"] = "{AN_ASQ_213}",
+					["num"] = 10,
+				},
+				[11] = {
+					["CLSID"] = "{AN_AAQ_33}",
+					["num"] = 11,
+				},
+				[12] = {
+					["CLSID"] = "{F16V_cft_03}",
+					["num"] = 13,
+				},
+				[13] = {
+					["CLSID"] = "{F16V_aux_02}",
+					["num"] = 14,
+				},
+				[14] = {
+					["CLSID"] = "{F16V_pids_plus_EWNS}",
+					["num"] = 15,
+					["settings"] = {
+						["F16V_PIDS_L_CHAFF"] = 60,
+						["F16V_PIDS_L_FLARE"] = 30,
+						["F16V_PIDS_R_CHAFF"] = 30,
+						["F16V_PIDS_R_FLARE"] = 60,
+					},
+				},
+			},
+			["tasks"] = {
+				[1] = 32,
+			},
+		},
+		[36] = {
+			["displayName"] = "Retribution OCA/Aircraft (PoBit AI)",
+			["name"] = "Retribution OCA/Aircraft (PoBit AI)",
+			["pylons"] = {
+				[1] = {
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
+					["num"] = 1,
+				},
+				[2] = {
+					["CLSID"] = "{POBIT_F16V_AIM2000}",
+					["num"] = 2,
+				},
+				[3] = {
+					["CLSID"] = "{BRU57_2*GBU-38}",
+					["num"] = 3,
+				},
+				[4] = {
+					["CLSID"] = "{F376DBEE-4CAE-41BA-ADD9-B2910AC95DEC}",
+					["num"] = 4,
+				},
+				[5] = {
+					["CLSID"] = "{8A0BE8AE-58D4-4572-9263-3144C0D06364}",
+					["num"] = 5,
+				},
+				[6] = {
+					["CLSID"] = "{F376DBEE-4CAE-41BA-ADD9-B2910AC95DEC}",
+					["num"] = 6,
+				},
+				[7] = {
+					["CLSID"] = "{BRU57_2*GBU-38}",
+					["num"] = 7,
+				},
+				[8] = {
+					["CLSID"] = "{POBIT_F16V_AIM2000}",
+					["num"] = 8,
+				},
+				[9] = {
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
+					["num"] = 9,
+				},
+				[10] = {
+					["CLSID"] = "{AN_ASQ_213}",
+					["num"] = 10,
+				},
+				[11] = {
+					["CLSID"] = "{AN_AAQ_33}",
+					["num"] = 11,
+				},
+				[12] = {
+					["CLSID"] = "{F16V_cft_03}",
+					["num"] = 13,
+				},
+				[13] = {
+					["CLSID"] = "{F16V_aux_02}",
+					["num"] = 14,
+				},
+				[14] = {
+					["CLSID"] = "{F16V_pids_plus_EWNS}",
+					["num"] = 15,
+					["settings"] = {
+						["F16V_PIDS_L_CHAFF"] = 60,
+						["F16V_PIDS_L_FLARE"] = 30,
+						["F16V_PIDS_R_CHAFF"] = 30,
+						["F16V_PIDS_R_FLARE"] = 60,
+					},
+				},
+			},
+			["tasks"] = {
+				[1] = 31,
+			},
+		},
+		[37] = {
+			["displayName"] = "Retribution BAI (PoBit AI)",
+			["name"] = "Retribution BAI (PoBit AI)",
+			["pylons"] = {
+				[1] = {
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
+					["num"] = 1,
+				},
+				[2] = {
+					["CLSID"] = "{POBIT_F16V_AIM2000}",
+					["num"] = 2,
+				},
+				[3] = {
+					["CLSID"] = "{BRU57_2*CBU-105}",
+					["num"] = 3,
+				},
+				[4] = {
+					["CLSID"] = "{F376DBEE-4CAE-41BA-ADD9-B2910AC95DEC}",
+					["num"] = 4,
+				},
+				[5] = {
+					["CLSID"] = "{8A0BE8AE-58D4-4572-9263-3144C0D06364}",
+					["num"] = 5,
+				},
+				[6] = {
+					["CLSID"] = "{F376DBEE-4CAE-41BA-ADD9-B2910AC95DEC}",
+					["num"] = 6,
+				},
+				[7] = {
+					["CLSID"] = "{BRU57_2*CBU-105}",
+					["num"] = 7,
+				},
+				[8] = {
+					["CLSID"] = "{POBIT_F16V_AIM2000}",
+					["num"] = 8,
+				},
+				[9] = {
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
+					["num"] = 9,
+				},
+				[10] = {
+					["CLSID"] = "{AN_ASQ_213}",
+					["num"] = 10,
+				},
+				[11] = {
+					["CLSID"] = "{AN_AAQ_33}",
+					["num"] = 11,
+				},
+				[12] = {
+					["CLSID"] = "{F16V_cft_03}",
+					["num"] = 13,
+				},
+				[13] = {
+					["CLSID"] = "{F16V_aux_02}",
+					["num"] = 14,
+				},
+				[14] = {
+					["CLSID"] = "{F16V_pids_plus_EWNS}",
+					["num"] = 15,
+					["settings"] = {
+						["F16V_PIDS_L_CHAFF"] = 60,
+						["F16V_PIDS_L_FLARE"] = 30,
+						["F16V_PIDS_R_CHAFF"] = 30,
+						["F16V_PIDS_R_FLARE"] = 60,
+					},
+				},
+			},
+			["tasks"] = {
+				[1] = 31,
+			},
+		},
+		[38] = {
+			["displayName"] = "Retribution CAS (PoBit AI)",
+			["name"] = "Retribution CAS (PoBit AI)",
+			["pylons"] = {
+				[1] = {
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
+					["num"] = 1,
+				},
+				[2] = {
+					["CLSID"] = "{POBIT_F16V_AIM2000}",
+					["num"] = 2,
+				},
+				[3] = {
+					["CLSID"] = "{DAC53A2F-79CA-42FF-A77A-F5649B601308}",
+					["num"] = 3,
+				},
+				[4] = {
+					["CLSID"] = "{F376DBEE-4CAE-41BA-ADD9-B2910AC95DEC}",
+					["num"] = 4,
+				},
+				[5] = {
+					["CLSID"] = "{8A0BE8AE-58D4-4572-9263-3144C0D06364}",
+					["num"] = 5,
+				},
+				[6] = {
+					["CLSID"] = "{F376DBEE-4CAE-41BA-ADD9-B2910AC95DEC}",
+					["num"] = 6,
+				},
+				[7] = {
+					["CLSID"] = "{DAC53A2F-79CA-42FF-A77A-F5649B601308}",
+					["num"] = 7,
+				},
+				[8] = {
+					["CLSID"] = "{POBIT_F16V_AIM2000}",
+					["num"] = 8,
+				},
+				[9] = {
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
+					["num"] = 9,
+				},
+				[10] = {
+					["CLSID"] = "{AN_ASQ_213}",
+					["num"] = 10,
+				},
+				[11] = {
+					["CLSID"] = "{AN_AAQ_33}",
+					["num"] = 11,
+				},
+				[12] = {
+					["CLSID"] = "{F16V_cft_03}",
+					["num"] = 13,
+				},
+				[13] = {
+					["CLSID"] = "{F16V_aux_02}",
+					["num"] = 14,
+				},
+				[14] = {
+					["CLSID"] = "{F16V_pids_plus_EWNS}",
+					["num"] = 15,
+					["settings"] = {
+						["F16V_PIDS_L_CHAFF"] = 60,
+						["F16V_PIDS_L_FLARE"] = 30,
+						["F16V_PIDS_R_CHAFF"] = 30,
+						["F16V_PIDS_R_FLARE"] = 60,
+					},
+				},
+			},
+			["tasks"] = {
+				[1] = 31,
+			},
+		},
+		[39] = {
+			["displayName"] = "Retribution Anti-ship (PoBit AI)",
+			["name"] = "Retribution Anti-ship (PoBit AI)",
+			["pylons"] = {
+				[1] = {
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
+					["num"] = 1,
+				},
+				[2] = {
+					["CLSID"] = "{POBIT_F16V_AIM2000}",
+					["num"] = 2,
+				},
+				[3] = {
+					["CLSID"] = "{BRU57_2*AGM-154A}",
+					["num"] = 3,
+				},
+				[4] = {
+					["CLSID"] = "{F376DBEE-4CAE-41BA-ADD9-B2910AC95DEC}",
+					["num"] = 4,
+				},
+				[5] = {
+					["CLSID"] = "{8A0BE8AE-58D4-4572-9263-3144C0D06364}",
+					["num"] = 5,
+				},
+				[6] = {
+					["CLSID"] = "{F376DBEE-4CAE-41BA-ADD9-B2910AC95DEC}",
+					["num"] = 6,
+				},
+				[7] = {
+					["CLSID"] = "{BRU57_2*AGM-154A}",
+					["num"] = 7,
+				},
+				[8] = {
+					["CLSID"] = "{POBIT_F16V_AIM2000}",
+					["num"] = 8,
+				},
+				[9] = {
+					["CLSID"] = "{POBIT_F16V_AIM120C7}",
+					["num"] = 9,
+				},
+				[10] = {
+					["CLSID"] = "{AN_ASQ_213}",
+					["num"] = 10,
+				},
+				[11] = {
+					["CLSID"] = "{AN_AAQ_33}",
+					["num"] = 11,
+				},
+				[12] = {
+					["CLSID"] = "{F16V_cft_03}",
+					["num"] = 13,
+				},
+				[13] = {
+					["CLSID"] = "{F16V_aux_02}",
+					["num"] = 14,
+				},
+				[14] = {
+					["CLSID"] = "{F16V_pids_plus_EWNS}",
+					["num"] = 15,
+					["settings"] = {
+						["F16V_PIDS_L_CHAFF"] = 60,
+						["F16V_PIDS_L_FLARE"] = 30,
+						["F16V_PIDS_R_CHAFF"] = 30,
+						["F16V_PIDS_R_FLARE"] = 60,
+					},
+				},
+			},
+			["tasks"] = {
+				[1] = 30,
+			},
+		},
 	},
 	["unitType"] = "F-16C_50",
 }
