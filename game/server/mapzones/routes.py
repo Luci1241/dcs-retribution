@@ -5,7 +5,6 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from game import Game
 from game.server import GameContext
 from .models import MapZonesJs, ThreatZoneContainerJs, UnculledZoneJs
-from ..leaflet import ShapelyUtil
 
 router: APIRouter = APIRouter(prefix="/map-zones")
 
@@ -26,15 +25,10 @@ def get_terrain(game: Game = Depends(GameContext.require)) -> MapZonesJs:
         )
         return MapZonesJs.empty()
 
-    zones = game.theater.landmap
-    if zones is None:
+    if game.theater.landmap is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
 
-    return MapZonesJs(
-        inclusion=ShapelyUtil.polys_to_leaflet(zones.inclusion_zones, game.theater),
-        exclusion=ShapelyUtil.polys_to_leaflet(zones.exclusion_zones, game.theater),
-        sea=ShapelyUtil.polys_to_leaflet(zones.sea_zones, game.theater),
-    )
+    return MapZonesJs.from_game(game)
 
 
 @router.get(

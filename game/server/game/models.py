@@ -47,11 +47,11 @@ class GameJs(BaseModel):
             front_lines=FrontLineJs.all_in_game(game),
             flights=FlightJs.all_in_game(game, with_waypoints=True),
             iads_network=IadsNetworkJs.from_network(game.theater.iads_network),
-            threat_zones=ThreatZoneContainerJs.for_game(game),
-            navmeshes=NavMeshesJs.from_game(game),
+            threat_zones=ThreatZoneContainerJs.empty(),
+            navmeshes=NavMeshesJs.empty(),
             map_center=LeafletPoint.from_latlng(
                 game.theater.terrain.map_view_default.position.latlng()
             ),
             unculled_zones=UnculledZoneJs.from_game(game),
-            map_zones=MapZonesJs.from_game(game),
+            map_zones=MapZonesJs.empty(),
         )

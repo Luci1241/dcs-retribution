@@ -26,6 +26,7 @@ class GameUpdateEvents:
     updated_flight_positions: list[tuple[Flight, Point]] = field(default_factory=list)
     navmesh_updates: dict[Player, NavMesh] = field(default_factory=dict)
     unculled_zones_updated: list[Point] = field(default_factory=list)
+    unculled_zones_changed: bool = False
     threat_zones_updated: dict[Player, ThreatZones] = field(default_factory=dict)
     new_flights: set[Flight] = field(default_factory=set)
     updated_flights: set[Flight] = field(default_factory=set)
@@ -76,6 +77,7 @@ class GameUpdateEvents:
 
     def update_unculled_zones(self, zones: list[Point]) -> GameUpdateEvents:
         self.unculled_zones_updated = zones
+        self.unculled_zones_changed = True
         return self
 
     def update_threat_zones(

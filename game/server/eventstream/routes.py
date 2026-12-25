@@ -1,7 +1,6 @@
 from asyncio import wait, tasks
 
 from fastapi import APIRouter, WebSocket
-from fastapi.encoders import jsonable_encoder
 
 from .eventstream import EventStream
 from .models import GameUpdateEventsJs
@@ -28,11 +27,13 @@ class ConnectionManager:
         self.active_connections.remove(websocket)
 
     async def broadcast(self, events: GameUpdateEventsJs) -> None:
-        futures = []
-        for connection in self.active_connections:
-            futures.append(
-                tasks.create_task(connection.send_json(jsonable_encoder(events)))
-            )
+        if not self.active_connections:
+            return
+        payload = events.model_dump_json()
+        futures = [
+            tasks.create_task(connection.send_text(payload))
+            for connection in list(self.active_connections)
+        ]
         await wait(futures)
 
 

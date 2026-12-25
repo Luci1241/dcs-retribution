@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Union
 
-from dcs import Point
+import numpy as np
 from dcs.mapping import LatLng
 from pydantic import BaseModel
 from shapely.geometry import LineString, MultiLineString, MultiPolygon, Polygon
@@ -44,11 +44,10 @@ class ShapelyUtil:
     def poly_to_leaflet(cls, poly: Polygon, theater: ConflictTheater) -> LeafletPoly:
         if poly.is_empty:
             return []
-        try:
-            lines = poly.boundary.geoms
-        except AttributeError:
-            lines = [poly.boundary]
-        return cls.lines_to_leaflet(MultiLineString(lines), theater)
+        boundary = poly.boundary
+        if isinstance(boundary, MultiLineString):
+            return [cls.line_to_leaflet(line, theater) for line in boundary.geoms]
+        return [cls.line_to_leaflet(boundary, theater)]
 
     @classmethod
     def polys_to_leaflet(
@@ -62,9 +61,22 @@ class ShapelyUtil:
 
     @classmethod
     def line_to_leaflet(cls, line: LineString, theater: ConflictTheater) -> LeafletLine:
+        coords = np.asarray(line.coords, dtype=np.float64)
+        if coords.size == 0:
+            return []
+        transformer = getattr(theater.terrain, "_point_to_ll_transformer", None)
+        if transformer is not None:
+            lats, lngs = transformer.transform(coords[:, 0], coords[:, 1])
+            construct = LeafletPoint.model_construct
+            return [
+                construct(lat=float(lat), lng=float(lng))
+                for lat, lng in zip(lats, lngs)
+            ]
+        from dcs import Point
+
         return [
-            cls.latlng_to_leaflet(Point(x, y, theater.terrain).latlng())
-            for x, y in line.coords
+            cls.latlng_to_leaflet(Point(float(x), float(y), theater.terrain).latlng())
+            for x, y in coords
         ]
 
     @classmethod

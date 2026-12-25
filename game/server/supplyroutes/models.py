@@ -74,7 +74,12 @@ class SupplyRouteJs(BaseModel):
 
     @staticmethod
     def for_link(
-        game: Game, a: ControlPoint, b: ControlPoint, points: list[Point], sea: bool
+        game: Game,
+        a: ControlPoint,
+        b: ControlPoint,
+        points: list[Point],
+        sea: bool,
+        include_points: bool = True,
     ) -> SupplyRouteJs:
         if a.captured.is_blue:
             blue = True
@@ -94,7 +99,7 @@ class SupplyRouteJs(BaseModel):
             # https://reactjs.org/docs/lists-and-keys.html#keys
             # https://github.com/dcs-liberation/dcs_liberation/issues/2167
             id=f"{a}:{b}",
-            points=[p.latlng() for p in points],
+            points=[p.latlng() for p in points] if include_points else [],
             front_active=not sea and a.front_is_active(b),
             is_sea=sea,
             blue=blue,
@@ -104,7 +109,7 @@ class SupplyRouteJs(BaseModel):
         )
 
     @staticmethod
-    def all_in_game(game: Game) -> list[SupplyRouteJs]:
+    def all_in_game(game: Game, include_points: bool = True) -> list[SupplyRouteJs]:
         seen = set()
         routes = []
         for control_point in game.theater.controlpoints:
@@ -114,7 +119,12 @@ class SupplyRouteJs(BaseModel):
                     continue
                 routes.append(
                     SupplyRouteJs.for_link(
-                        game, control_point, destination, list(route), sea=False
+                        game,
+                        control_point,
+                        destination,
+                        list(route) if include_points else [],
+                        sea=False,
+                        include_points=include_points,
                     )
                 )
             for destination, route in control_point.shipping_lanes.items():
@@ -124,7 +134,12 @@ class SupplyRouteJs(BaseModel):
                     continue
                 routes.append(
                     SupplyRouteJs.for_link(
-                        game, control_point, destination, list(route), sea=True
+                        game,
+                        control_point,
+                        destination,
+                        list(route) if include_points else [],
+                        sea=True,
+                        include_points=include_points,
                     )
                 )
         return routes

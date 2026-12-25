@@ -29,6 +29,7 @@ class GameUpdateEventsJs(BaseModel):
     ended_combats: list[UUID]
     navmesh_updates: dict[Player, NavMeshJs]
     updated_unculled_zones: list[UnculledZoneJs]
+    unculled_zones_changed: bool = False
     threat_zones_updated: dict[Player, ThreatZonesJs]
     new_flights: list[FlightJs]
     updated_flights: list[FlightJs]
@@ -76,13 +77,14 @@ class GameUpdateEventsJs(BaseModel):
                 player: ThreatZonesJs.from_zones(zones, game.theater)
                 for player, zones in events.threat_zones_updated.items()
             }
-            updated_unculled_zones = UnculledZoneJs.from_game(game)
+            if events.unculled_zones_changed:
+                updated_unculled_zones = UnculledZoneJs.from_game(game)
             for node in events.updated_iads:
                 updated_iads.extend(IadsConnectionJs.connections_for_node(node))
             if events.updated_supply_routes:
-                updated_supply_routes = SupplyRouteJs.all_in_game(game)
-            for route in updated_supply_routes:
-                route.points = []
+                updated_supply_routes = SupplyRouteJs.all_in_game(
+                    game, include_points=False
+                )
             updated_front_lines = [
                 FrontLineJs.for_front_line(game.theater, f)
                 for f in events.updated_front_lines
@@ -97,6 +99,7 @@ class GameUpdateEventsJs(BaseModel):
             ended_combats=[c.id for c in events.ended_combats],
             navmesh_updates=updated_navmeshes,
             updated_unculled_zones=updated_unculled_zones,
+            unculled_zones_changed=events.unculled_zones_changed,
             threat_zones_updated=updated_threat_zones,
             new_flights=[
                 FlightJs.for_flight(f, with_waypoints=True) for f in events.new_flights

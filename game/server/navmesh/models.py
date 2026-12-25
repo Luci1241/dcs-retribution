@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
+from weakref import WeakKeyDictionary
 
 from pydantic import BaseModel
 
@@ -9,6 +10,9 @@ from game.server.leaflet import LeafletPoly, ShapelyUtil
 if TYPE_CHECKING:
     from game import Game
     from game.navmesh import NavMesh
+
+
+_NAVMESH_CACHE: WeakKeyDictionary[NavMesh, NavMeshJs] = WeakKeyDictionary()
 
 
 class NavMeshPolyJs(BaseModel):
@@ -25,9 +29,16 @@ class NavMeshJs(BaseModel):
     class Config:
         title = "NavMesh"
 
+    @classmethod
+    def empty(cls) -> NavMeshJs:
+        return NavMeshJs(polys=[])
+
     @staticmethod
     def from_navmesh(navmesh: NavMesh, game: Game) -> NavMeshJs:
-        return NavMeshJs(
+        cached = _NAVMESH_CACHE.get(navmesh)
+        if cached is not None:
+            return cached
+        result = NavMeshJs(
             polys=[
                 NavMeshPolyJs(
                     poly=ShapelyUtil.poly_to_leaflet(p.poly, game.theater),
@@ -36,6 +47,8 @@ class NavMeshJs(BaseModel):
                 for p in navmesh.polys
             ]
         )
+        _NAVMESH_CACHE[navmesh] = result
+        return result
 
 
 class NavMeshesJs(BaseModel):
@@ -44,6 +57,10 @@ class NavMeshesJs(BaseModel):
 
     class Config:
         title = "NavMeshes"
+
+    @classmethod
+    def empty(cls) -> NavMeshesJs:
+        return NavMeshesJs(blue=NavMeshJs.empty(), red=NavMeshJs.empty())
 
     @staticmethod
     def from_game(game: Game) -> NavMeshesJs:
