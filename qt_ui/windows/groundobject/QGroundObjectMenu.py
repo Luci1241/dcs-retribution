@@ -273,13 +273,14 @@ class QGroundObjectMenu(QDialog):
             unit.alive = True
             GameUpdateSignal.get_instance().updateGame(self.game)
 
-            # Remove destroyed units in the vicinity
-            destroyed_units = self.game.get_destroyed_units()
-            for d in destroyed_units:
-                p = Point(d["x"], d["z"], self.game.theater.terrain)
-                if p.distance_to_point(unit.position) < 15:
-                    destroyed_units.remove(d)
-                    logging.info("Removed destroyed units " + str(d))
+            # Remove destroyed units in the vicinity (invalidates _carcass_keys cache).
+            removed = self.game.clear_destroyed_units_near(
+                [unit.position], radius_m=15.0
+            )
+            if removed:
+                logging.info(
+                    f"Removed {removed} destroyed unit(s) near {unit.unit_name}"
+                )
             logging.info(f"Repaired unit: {unit.unit_name}")
 
         self.update_game()

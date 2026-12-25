@@ -413,6 +413,7 @@ class AtoModel(QAbstractListModel):
                             if flight.state.cancelable:
                                 package_model.delete_flight(flight)
                                 events.delete_flight(flight)
+                                removed_any = True
                             else:
                                 flight.abort()
                                 events.update_flight(flight)
