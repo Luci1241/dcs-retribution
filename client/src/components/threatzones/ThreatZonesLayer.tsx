@@ -1,6 +1,9 @@
-import { selectThreatZones } from "../../api/threatZonesSlice";
-import { useAppSelector } from "../../app/hooks";
+import backend from "../../api/backend";
+import { ThreatZoneContainer } from "../../api/liberationApi";
+import { selectThreatZones, setThreatZones } from "../../api/threatZonesSlice";
+import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import ThreatZone from "./ThreatZone";
+import { useEffect } from "react";
 import { LayerGroup } from "react-leaflet";
 
 export enum ThreatZoneFilter {
@@ -16,7 +19,26 @@ interface ThreatZonesLayerProps {
 }
 
 export function ThreatZonesLayer(props: ThreatZonesLayerProps) {
-  const allZones = useAppSelector(selectThreatZones).zones;
+  const dispatch = useAppDispatch();
+  const { zones: allZones, loaded } = useAppSelector(selectThreatZones);
+  const hasGame = useAppSelector(
+    (state) => Object.keys(state.controlPoints.controlPoints).length > 0
+  );
+
+  useEffect(() => {
+    if (!hasGame || loaded) {
+      return;
+    }
+    backend
+      .get("/map-zones/threats")
+      .then((res) => {
+        if (res.data) {
+          dispatch(setThreatZones(res.data as ThreatZoneContainer));
+        }
+      })
+      .catch(() => {});
+  }, [dispatch, hasGame, loaded]);
+
   const zones = props.blue ? allZones.blue : allZones.red;
   var filtered;
   switch (props.filter) {

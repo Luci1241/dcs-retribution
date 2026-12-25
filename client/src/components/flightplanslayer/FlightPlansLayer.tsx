@@ -1,5 +1,4 @@
-import { selectFlights, selectSelectedFlight } from "../../api/flightsSlice";
-import { Flight } from "../../api/liberationApi";
+import { selectSelectedFlight } from "../../api/flightsSlice";
 import { useAppSelector } from "../../app/hooks";
 import FlightPlan from "../flightplan";
 import { LayerGroup } from "react-leaflet";
@@ -26,13 +25,8 @@ function SelectedFlightPlan(props: FlightPlansLayerProps) {
 }
 
 function UnselectedFlightPlans(props: FlightPlansLayerProps) {
-  const flightData = useAppSelector(selectFlights);
-  const isNotSelected = (flight: Flight) => {
-    if (flightData.selected == null) {
-      return true;
-    }
-    return flightData.selected !== flight.id;
-  };
+  const flights = useAppSelector((state) => state.flights.flights);
+  const selectedId = useAppSelector((state) => state.flights.selected);
 
   if (props.selectedOnly) {
     return <></>;
@@ -40,9 +34,8 @@ function UnselectedFlightPlans(props: FlightPlansLayerProps) {
 
   return (
     <>
-      {Object.values(flightData.flights)
-        .filter(isNotSelected)
-        .filter((flight) => props.blue === flight.blue)
+      {Object.values(flights)
+        .filter((flight) => flight.id !== selectedId && props.blue === flight.blue)
         .map((flight) => {
           return (
             <FlightPlan key={flight.id} flight={flight} selected={false} />

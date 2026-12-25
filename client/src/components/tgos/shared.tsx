@@ -7,12 +7,21 @@ import { Icon, Point } from "leaflet";
 import ms from "milsymbol";
 import { Tooltip } from "react-leaflet";
 
-export function iconForTgo(tgo: TgoModel) {
+const tgoIconCache = new Map<string, Icon>();
+
+export function iconForTgo(tgo: TgoModel): Icon {
+  const key = `${tgo.sidc}:24`;
+  const cached = tgoIconCache.get(key);
+  if (cached) {
+    return cached;
+  }
   const symbol = new ms.Symbol(tgo.sidc, { size: 24 });
-  return new Icon({
+  const icon = new Icon({
     iconUrl: symbol.toDataURL(),
     iconAnchor: new Point(symbol.getAnchor().x, symbol.getAnchor().y),
   });
+  tgoIconCache.set(key, icon);
+  return icon;
 }
 
 export function formatInventory(inventory: string[]): string {

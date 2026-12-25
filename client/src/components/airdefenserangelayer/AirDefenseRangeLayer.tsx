@@ -7,7 +7,7 @@ import {
   setHoveredEmitter,
 } from "../../api/mapSlice";
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
-import { Fragment } from "react";
+import { Fragment, memo } from "react";
 import { Circle, CircleMarker, LayerGroup } from "react-leaflet";
 
 interface TgoRangeCirclesProps {
@@ -26,7 +26,7 @@ export function colorFor(blue: boolean, detection: boolean) {
 // Bright colour used to mark the hovered ring and its emitter.
 const HIGHLIGHT_COLOR = "#ffff00";
 
-const TgoRangeCircles = (props: TgoRangeCirclesProps) => {
+const TgoRangeCircles = memo((props: TgoRangeCirclesProps) => {
   const radii = props.detection
     ? props.tgo.detection_ranges
     : props.tgo.threat_ranges;
@@ -107,7 +107,7 @@ const TgoRangeCircles = (props: TgoRangeCirclesProps) => {
       )}
     </>
   );
-};
+});
 
 interface AirDefenseRangeLayerProps {
   blue: boolean;
@@ -116,7 +116,13 @@ interface AirDefenseRangeLayerProps {
 
 export const AirDefenseRangeLayer = (props: AirDefenseRangeLayerProps) => {
   const tgos = Object.values(useAppSelector(selectTgos).tgos);
-  var tgosForSide = tgos.filter((tgo) => tgo.blue === props.blue);
+  const tgosForSide = tgos.filter((tgo) => {
+    if (tgo.blue !== props.blue) {
+      return false;
+    }
+    const radii = props.detection ? tgo.detection_ranges : tgo.threat_ranges;
+    return radii.length > 0;
+  });
 
   return (
     <LayerGroup>

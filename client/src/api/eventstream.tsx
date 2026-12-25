@@ -42,6 +42,7 @@ interface GameUpdateEvents {
   ended_combats: string[];
   navmesh_updates: {blue: boolean, mesh: NavMesh}[];
   updated_unculled_zones: UnculledZone[];
+  unculled_zones_changed?: boolean;
   threat_zones_updated: {blue: boolean, zones: ThreatZones}[];
   new_flights: Flight[];
   updated_flights: Flight[];
@@ -86,7 +87,7 @@ export const handleStreamedEvents = (
     dispatch(navMeshUpdated(events.navmesh_updates));
   }
 
-  if (events.updated_unculled_zones.length > 0) {
+  if (events.unculled_zones_changed || events.updated_unculled_zones.length > 0) {
     dispatch(unculledZonesUpdated(events.updated_unculled_zones));
   }
 

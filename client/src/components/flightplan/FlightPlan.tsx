@@ -5,7 +5,7 @@ import {
 } from "../../api/liberationApi";
 import WaypointMarker from "../waypointmarker";
 import { Polyline as LPolyline } from "leaflet";
-import { ReactElement, useEffect, useRef } from "react";
+import { ReactElement, memo, useEffect, useRef } from "react";
 import { Polyline } from "react-leaflet";
 
 const BLUE_PATH = "#0084ff";
@@ -49,14 +49,17 @@ function FlightPlanPath(props: FlightPlanProps) {
   // they've been added to the map. They'll still draw on top of the map, but
   // behind everything than was added before them. Anything added after always
   // goes on top.
+  const hasWaypoints = waypoints != null;
   useEffect(() => {
+    if (!hasWaypoints) {
+      return;
+    }
     if (props.selected) {
-        polylineRef.current?.bringToFront();
+      polylineRef.current?.bringToFront();
+    } else {
+      polylineRef.current?.bringToBack();
     }
-    else {
-        polylineRef.current?.bringToBack();
-    }
-  });
+  }, [props.selected, hasWaypoints]);
 
   if (waypoints == null) {
     return <></>;
@@ -163,7 +166,7 @@ function CommitBoundaryIfSelected(props: CommitBoundaryProps) {
   return <CommitBoundary {...props} />;
 }
 
-export default function FlightPlan(props: FlightPlanProps) {
+function FlightPlan(props: FlightPlanProps) {
   return (
     <>
       <FlightPlanPath {...props} />
@@ -175,3 +178,5 @@ export default function FlightPlan(props: FlightPlanProps) {
     </>
   );
 }
+
+export default memo(FlightPlan);

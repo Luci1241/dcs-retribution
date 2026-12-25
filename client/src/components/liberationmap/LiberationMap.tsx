@@ -16,20 +16,28 @@ import TerrainZonesLayers from "../terrainzones/TerrainZonesLayers";
 import TgosLayer from "../tgoslayer/TgosLayer";
 import { CoalitionThreatZones } from "../threatzones";
 import { WaypointDebugZonesControls } from "../waypointdebugzones/WaypointDebugZonesControls";
+import { DebugCanvasProvider } from "./DebugCanvasPane";
+import { LazyOverlay } from "./LazyOverlay";
 import "./LiberationMap.css";
 import { Map } from "leaflet";
 import { useEffect, useRef } from "react";
 import { BasemapLayer } from "react-esri-leaflet";
 import { LayersControl, MapContainer, ScaleControl } from "react-leaflet";
 
+const CAT_AA = ["aa"];
+const CAT_FACTORY = ["factory"];
+const CAT_SHIP = ["ship"];
+const CAT_OTHER = ["aa", "factory", "ship"];
+
 export default function LiberationMap() {
   const map = useRef<Map>(null);
   const mapCenter = useAppSelector(selectMapCenter);
   useEffect(() => {
     map.current?.setView(mapCenter, map.current?.getZoom() ?? 8, { animate: true, duration: 1 });
-  });
+  }, [mapCenter]);
   return (
     <MapContainer zoom={map.current?.getZoom() ?? 8} zoomControl={false} ref={map}>
+      <DebugCanvasProvider>
       <ScaleControl />
       <LeafletRuler />
       <LayersControl collapsed={false}>
@@ -52,28 +60,28 @@ export default function LiberationMap() {
           <CombatLayer />
         </LayersControl.Overlay>
         <LayersControl.Overlay name="Air defenses" checked>
-          <TgosLayer categories={["aa"]} />
+          <TgosLayer categories={CAT_AA} />
         </LayersControl.Overlay>
-        <LayersControl.Overlay name="LORAD" >
-          <TgosLayer categories={["aa"]} task={"LORAD"} />
-        </LayersControl.Overlay>
-        <LayersControl.Overlay name="MERAD" >
-          <TgosLayer categories={["aa"]} task={"MERAD"} />
-        </LayersControl.Overlay>
-        <LayersControl.Overlay name="SHORAD" >
-          <TgosLayer categories={["aa"]} task={"SHORAD"} />
-        </LayersControl.Overlay>
-        <LayersControl.Overlay name="AAA" >
-          <TgosLayer categories={["aa"]} task={"AAA"} />
-        </LayersControl.Overlay>
+        <LazyOverlay name="LORAD" >
+          <TgosLayer categories={CAT_AA} task={"LORAD"} />
+        </LazyOverlay>
+        <LazyOverlay name="MERAD" >
+          <TgosLayer categories={CAT_AA} task={"MERAD"} />
+        </LazyOverlay>
+        <LazyOverlay name="SHORAD" >
+          <TgosLayer categories={CAT_AA} task={"SHORAD"} />
+        </LazyOverlay>
+        <LazyOverlay name="AAA" >
+          <TgosLayer categories={CAT_AA} task={"AAA"} />
+        </LazyOverlay>
         <LayersControl.Overlay name="Factories" checked>
-          <TgosLayer categories={["factory"]} />
+          <TgosLayer categories={CAT_FACTORY} />
         </LayersControl.Overlay>
         <LayersControl.Overlay name="Ships" checked>
-          <TgosLayer categories={["ship"]} />
+          <TgosLayer categories={CAT_SHIP} />
         </LayersControl.Overlay>
         <LayersControl.Overlay name="Other ground objects" checked>
-          <TgosLayer categories={["aa", "factory", "ship"]} exclude />
+          <TgosLayer categories={CAT_OTHER} exclude />
         </LayersControl.Overlay>
         <LayersControl.Overlay name="Supply routes" checked>
           <SupplyRoutesLayer />
@@ -84,47 +92,48 @@ export default function LiberationMap() {
         <LayersControl.Overlay name="Enemy SAM threat range" checked>
           <AirDefenseRangeLayer blue={false} />
         </LayersControl.Overlay>
-        <LayersControl.Overlay name="Enemy SAM detection range">
+        <LazyOverlay name="Enemy SAM detection range">
           <AirDefenseRangeLayer blue={false} detection />
-        </LayersControl.Overlay>
-        <LayersControl.Overlay name="Enemy IADS Network">
+        </LazyOverlay>
+        <LazyOverlay name="Enemy IADS Network">
           <Iadsnetworklayer blue={false} />
-        </LayersControl.Overlay>
-        <LayersControl.Overlay name="Allied SAM threat range">
+        </LazyOverlay>
+        <LazyOverlay name="Allied SAM threat range">
           <AirDefenseRangeLayer blue={true} />
-        </LayersControl.Overlay>
-        <LayersControl.Overlay name="Allied SAM detection range">
+        </LazyOverlay>
+        <LazyOverlay name="Allied SAM detection range">
           <AirDefenseRangeLayer blue={true} detection />
-        </LayersControl.Overlay>
+        </LazyOverlay>
         <LayersControl.Overlay name="Highlight radar emitter on hover" checked>
           <EmitterHighlightToggle />
         </LayersControl.Overlay>
-        <LayersControl.Overlay name="Allied IADS Network">
+        <LazyOverlay name="Allied IADS Network">
           <Iadsnetworklayer blue={true} />
-        </LayersControl.Overlay>
-        <LayersControl.Overlay name="Selected flight plan">
+        </LazyOverlay>
+        <LazyOverlay name="Selected flight plan">
           <FlightPlansLayer selectedOnly />
-        </LayersControl.Overlay>
+        </LazyOverlay>
         <LayersControl.Overlay name="All blue flight plans" checked>
           <FlightPlansLayer blue={true} />
         </LayersControl.Overlay>
-        <LayersControl.Overlay name="All red flight plans">
+        <LazyOverlay name="All red flight plans">
           <FlightPlansLayer blue={false} />
-        </LayersControl.Overlay>
+        </LazyOverlay>
       </LayersControl>
       <LayersControl position="topleft">
         <CoalitionThreatZones blue={true} />
         <CoalitionThreatZones blue={false} />
-        <LayersControl.Overlay name="Blue navmesh">
+        <LazyOverlay name="Blue navmesh">
           <NavMeshLayer blue={true} />
-        </LayersControl.Overlay>
-        <LayersControl.Overlay name="Red navmesh">
+        </LazyOverlay>
+        <LazyOverlay name="Red navmesh">
           <NavMeshLayer blue={false} />
-        </LayersControl.Overlay>
+        </LazyOverlay>
         <TerrainZonesLayers />
         <CullingExclusionZones />
         <WaypointDebugZonesControls />
       </LayersControl>
+      </DebugCanvasProvider>
     </MapContainer>
   );
 }

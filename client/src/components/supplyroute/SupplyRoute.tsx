@@ -1,7 +1,7 @@
 import { SupplyRoute as SupplyRouteModel } from "../../api/liberationApi";
 import SplitLines from "../splitlines/SplitLines";
 import { Polyline as LPolyline } from "leaflet";
-import { useEffect, useRef } from "react";
+import { memo, useEffect, useRef } from "react";
 import { Polyline, Tooltip } from "react-leaflet";
 
 interface SupplyRouteProps {
@@ -40,7 +40,7 @@ function colorFor(route: SupplyRouteModel) {
   return "#8c1414";
 }
 
-export default function SupplyRoute(props: SupplyRouteProps) {
+function SupplyRoute(props: SupplyRouteProps) {
   const color = colorFor(props.route);
   const weight = props.route.is_sea ? 4 : 6;
 
@@ -51,12 +51,12 @@ export default function SupplyRoute(props: SupplyRouteProps) {
     // this to the back rather than bringing the highlight to the front because
     // the highlight won't necessarily be drawn yet.
     path.current?.bringToBack();
-  });
+  }, []);
 
   return (
     <Polyline
       positions={props.route.points}
-      pathOptions={{ color: color, weight: weight}}
+      pathOptions={{ color: color, weight: weight }}
       ref={(ref) => (path.current = ref)}
     >
       <SupplyRouteTooltip {...props} />
@@ -64,3 +64,5 @@ export default function SupplyRoute(props: SupplyRouteProps) {
     </Polyline>
   );
 }
+
+export default memo(SupplyRoute);

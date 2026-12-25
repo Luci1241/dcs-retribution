@@ -5,9 +5,11 @@ import { PayloadAction, createSlice } from "@reduxjs/toolkit";
 
 interface ThreatZonesState {
   zones: ThreatZoneContainer;
+  loaded?: boolean;
 }
 
 const initialState: ThreatZonesState = {
+  loaded: false,
   zones: {
     blue: {
       full: [],
@@ -33,6 +35,10 @@ export const threatZonesSlice = createSlice({
   name: "threatZonesState",
   initialState,
   reducers: {
+    setThreatZones: (state, action: PayloadAction<ThreatZoneContainer>) => {
+      state.zones = action.payload;
+      state.loaded = true;
+    },
     updated: (state, action: PayloadAction<IThreatZoneUpdate[]>) => {
       for (const [blue, zones] of Object.entries(action.payload)) {
         const data = {blue: (blue === "true"), zones: zones} as unknown as IThreatZoneUpdate
@@ -46,15 +52,22 @@ export const threatZonesSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder.addCase(gameLoaded, (state, action) => {
-      state.zones = action.payload.threat_zones;
+      const z = action.payload.threat_zones;
+      state.zones = z;
+      state.loaded =
+        z.blue.full.length > 0 ||
+        z.red.full.length > 0 ||
+        z.blue.aircraft.length > 0 ||
+        z.red.aircraft.length > 0;
     });
     builder.addCase(gameUnloaded, (state) => {
       state.zones = initialState.zones;
+      state.loaded = false;
     });
   },
 });
 
-export const { updated: threatZonesUpdated } = threatZonesSlice.actions;
+export const { updated: threatZonesUpdated, setThreatZones } = threatZonesSlice.actions;
 
 export const selectThreatZones = (state: RootState) => state.threatZones;
 

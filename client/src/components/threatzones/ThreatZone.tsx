@@ -1,4 +1,8 @@
 import { LatLng } from "../../api/liberationApi";
+import {
+  DEBUG_CANVAS_PANE,
+  useDebugCanvasRenderer,
+} from "../liberationmap/DebugCanvasPane";
 import { Polygon } from "react-leaflet";
 
 interface ThreatZoneProps {
@@ -8,6 +12,7 @@ interface ThreatZoneProps {
 
 export default function ThreatZone(props: ThreatZoneProps) {
   const color = props.blue ? "#0084ff" : "#c85050";
+  const renderer = useDebugCanvasRenderer();
   return (
     <Polygon
       positions={props.poly}
@@ -17,6 +22,8 @@ export default function ThreatZone(props: ThreatZoneProps) {
       fillOpacity={0.4}
       noClip
       interactive={false}
+      pane={DEBUG_CANVAS_PANE}
+      renderer={renderer}
     />
   );
 }

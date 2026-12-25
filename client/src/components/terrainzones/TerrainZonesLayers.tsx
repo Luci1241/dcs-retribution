@@ -1,7 +1,15 @@
-import { useAppSelector } from "../../app/hooks";
+import backend from "../../api/backend";
+import { MapZones } from "../../api/_liberationApi";
+import { selectMapZones, setMapZones } from "../../api/mapZonesSlice";
+import { useAppDispatch, useAppSelector } from "../../app/hooks";
+import {
+  DEBUG_CANVAS_PANE,
+  useDebugCanvasRenderer,
+} from "../liberationmap/DebugCanvasPane";
+import { LazyOverlay } from "../liberationmap/LazyOverlay";
 import { LatLngLiteral } from "leaflet";
-import { LayerGroup, LayersControl, Polygon } from "react-leaflet";
-import { selectMapZones } from "../../api/mapZonesSlice";
+import { useEffect } from "react";
+import { LayerGroup, Polygon } from "react-leaflet";
 
 interface TerrainZoneLayerProps {
   zones: LatLngLiteral[][][];
@@ -10,6 +18,27 @@ interface TerrainZoneLayerProps {
 }
 
 function TerrainZoneLayer(props: TerrainZoneLayerProps) {
+  const dispatch = useAppDispatch();
+  const renderer = useDebugCanvasRenderer();
+  const { loaded } = useAppSelector(selectMapZones);
+  const hasGame = useAppSelector(
+    (state) => Object.keys(state.controlPoints.controlPoints).length > 0
+  );
+
+  useEffect(() => {
+    if (!hasGame || loaded) {
+      return;
+    }
+    backend
+      .get("/map-zones/terrain")
+      .then((res) => {
+        if (res.data) {
+          dispatch(setMapZones(res.data as MapZones));
+        }
+      })
+      .catch(() => {});
+  }, [dispatch, hasGame, loaded]);
+
   return (
     <LayerGroup>
       {props.zones.map((poly, idx) => {
@@ -21,6 +50,8 @@ function TerrainZoneLayer(props: TerrainZoneLayerProps) {
             fillColor={props.fillColor}
             fillOpacity={1}
             interactive={false}
+            pane={DEBUG_CANVAS_PANE}
+            renderer={renderer}
           />
         );
       })}
@@ -29,7 +60,7 @@ function TerrainZoneLayer(props: TerrainZoneLayerProps) {
 }
 
 export default function TerrainZonesLayers() {
-  const zones = useAppSelector(selectMapZones).mapZones;
+  const { mapZones: zones } = useAppSelector(selectMapZones);
   var exclusion = <></>;
   var inclusion = <></>;
   var sea = <></>;
@@ -55,13 +86,9 @@ export default function TerrainZonesLayers() {
   }
   return (
     <>
-      <LayersControl.Overlay name="Inclusion zones">
-        {inclusion}
-      </LayersControl.Overlay>
-      <LayersControl.Overlay name="Exclusion zones">
-        {exclusion}
-      </LayersControl.Overlay>
-      <LayersControl.Overlay name="Sea zones">{sea}</LayersControl.Overlay>
+      <LazyOverlay name="Inclusion zones">{inclusion}</LazyOverlay>
+      <LazyOverlay name="Exclusion zones">{exclusion}</LazyOverlay>
+      <LazyOverlay name="Sea zones">{sea}</LazyOverlay>
     </>
   );
 }

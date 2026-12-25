@@ -1,10 +1,9 @@
-import { selectFlights } from "../../api/flightsSlice";
 import { useAppSelector } from "../../app/hooks";
 import Aircraft from "../aircraft";
 import { LayerGroup } from "react-leaflet";
 
 export default function AircraftLayer() {
-  const flights = useAppSelector(selectFlights).flights;
+  const flights = useAppSelector((state) => state.flights.flights);
   return (
     <LayerGroup>
       {Object.values(flights).map((flight) => {

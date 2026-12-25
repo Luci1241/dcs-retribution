@@ -19,7 +19,7 @@ export const useEventStream = () => {
     return () => {
       ws.removeEventListener("message", onMessage);
     };
-  });
+  }, [ws, onMessage]);
 };
 
 export default useEventStream;

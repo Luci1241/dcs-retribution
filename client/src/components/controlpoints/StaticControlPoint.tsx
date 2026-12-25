@@ -2,13 +2,14 @@ import { ControlPoint } from "../../api/_liberationApi";
 import { makeLocationMarkerEventHandlers } from "./EventHandlers";
 import { iconForControlPoint } from "./Icons";
 import LocationTooltipText from "./LocationTooltipText";
+import { memo } from "react";
 import { Marker, Tooltip } from "react-leaflet";
 
 interface StaticControlPointProps {
   controlPoint: ControlPoint;
 }
 
-export const StaticControlPoint = (props: StaticControlPointProps) => {
+export const StaticControlPoint = memo((props: StaticControlPointProps) => {
   return (
     <Marker
       position={props.controlPoint.position}
@@ -24,4 +25,4 @@ export const StaticControlPoint = (props: StaticControlPointProps) => {
       </Tooltip>
     </Marker>
   );
-};
+});

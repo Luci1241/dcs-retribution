@@ -11,6 +11,7 @@ import {
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import MobileTgo from "./MobileTgo";
 import { TgoTooltip, iconForTgo } from "./shared";
+import { memo } from "react";
 import { Marker } from "react-leaflet";
 
 interface TgoProps {
@@ -50,9 +51,11 @@ function StaticTgo(props: TgoProps) {
   );
 }
 
-export default function Tgo(props: TgoProps) {
+function Tgo(props: TgoProps) {
   if (props.tgo.mobile) {
     return <MobileTgo tgo={props.tgo} />;
   }
   return <StaticTgo tgo={props.tgo} />;
 }
+
+export default memo(Tgo);
