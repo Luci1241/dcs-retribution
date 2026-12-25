@@ -391,23 +391,63 @@ def test_air_wing_dialog_grouping_session_inline_buy_and_budget(
         assert "no available parking" in ownfor.model.purchase_state_for(b2).buy_tooltip
         assert "$60.00M" in dlg.budget_display.text()
 
-        # Rapid double-click on inline [+] sells/buys cleanly without opening dialog
+        # Rapid double-click on inline [+], [-], price, or count must NOT open dialog
         ownfor.perform_inline_transaction(b1, is_buy=False, max_amount=1)
+        pending_before = b1.pending_deliveries
+        dlg.resize(1100, 500)
+        dlg.show()
+        QApplication.processEvents()
         child_idx = ownfor.model.index(0, 0, ownfor.model.all_group_indices()[0])
-        option = cast(Any, QStyleOptionViewItem())
-        option.rect = ownfor.tree.visualRect(child_idx)
-        _, _, _, plus_rect = SquadronTreeDelegate.purchase_rects(option.rect)
+        row_rect = ownfor.tree.visualRect(child_idx)
+        assert row_rect.width() > SquadronTreeDelegate.STRIP_WIDTH
+        price_rect, minus_rect, count_rect, plus_rect = (
+            SquadronTreeDelegate.purchase_rects(row_rect)
+        )
+        # Child row 0 under Al Dhafra is b2 (A-10C) due to (display_name, name) sort.
+        target_sq = cast(Any, ownfor.model.squadron_at_index(child_idx))
+        assert target_sq is b2
+        target_sq_pending = target_sq.pending_deliveries
+        assert b1.pending_deliveries == pending_before
+
         with patch.object(air_wing_mod, "SquadronDialog") as mock_sq_dlg:
-            dbl = QMouseEvent(
-                QEvent.Type.MouseButtonDblClick,
-                QPointF(plus_rect.center()),
+            # Double-click on [+] buys 1 (if allowed) without opening dialog
+            def _send_dbl(pt: QPointF) -> None:
+                ev = QMouseEvent(
+                    QEvent.Type.MouseButtonDblClick,
+                    pt,
+                    Qt.MouseButton.LeftButton,
+                    Qt.MouseButton.LeftButton,
+                    Qt.KeyboardModifier.NoModifier,
+                )
+                ownfor.tree.mouseDoubleClickEvent(ev)
+
+            _send_dbl(QPointF(plus_rect.center()))
+            assert target_sq.pending_deliveries == target_sq_pending + 1
+            mock_sq_dlg.assert_not_called()
+
+            # Double-click on [-] cancels/sells 1 without opening dialog
+            _send_dbl(QPointF(minus_rect.center()))
+            assert target_sq.pending_deliveries == target_sq_pending
+            mock_sq_dlg.assert_not_called()
+
+            # Double-click on price and count inside strip: no tx, no dialog
+            _send_dbl(QPointF(price_rect.center()))
+            _send_dbl(QPointF(count_rect.center()))
+            assert target_sq.pending_deliveries == target_sq_pending
+            mock_sq_dlg.assert_not_called()
+
+            # Double-click on left side of squadron row DOES open SquadronDialog
+            left_pt = QPointF(row_rect.left() + 20, row_rect.center().y())
+            press = QMouseEvent(
+                QEvent.Type.MouseButtonPress,
+                left_pt,
                 Qt.MouseButton.LeftButton,
                 Qt.MouseButton.LeftButton,
                 Qt.KeyboardModifier.NoModifier,
             )
-            handled = ownfor.delegate.editorEvent(dbl, ownfor.model, option, child_idx)
-            assert handled is True
-            mock_sq_dlg.assert_not_called()
+            ownfor.tree.mousePressEvent(press)
+            _send_dbl(left_pt)
+            mock_sq_dlg.assert_called_once()
 
         # OPFOR inline controls hidden until settings_changed flips enable_enemy_buy_sell
         assert opfor.model.purchase_state_for(r1).visible is False

@@ -629,6 +629,27 @@ class SquadronTreeDelegate(QStyledItemDelegate):
         )
         return price_rect, minus_rect, count_rect, plus_rect
 
+    @classmethod
+    def purchase_strip_left(cls, row_rect: QRect) -> int:
+        return cls.purchase_rects(row_rect)[0].left() - 6
+
+    def trigger_button_click(self, index: QModelIndex, button: str) -> None:
+        if bool(index.data(GroupedAirWingModel.IsGroupRole)):
+            return
+        state: Optional[_SquadronPurchaseState] = index.data(
+            GroupedAirWingModel.PurchaseStateRole
+        )
+        if state is None or not state.visible:
+            return
+        squadron: Optional[Squadron] = index.data(GroupedAirWingModel.SquadronRole)
+        if squadron is None:
+            return
+        amount = _purchase_amount_from_modifiers()
+        if button == "plus" and state.can_buy:
+            self._on_transaction(squadron, True, amount)
+        elif button == "minus" and state.can_sell:
+            self._on_transaction(squadron, False, amount)
+
     @staticmethod
     def _icon_size(option: QStyleOptionViewItem) -> QSize:
         icon_size: Optional[QSize] = option.decorationSize
@@ -965,17 +986,8 @@ class SquadronTreeDelegate(QStyledItemDelegate):
             return False
 
         ev_type = event.type()
-        if ev_type in (
-            QEvent.Type.MouseButtonPress,
-            QEvent.Type.MouseButtonDblClick,
-        ):
-            squadron: Optional[Squadron] = index.data(GroupedAirWingModel.SquadronRole)
-            if squadron is not None:
-                amount = _purchase_amount_from_modifiers()
-                if in_plus and state.can_buy:
-                    self._on_transaction(squadron, True, amount)
-                elif in_minus and state.can_sell:
-                    self._on_transaction(squadron, False, amount)
+        if ev_type == QEvent.Type.MouseButtonPress:
+            self.trigger_button_click(index, "plus" if in_plus else "minus")
             return True
         if ev_type == QEvent.Type.MouseButtonRelease:
             return True
@@ -1038,6 +1050,29 @@ class SquadronTreeView(QTreeView):
         if minus_rect.contains(pos):
             return "minus"
         return None
+
+    def _in_purchase_strip(self, index: QModelIndex, pos) -> bool:
+        if not index.isValid() or bool(index.data(GroupedAirWingModel.IsGroupRole)):
+            return False
+        state: Optional[_SquadronPurchaseState] = index.data(
+            GroupedAirWingModel.PurchaseStateRole
+        )
+        if state is None or not state.visible:
+            return False
+        rect = self.visualRect(index)
+        return pos.x() >= SquadronTreeDelegate.purchase_strip_left(rect)
+
+    def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            pos = event.position().toPoint()
+            index = self.indexAt(pos)
+            if self._in_purchase_strip(index, pos):
+                button = self._hit_test_button(index, pos)
+                if button is not None:
+                    self._squadron_delegate.trigger_button_click(index, button)
+                event.accept()
+                return
+        super().mouseDoubleClickEvent(event)
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
         pos = event.position().toPoint()
