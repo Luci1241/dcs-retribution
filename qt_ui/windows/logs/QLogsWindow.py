@@ -75,3 +75,8 @@ class QLogsWindow(QDialog):
     def appendLog(self, msg: str):
         self.textbox.appendPlainText(msg)
         self.textbox.moveCursor(QTextCursor.MoveOperation.End)
+
+    def closeEvent(self, event) -> None:
+        if self._logging_handler is not None:
+            self._logging_handler.clearHook()
+        super().closeEvent(event)

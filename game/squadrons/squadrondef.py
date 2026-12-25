@@ -35,6 +35,23 @@ class SquadronDef:
     pilot_pool: list[Pilot]
     claimed: bool = False
 
+    def clone(self) -> SquadronDef:
+        return SquadronDef(
+            name=self.name,
+            nickname=self.nickname,
+            country=self.country,
+            role=self.role,
+            aircraft=self.aircraft,
+            livery=self.livery,
+            livery_set=list(self.livery_set),
+            auto_assignable_mission_types=set(self.auto_assignable_mission_types),
+            radio_presets={k: list(v) for k, v in self.radio_presets.items()},
+            operating_bases=self.operating_bases,
+            female_pilot_percentage=self.female_pilot_percentage,
+            pilot_pool=[Pilot(p.name, player=p.player) for p in self.pilot_pool],
+            claimed=False,
+        )
+
     def __str__(self) -> str:
         if self.nickname is None:
             return self.name

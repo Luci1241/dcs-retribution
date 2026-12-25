@@ -200,7 +200,10 @@ class QPackageDialog(QDialog):
         self.update_tot()
 
     def update_tot(self) -> None:
-        self.tot_spinner.setTime(self.tot_qtime())
+        from qt_ui.blocksignals import block_signals
+
+        with block_signals(self.tot_spinner):
+            self.tot_spinner.setTime(self.tot_qtime())
 
     def on_selection_changed(
         self, selected: QItemSelection, _deselected: QItemSelection

@@ -190,9 +190,12 @@ class QPylonEditor(QWidget):
 
         cat_sep = menu.addSeparator()
 
-        tree = build_weapon_menu_tree(
-            self.allowed_weapons, display_name_fn=self._weapon_label
-        )
+        tree = getattr(self, "_cached_weapon_tree", None)
+        if tree is None:
+            tree = build_weapon_menu_tree(
+                self.allowed_weapons, display_name_fn=self._weapon_label
+            )
+            self._cached_weapon_tree = tree
         use_direct_list = len(tree) == 1 and len(self.allowed_weapons) <= 6
 
         browse_actions: list[QAction] = []

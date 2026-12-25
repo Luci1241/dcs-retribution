@@ -368,6 +368,10 @@ class QBaseMenu2(QDialog):
         return tooltip
 
     def closeEvent(self, close_event: QCloseEvent):
+        try:
+            GameUpdateSignal.get_instance().budgetupdated.disconnect(self.update_budget)
+        except (RuntimeError, TypeError):
+            pass
         GameUpdateSignal.get_instance().updateGame(self.game_model.game)
 
     def get_base_image(self):

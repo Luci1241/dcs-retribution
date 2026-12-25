@@ -92,6 +92,9 @@ class DeletableChildModelManager:
         if data in self.models:
             model = self.models[data]
             del self.models[data]
+            cleanup = getattr(model, "cleanup", None)
+            if cleanup is not None:
+                cleanup()
             model.deleted.emit()
 
     def clear(self) -> None:
@@ -125,6 +128,12 @@ class PackageModel(QAbstractListModel):
         self.package = package
         self.game_model = game_model
         self.game_model.sim_controller.sim_update.connect(self.on_sim_update)
+
+    def cleanup(self) -> None:
+        try:
+            self.game_model.sim_controller.sim_update.disconnect(self.on_sim_update)
+        except (RuntimeError, TypeError):
+            pass
 
     def rowCount(self, parent: QModelIndex = QModelIndex()) -> int:
         return len(self.package.flights)
@@ -233,7 +242,9 @@ class PackageModel(QAbstractListModel):
             yield flight
 
     def on_sim_update(self, _events: GameUpdateEvents) -> None:
-        self.dataChanged.emit(self.index(0), self.index(self.rowCount()))
+        count = self.rowCount()
+        if count > 0:
+            self.dataChanged.emit(self.index(0), self.index(count - 1))
 
 
 class AtoModel(QAbstractListModel):
@@ -376,8 +387,45 @@ class AtoModel(QAbstractListModel):
         for package in self.ato.packages:
             yield self.package_models.acquire(package)
 
+    def cancel_or_abort_packages(self, packages: list[Package]) -> None:
+        if not packages:
+            return
+        removed_any = False
+        with self.game_model.sim_controller.paused_sim():
+            with EventStream.event_context() as events:
+                for package in list(packages):
+                    if package not in self.ato.packages:
+                        continue
+                    if all(f.state.cancelable for f in package.flights):
+                        events.delete_flights_in_package(package)
+                        self.package_models.release(package)
+                        index = self.ato.packages.index(package)
+                        self.beginRemoveRows(QModelIndex(), index, index)
+                        self.ato.remove_package(package)
+                        self.endRemoveRows()
+                        self.release_comms_for_package(package)
+                        removed_any = True
+                    else:
+                        package_model = self.find_matching_package_model(package)
+                        if package_model is None:
+                            continue
+                        for flight in list(package.flights):
+                            if flight.state.cancelable:
+                                package_model.delete_flight(flight)
+                                events.delete_flight(flight)
+                            else:
+                                flight.abort()
+                                events.update_flight(flight)
+                if removed_any and self.game is not None:
+                    self.game.compute_unculled_zones(events)
+        if removed_any:
+            # noinspection PyUnresolvedReferences
+            self.client_slots_changed.emit()
+
     def on_sim_update(self, _events: GameUpdateEvents) -> None:
-        self.dataChanged.emit(self.index(0), self.index(self.rowCount()))
+        count = self.rowCount()
+        if count > 0:
+            self.dataChanged.emit(self.index(0), self.index(count - 1))
 
     def release_comms_for_package(self, package: Package):
         self.game_model.release_freq(package.frequency)

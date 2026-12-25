@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import copy
 import logging
 from collections import defaultdict
 from functools import lru_cache
@@ -69,7 +68,7 @@ class SquadronDefLoader:
         # compatible with the faction.
         for squadron_path in directory.glob("*/*.yaml"):
             try:
-                yield squadron_path, copy.copy(_cached_squadron_def(squadron_path))
+                yield squadron_path, _cached_squadron_def(squadron_path).clone()
             except Exception as ex:
                 raise RuntimeError(
                     f"Failed to load squadron defined by {squadron_path}"

@@ -669,8 +669,7 @@ class QPackagePanel(QGroupBox):
         )
         if reply != QMessageBox.StandardButton.Yes:
             return
-        for package in targets:
-            self.ato_model.cancel_or_abort_package(package)
+        self.ato_model.cancel_or_abort_packages(targets)
         self.on_current_changed()
 
     def clear_all_packages(self) -> None:
@@ -686,8 +685,7 @@ class QPackagePanel(QGroupBox):
         )
         if reply != QMessageBox.StandardButton.Yes:
             return
-        for package in targets:
-            self.ato_model.cancel_or_abort_package(package)
+        self.ato_model.cancel_or_abort_packages(targets)
         self.on_current_changed()
 
     def on_edit(self) -> None:

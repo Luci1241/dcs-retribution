@@ -23,7 +23,7 @@ class MaxPlayerCount(QLabeledWidget):
     @property
     def count_client_slots(self) -> int:
         slots = 0
-        for package in self.ato_model.packages:
+        for package in self.ato_model.ato.packages:
             for flight in package.flights:
                 slots += flight.client_count
         return slots
