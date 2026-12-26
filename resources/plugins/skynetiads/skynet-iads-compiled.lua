@@ -1,4 +1,4 @@
-env.info("--- SKYNET VERSION: Luci1241-3.1.0-retribution | BUILD TIME: 26.12.2026 1839Z ---")
+env.info("--- SKYNET VERSION: Luci1241-3.1.0-retribution | BUILD TIME: 26.12.2026 1918Z ---")
 do
 --this file contains the required units per sam type
 samTypesDB = {	
@@ -3084,6 +3084,7 @@ function SkynetIADSAbstractRadarElement:create(dcsElementWithRadar, iads)
 	instance.isAPointDefence = false
 	instance.canEngageHARM = false
 	instance.dataBaseSupportedTypesCanEngageHARM = false
+	instance.dataBaseSupportedTypesCanFireOnMarch = false
 	-- 5 seconds seems to be a good value for the sam site to find the target with its organic radar
 	instance.noCacheActiveForSecondsAfterGoLive = 5
 	return instance
@@ -3094,10 +3095,12 @@ function SkynetIADSAbstractRadarElement:weaponFired(event)
 	if event.id == world.event.S_EVENT_SHOT then
 		local weapon = event.weapon
 		local launcherFired = event.initiator
-		for i = 1, #self.launchers do
-			local launcher = self.launchers[i]
-			if launcher:getDCSRepresentation() == launcherFired then
-				table.insert(self.missilesInFlight, weapon)
+		if weapon and launcherFired then
+			for i = 1, #self.launchers do
+				local launcher = self.launchers[i]
+				if launcher:getDCSRepresentation() == launcherFired then
+					table.insert(self.missilesInFlight, weapon)
+				end
 			end
 		end
 	end
@@ -3129,8 +3132,10 @@ function SkynetIADSAbstractRadarElement:getIsAPointDefence()
 end
 
 function SkynetIADSAbstractRadarElement:addPointDefence(pointDefence)
-	table.insert(self.pointDefences, pointDefence)
-	pointDefence:setIsAPointDefence(true)
+	if pointDefence then
+		table.insert(self.pointDefences, pointDefence)
+		pointDefence:setIsAPointDefence(true)
+	end
 	return self
 end
 
@@ -3417,9 +3422,11 @@ function SkynetIADSAbstractRadarElement:setupElements()
 		
 		--this check ensures a unit or group has all required elements for the specific sam or ew type:
 		if (hasLauncher and hasSearchRadar and hasTrackingRadar and #self.launchers > 0 and #self.searchRadars > 0  and #self.trackingRadars > 0 ) 
-			or (hasSearchRadar and hasLauncher and #self.searchRadars > 0 and #self.launchers > 0) then
+			or (hasSearchRadar and hasLauncher and hasTrackingRadar == false and #self.searchRadars > 0 and #self.launchers > 0)
+			or (hasTrackingRadar and hasLauncher and hasSearchRadar == false and #self.trackingRadars > 0 and #self.launchers > 0) then
 			self:setHARMDetectionChance(dataType['harm_detection_chance'])
 			self.dataBaseSupportedTypesCanEngageHARM = dataType['can_engage_harm'] 
+			self.dataBaseSupportedTypesCanFireOnMarch = dataType['fire_on_march'] or false
 			self:setCanEngageHARM(self.dataBaseSupportedTypesCanEngageHARM)
 			local natoName = dataType['name']['NATO']
 			self:buildNatoName(natoName)
@@ -3606,7 +3613,7 @@ function SkynetIADSAbstractRadarElement:goDark()
 		self.aiState = false
 		self:stopScanningForHARMs()
 		self.cachedTargets = {}
-		if self.iads:getDebugSettings().radarWentDark then
+		if self.iads:getDebugSettings().samWentDark then
 			self.iads:printOutputToLog("GOING DARK: "..self:getDescription())
 		end
 	end
@@ -3694,6 +3701,16 @@ function SkynetIADSAbstractRadarElement:hasWorkingRadar()
 	local radars = self:getRadars()
 	for i = 1, #radars do
 		local radar = radars[i]
+		if radar:isRadarWorking() == true then
+			return true
+		end
+	end
+	return false
+end
+
+function SkynetIADSAbstractRadarElement:hasWorkingSearchRadars()
+	for i = 1, #self.searchRadars do
+		local radar = self.searchRadars[i]
 		if radar:isRadarWorking() == true then
 			return true
 		end
@@ -4514,10 +4531,6 @@ function SkynetIADSAbstractRadarElement:removeGoLiveConstraint(constraintName)
 		end
 	end
 	self.goLiveConstraints = constraints
-end
-
-function SkynetIADSAbstractRadarElement:getGoLiveConstraints()
-	return self.goLiveConstraints
 end
 
 function SkynetIADSSamSite:isDestroyed()
