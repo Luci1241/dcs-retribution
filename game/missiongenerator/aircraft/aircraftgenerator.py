@@ -494,6 +494,8 @@ class AircraftGenerator:
                             if isinstance(t, RunScript)
                             and (
                                 "Djamming" in t.params["action"]["params"]["command"]
+                                or "IAdefjamming"
+                                in t.params["action"]["params"]["command"]
                                 or "EWjamm" in t.params["action"]["params"]["command"]
                             )
                         ]

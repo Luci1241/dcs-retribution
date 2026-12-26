@@ -35,9 +35,11 @@ from game.radio.tacan import (
 from game.runways import RunwayData
 from game.missiongenerator.missiondata import EscortInfo
 from game.squadrons import Pilot
+from game.utils import escape_string_for_lua
 from .aircraftbehavior import AircraftBehavior
 from .aircraftpainter import AircraftPainter
 from .bingoestimator import BingoEstimator
+from .ewrj import member_ew_capabilities
 from .flightdata import FlightData
 from .waypoints import WaypointGenerator
 from ...ato.flightmember import FlightMember
@@ -232,22 +234,21 @@ class FlightGroupConfigurator:
         if not settings.plugin_option("ewrj"):
             return
         # Check if ecm_required option is enabled
-        jammer_required = settings.plugin_option("ewrj.ecm_required")
-        offensive_jammer = member.loadout.has_weapon_of_type(
-            WeaponType.OFFENSIVE_JAMMER
+        jammer_required = bool(settings.plugin_option("ewrj.ecm_required"))
+        can_defensive, can_offensive, pod_profile = member_ew_capabilities(
+            self.flight, member, jammer_required
         )
-        offensive_inbuilt = self.flight.squadron.aircraft.has_built_in_jamming
-        has_jammer = (
-            member.loadout.has_weapon_of_type(WeaponType.JAMMER) or offensive_jammer
-        )
-        built_in_jammer = (
-            self.flight.squadron.aircraft.has_built_in_ecm or offensive_inbuilt
-        )
-        if jammer_required and not (has_jammer or built_in_jammer):
+        if not (can_defensive or can_offensive):
             return
+        escaped_name = escape_string_for_lua(unit.name)
+        off_flag = "true" if can_offensive else "false"
         # Create the original ewrj_menu_trigger for player flight members
         ewrj_menu_trigger = TriggerStart(comment=f"EWRJ-{unit.name}")
-        ewrj_menu_trigger.add_action(DoScript(String(f'EWJamming("{unit.name}")')))
+        ewrj_menu_trigger.add_action(
+            DoScript(
+                String(f'EWJamming("{escaped_name}", "{pod_profile}", {off_flag})')
+            )
+        )
         self.mission.triggerrules.triggers.append(ewrj_menu_trigger)
         # Replace the existing threat reaction by type instead of overwriting the
         # first task, which would silently drop whatever occupies task 0 (e.g.
@@ -261,7 +262,7 @@ class FlightGroupConfigurator:
         else:
             tasks.append(OptReactOnThreat(OptReactOnThreat.Values.PassiveDefense))
         # Create LUA Flags for Offensive Jamming in EW Script for Player Flights
-        if not (offensive_jammer or offensive_inbuilt):
+        if not can_offensive:
             return
         ewrj_offensive_trigger = TriggerStart(
             comment=f"Offensive Jammer Flag {unit.name}"
@@ -269,7 +270,7 @@ class FlightGroupConfigurator:
         ewrj_offensive_trigger.add_action(
             DoScript(
                 String(
-                    f'trigger.action.setUserFlag("offensive_jamming_{unit.name}", 1)'
+                    f'trigger.action.setUserFlag("offensive_jamming_{escaped_name}", 1)'
                 )
             )
         )
