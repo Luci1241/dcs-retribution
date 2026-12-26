@@ -428,6 +428,56 @@ def test_somon_ew_defaults_modded_sams_mako_cache_and_handshake() -> None:
     assert lua.globals()._roe_in_safe_mode is None
     assert lua.globals()._roe_after_stop_auto is None
 
+    # Partial registry overrides on auto-detected units preserve the untouched flag
+    lua.execute("""
+        local function make_auto(name, grp_name)
+            local u = {
+                isExist = function() return true end,
+                getName = function() return name end,
+                getTypeName = function() return "EA-18G" end,
+                getCoalition = function() return coalition.side.BLUE end,
+                getLife = function() return 100 end,
+                getPoint = function() return { x = 0, y = 6000, z = 0 } end,
+                getPlayerName = function() return nil end,
+                getGroup = function() return _mock_groups_by_name[grp_name] end,
+            }
+            local g = {
+                getName = function() return grp_name end,
+                getCategory = function() return Group.Category.AIRPLANE end,
+                getCoalition = function() return coalition.side.BLUE end,
+                isExist = function() return true end,
+                getUnits = function() return { u } end,
+            }
+            _mock_groups_by_name[grp_name] = g
+            _mock_units_by_name[name] = u
+            return g
+        end
+        local g1 = make_auto("ag_off_stop", "EWJAM_G1")
+        local g2 = make_auto("ag_def_stop", "EWJAM_G2")
+        local g3 = make_auto("ag_ngj_start", "EWJAM_G3")
+        _mock_groups[coalition.side.BLUE][Group.Category.AIRPLANE] = { g1, g2, g3 }
+        EWJam.registeredUnits = {}
+        stopEWjamm("ag_off_stop")
+        stopIAdefjamming("ag_def_stop")
+        startEWjamm("ag_ngj_start", "NGJ")
+        _partial_results = {}
+        for _, j in ipairs(EWJam.getJammers(_now + 500)) do
+            _partial_results[j.unit:getName()] = {
+                def = j.canDefensive,
+                off = j.canOffensive,
+                pod = j.pod,
+            }
+        end
+    """)
+    pr = lua.globals()._partial_results
+    assert pr["ag_off_stop"]["def"] is True
+    assert pr["ag_off_stop"]["off"] is False
+    assert pr["ag_def_stop"]["def"] is False
+    assert pr["ag_def_stop"]["off"] is True
+    assert pr["ag_ngj_start"]["def"] is True
+    assert pr["ag_ngj_start"]["off"] is True
+    assert pr["ag_ngj_start"]["pod"] == "NGJ"
+
 
 def test_ew_capabilities_and_splitpoint_primary_sead() -> None:
     def _mock_member(

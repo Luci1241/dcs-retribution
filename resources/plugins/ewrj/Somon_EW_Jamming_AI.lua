@@ -798,9 +798,9 @@ function EWJam.registerUnit(unitName, opts)
     if not unitName or unitName == "" then return end
     opts = opts or {}
     local rec = EWJam.registeredUnits[unitName] or {
-        canDefensive = false,
-        canOffensive = false,
-        pod = "SPJ",
+        canDefensive = nil,
+        canOffensive = nil,
+        pod = nil,
     }
     if opts.canDefensive ~= nil then rec.canDefensive = (opts.canDefensive == true) end
     if opts.canOffensive ~= nil then rec.canOffensive = (opts.canOffensive == true) end
@@ -871,16 +871,20 @@ local function scanForJammerUnits()
     for uName, rec in pairs(EWJam.registeredUnits) do
         local existing = byName[uName]
         if existing then
-            existing.canDefensive = (rec.canDefensive == true)
-            existing.canOffensive = (rec.canOffensive == true)
+            if rec.canDefensive ~= nil then
+                existing.canDefensive = (rec.canDefensive == true)
+            end
+            if rec.canOffensive ~= nil then
+                existing.canOffensive = (rec.canOffensive == true)
+            end
             if rec.pod then
                 existing.pod = higherPod(existing.pod, rec.pod)
                 EWJam.podByUnit[uName] = existing.pod
             end
-        elseif rec.canDefensive or rec.canOffensive then
+        elseif rec.canDefensive == true or rec.canOffensive == true then
             local u = Unit.getByName(uName)
             if alive(u) then
-                addUnit(u, rec.pod or "SPJ", rec.canDefensive, rec.canOffensive)
+                addUnit(u, rec.pod or "SPJ", rec.canDefensive == true, rec.canOffensive == true)
             end
         end
     end
@@ -2237,6 +2241,7 @@ local function runOffensiveTick()
         _G.JammedLaunchers[gName] = nil
     end
 end
+EWJam.getJammers = getJammers
 EWJam.runOffensiveTick = runOffensiveTick
 EWJam.runDefensiveTick = runDefensiveTick
 EWJam.collectThreatGroups = collectThreatGroups
