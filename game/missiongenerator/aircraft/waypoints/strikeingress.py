@@ -1,17 +1,31 @@
 import copy
-from typing import Union
+from datetime import datetime
+from typing import Any, Union
 
-from dcs import Point
+from dcs import Mission, Point
 from dcs.planes import B_17G, B_52H, Tu_22M3, B_1B, F_15ESE
 from dcs.point import MovingPoint
 from dcs.task import Bombing, Expend, OptFormation, WeaponType, CarpetBombing
+from dcs.unitgroup import FlyingGroup
 
+from game.ato import Flight, FlightWaypoint
+from game.missiongenerator.missiondata import MissionData
 from game.utils import mach, meters
 from .pydcswaypointbuilder import PydcsWaypointBuilder
 
 
 class StrikeIngressBuilder(PydcsWaypointBuilder):
-    _special_wpts_injected: bool = False
+    def __init__(
+        self,
+        waypoint: FlightWaypoint,
+        group: FlyingGroup[Any],
+        flight: Flight,
+        mission: Mission,
+        now: datetime,
+        mission_data: MissionData,
+    ) -> None:
+        super().__init__(waypoint, group, flight, mission, now, mission_data)
+        self._special_wpts_injected: bool = False
 
     def add_tasks(self, waypoint: MovingPoint) -> None:
         bomber = self.group.units[0].unit_type in [B_17G, Tu_22M3]

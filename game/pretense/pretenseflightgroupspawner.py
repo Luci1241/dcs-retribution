@@ -272,4 +272,7 @@ class PretenseFlightGroupSpawner(FlightGroupSpawner):
         )
 
         group.points[0].alt_type = alt_type
+        # Keep unit spawn altitude reference aligned with the initial waypoint.
+        for unit in group.units:
+            unit.alt_type = alt_type
         return group

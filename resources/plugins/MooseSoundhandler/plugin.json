@@ -19,6 +19,11 @@
             "defaultValue": true
         },
         {
+            "nameInUI": "Play Ballistic Missile (SCUD) Launch Sounds",
+            "mnemonic": "BallisticLaunchSounds",
+            "defaultValue": false
+        },
+        {
             "nameInUI": "Debug Mode",
             "mnemonic": "SoundDebug",
             "defaultValue": false

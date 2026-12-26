@@ -10,6 +10,7 @@ MaximumDelaySeconds   = 7
 ShipSamSounds         = true
 PlayOwnShootingGuns   = true
 PlayOpForShootingGuns = true
+BallisticLaunchSounds = false
 SoundDebug            = false
 SoundHandler          = true -- Not a UI setting, but an On/Off switch mid-mission.
 
@@ -27,6 +28,9 @@ if dcsRetribution and dcsRetribution.plugins and dcsRetribution.plugins.MooseSou
     if dcsRetribution.plugins.MooseSoundhandler.PlayOpForShootingGuns ~= nil then
         PlayOpForShootingGuns = dcsRetribution.plugins.MooseSoundhandler.PlayOpForShootingGuns
     end
+    if dcsRetribution.plugins.MooseSoundhandler.BallisticLaunchSounds ~= nil then
+        BallisticLaunchSounds = dcsRetribution.plugins.MooseSoundhandler.BallisticLaunchSounds
+    end
     if dcsRetribution.plugins.MooseSoundhandler.SoundDebug ~= nil then
         SoundDebug = dcsRetribution.plugins.MooseSoundhandler.SoundDebug
     end
@@ -38,6 +42,7 @@ env.info("--------- SoundToGroupOnly=" .. tostring(SoundToGroupOnly) ..
     " | ShipSamSounds=" .. tostring(ShipSamSounds) ..
     " | PlayOwnShootingGuns=" .. tostring(PlayOwnShootingGuns) ..
     " | PlayOpForShootingGuns=" .. tostring(PlayOpForShootingGuns) ..
+    " | BallisticLaunchSounds=" .. tostring(BallisticLaunchSounds) ..
     " | Debug=" .. tostring(SoundDebug))
 
 if SoundDebug then
@@ -49,6 +54,8 @@ if SoundDebug then
     trigger.action.outText("Own Airplane Gun Bursts will " .. (PlayOwnShootingGuns and "" or "NOT ") .. "play sounds", 10)
     trigger.action.outText(
         "OpFor Airplane Gun Bursts will " .. (PlayOpForShootingGuns and "" or "NOT ") .. "play sounds", 10)
+    trigger.action.outText(
+        "Ballistic Missile (SCUD) Launch Sounds will " .. (BallisticLaunchSounds and "" or "NOT ") .. "play sounds", 10)
 end
 
 -----------------------------------------------------------------------------------------------------------------------------------
@@ -346,7 +353,7 @@ function EventHandler:OnEventShot(EventData)
 
 
     -- Ballistic missile (SCUD) → opposing coalition
-    if string.find(_weapon, "SCUD_RAKETA", 1, true) then
+    if BallisticLaunchSounds and string.find(_weapon, "SCUD_RAKETA", 1, true) then
         local b = ChooseRandom(Sounds.Ballistic)
         NewSound(b):ToCoalition(Opposing(iniSide))
     end

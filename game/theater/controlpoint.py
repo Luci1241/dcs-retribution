@@ -502,6 +502,10 @@ class ControlPoint(MissionTarget, SidcDescribable, ABC):
         return f"<{self.__class__}: {self.name}>"
 
     @property
+    def is_off_map(self) -> bool:
+        return False
+
+    @property
     def dcs_airport(self) -> Airport | None:
         return None
 
@@ -1703,6 +1707,10 @@ class Lha(NavalControlPoint):
 
 
 class OffMapSpawn(ControlPoint):
+    @property
+    def is_off_map(self) -> bool:
+        return True
+
     def runway_is_operational(self) -> bool:
         return True
 

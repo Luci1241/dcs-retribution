@@ -1,10 +1,11 @@
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from dcs.payloads import PayloadDirectories
 from dcs.planes import F_16C_50
+from dcs.unittype import FlyingType
 
 from game import persistency
 from game.ato.flighttype import FlightType
@@ -24,10 +25,19 @@ from pydcs_extensions.f16v_pobit import POBIT_WEAPON_CLSIDS, is_f16v_pobit_activ
 
 
 @pytest.fixture(autouse=True)
-def _init_persistency(tmp_path: Path) -> None:
+def _init_persistency(tmp_path: Path) -> Any:
+    prev_cache = cast(Any, FlyingType)._payload_cache
+    prev_f16_payloads = F_16C_50.payloads
     persistency.setup(str(tmp_path), prefer_liberation_payloads=False, port=0)
     PayloadDirectories.set_fallback(Path("resources/customized_payloads"))
     PayloadDirectories.set_preferred(tmp_path)
+    cast(Any, FlyingType)._payload_cache = None
+    F_16C_50.payloads = None
+    try:
+        yield
+    finally:
+        cast(Any, FlyingType)._payload_cache = prev_cache
+        F_16C_50.payloads = prev_f16_payloads
 
 
 def _faction_with_f15ex_variants() -> Faction:

@@ -22,7 +22,12 @@ class RaceTrackBuilder(PydcsWaypointBuilder):
         flight_plan = self.flight.flight_plan
 
         # Unlimited fuel option : disable at racetrack start. Must be first option to work.
-        if self.flight.squadron.coalition.game.settings.ai_unlimited_fuel:
+        # Player flights keep the unlimited fuel applied at startup for their AI
+        # wingmen; only autonomous flights are disabled here.
+        if (
+            self.flight.squadron.coalition.game.settings.ai_unlimited_fuel
+            and self.flight.client_count == 0
+        ):
             if waypoint.tasks and isinstance(
                 waypoint.tasks[0], SetUnlimitedFuelCommand
             ):
@@ -82,14 +87,19 @@ class RaceTrackBuilder(PydcsWaypointBuilder):
         elapsed = int((flight_plan.patrol_end_time - self.now).total_seconds())
         racetrack.stop_after_time(elapsed)
         # What follows is some code to cope with the broken 'stop after time' condition
-        create_stop_orbit_trigger(racetrack, self.package, self.mission, elapsed)
+        create_stop_orbit_trigger(racetrack, self.group.id, self.mission, elapsed)
         # end of hotfix
         waypoint.add_task(racetrack)
 
     def configure_refueling_actions(self, waypoint: MovingPoint) -> None:
         waypoint.add_task(Tanker())
 
-        tanker_info = self.mission_data.tankers[-1]
+        tanker_info = self.mission_data.tanker_for_group(str(self.group.name))
+        if tanker_info is None:
+            logging.error(
+                f"Could not find tanker info for tanker group {self.group.name}"
+            )
+            return
         tacan = tanker_info.tacan
         if self.flight.unit_type.dcs_unit_type.tacan and tacan:
             if self.flight.tcn_name is None:

@@ -303,6 +303,70 @@ class BanditClouds(Enum):
         max_base=18288.0,
     )
 
+    ScatteredThunderstorms1 = CloudPreset(
+        name="Preset72",
+        ui_name="Scattered Thunderstorms 1 [Bandit648]",
+        description="72 ##Scattered Thunderstorms \nMETAR: RA SCT TS",
+        min_base=200.0,
+        max_base=10000.0,
+    )
+
+    ScatteredThunderstorms2 = CloudPreset(
+        name="Preset73",
+        ui_name="Scattered Thunderstorms 2 [Bandit648]",
+        description="73 ##Scattered Thunderstorms \nMETAR: RA SCT TS",
+        min_base=200.0,
+        max_base=10000.0,
+    )
+
+    CumulusAndAltocumulus1 = CloudPreset(
+        name="Preset74",
+        ui_name="Cumulus and Altocumulus 1 [Bandit648]",
+        description="74 ##Cumulus and Altocumulus scattered \nMETAR: OVC/SCT",
+        min_base=500.0,
+        max_base=7620.0,
+    )
+
+    BrokenCumulusNoRain1 = CloudPreset(
+        name="Preset75",
+        ui_name="Broken Cumulus No Rain 1 [Bandit648]",
+        description="75 ##Broken Thick Clouds \nMETAR: SCT BKN",
+        min_base=200.0,
+        max_base=7000.0,
+    )
+
+    BrokenCumulusNoRain2 = CloudPreset(
+        name="Preset76",
+        ui_name="Broken Cumulus No Rain 2 [Bandit648]",
+        description="76 ##Broken Thick Clouds \nMETAR: SCT SCT BKN ",
+        min_base=200.0,
+        max_base=14000.0,
+    )
+
+    BrokenCumulusNoRain3 = CloudPreset(
+        name="Preset77",
+        ui_name="Broken Cumulus No Rain 3 [Bandit648]",
+        description="77 ##Broken Thick Clouds  \nMETAR: SCT BKN ",
+        min_base=200.0,
+        max_base=10000.0,
+    )
+
+    BrokenCumulusNoRain4 = CloudPreset(
+        name="Preset78",
+        ui_name="Broken Cumulus No Rain 4 [Bandit648]",
+        description="78 ##Broken Thick Clouds \nMETAR: SCT BKN",
+        min_base=200.0,
+        max_base=10000.0,
+    )
+
+    BrokenCumulusNoRain5 = CloudPreset(
+        name="Preset79",
+        ui_name="Broken Cumulus No Rain 5 [Bandit648]",
+        description="79 ##Broken Thick Clouds  \nMETAR: SCT BKN BKN",
+        min_base=200.0,
+        max_base=10000.0,
+    )
+
     @staticmethod
     def activate() -> None:
         inject_cloud_presets(BANDIT_CLOUDS)
@@ -350,4 +414,12 @@ BANDIT_CLOUDS = {
     "Preset69": BanditClouds.Cirrostratus2,
     "Preset70": BanditClouds.Cirrostratus3,
     "Preset71": BanditClouds.Cirrostratus4,
+    "Preset72": BanditClouds.ScatteredThunderstorms1,
+    "Preset73": BanditClouds.ScatteredThunderstorms2,
+    "Preset74": BanditClouds.CumulusAndAltocumulus1,
+    "Preset75": BanditClouds.BrokenCumulusNoRain1,
+    "Preset76": BanditClouds.BrokenCumulusNoRain2,
+    "Preset77": BanditClouds.BrokenCumulusNoRain3,
+    "Preset78": BanditClouds.BrokenCumulusNoRain4,
+    "Preset79": BanditClouds.BrokenCumulusNoRain5,
 }

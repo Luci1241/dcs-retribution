@@ -42,6 +42,7 @@ from game.settings import (
 from game.settings.ISettingsContainer import SettingsContainer
 from game.sim import GameUpdateEvents
 from pydcs_extensions import BanditClouds
+from qt_ui.blocksignals import block_signals
 from qt_ui.widgets.QLabeledWidget import QLabeledWidget
 from qt_ui.widgets.spinsliders import FloatSpinSlider, TimeInputs
 from qt_ui.windows.GameUpdateSignal import GameUpdateSignal
@@ -274,22 +275,27 @@ class AutoSettingsLayout(QGridLayout):
             widget = self.settings_map[name]
             value = self.sc.settings.__dict__[name]
             if isinstance(widget, QCheckBox):
-                widget.setChecked(value)
+                if isinstance(description, BooleanOption) and description.invert:
+                    value = not value
+                with block_signals(widget):
+                    widget.setChecked(value)
             elif isinstance(widget, QComboBox):
-                if (index := widget.findData(value)) > -1:
-                    widget.setCurrentIndex(index)
-                elif (index := widget.findText(value)) > -1:
-                    widget.setCurrentIndex(index)
-                else:
-                    logging.error(
-                        f"Incompatible type '{type(value)}' for ComboBox option {name}"
-                    )
+                with block_signals(widget):
+                    if (index := widget.findData(value)) > -1:
+                        widget.setCurrentIndex(index)
+                    elif (index := widget.findText(value)) > -1:
+                        widget.setCurrentIndex(index)
+                    else:
+                        logging.error(
+                            f"Incompatible type '{type(value)}' for ComboBox option {name}"
+                        )
             elif isinstance(widget, FloatSpinSlider):
-                widget.spinner.setValue(int(value * widget.spinner.divisor))
+                widget.set_raw_value(int(value * widget.spinner.divisor))
             elif isinstance(widget, QSpinBox):
-                widget.setValue(value)
+                with block_signals(widget):
+                    widget.setValue(value)
             elif isinstance(widget, TimeInputs):
-                widget.spinner.setValue(value.seconds // 60)
+                widget.set_raw_value(value.seconds // 60)
 
 
 class AutoSettingsGroup(QGroupBox):

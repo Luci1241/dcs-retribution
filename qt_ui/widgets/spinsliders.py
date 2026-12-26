@@ -5,6 +5,7 @@ from PySide6 import QtWidgets
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QSlider, QHBoxLayout
 
+from qt_ui.blocksignals import block_signals
 from qt_ui.widgets.floatspinners import FloatSpinner
 
 
@@ -14,16 +15,21 @@ class FloatSpinSlider(QHBoxLayout):
     ) -> None:
         super().__init__()
 
-        slider = QSlider(Qt.Orientation.Horizontal)
-        slider.setMinimum(int(minimum * divisor))
-        slider.setMaximum(int(maximum * divisor))
-        slider.setValue(int(initial * divisor))
+        self.slider = QSlider(Qt.Orientation.Horizontal)
+        self.slider.setMinimum(int(minimum * divisor))
+        self.slider.setMaximum(int(maximum * divisor))
+        self.slider.setValue(int(initial * divisor))
         self.spinner = FloatSpinner(divisor, minimum, maximum, initial)
-        slider.valueChanged.connect(lambda x: self.spinner.setValue(x))
-        self.spinner.valueChanged.connect(lambda x: slider.setValue(x))
+        self.slider.valueChanged.connect(lambda x: self.spinner.setValue(x))
+        self.spinner.valueChanged.connect(lambda x: self.slider.setValue(x))
 
-        self.addWidget(slider)
+        self.addWidget(self.slider)
         self.addWidget(self.spinner)
+
+    def set_raw_value(self, raw_value: int) -> None:
+        with block_signals(self.slider), block_signals(self.spinner):
+            self.slider.setValue(raw_value)
+            self.spinner.setValue(raw_value)
 
     @property
     def value(self) -> float:
@@ -36,16 +42,21 @@ class TimeInputs(QtWidgets.QHBoxLayout):
 
         initial_minutes = int(initial.total_seconds() / 60)
 
-        slider = QtWidgets.QSlider(Qt.Orientation.Horizontal)
-        slider.setMinimum(minimum)
-        slider.setMaximum(maximum)
-        slider.setValue(initial_minutes)
+        self.slider = QtWidgets.QSlider(Qt.Orientation.Horizontal)
+        self.slider.setMinimum(minimum)
+        self.slider.setMaximum(maximum)
+        self.slider.setValue(initial_minutes)
         self.spinner = TimeSpinner(minimum, maximum, initial_minutes)
-        slider.valueChanged.connect(lambda x: self.spinner.setValue(x))
-        self.spinner.valueChanged.connect(lambda x: slider.setValue(x))
+        self.slider.valueChanged.connect(lambda x: self.spinner.setValue(x))
+        self.spinner.valueChanged.connect(lambda x: self.slider.setValue(x))
 
-        self.addWidget(slider)
+        self.addWidget(self.slider)
         self.addWidget(self.spinner)
+
+    def set_raw_value(self, minutes: int) -> None:
+        with block_signals(self.slider), block_signals(self.spinner):
+            self.slider.setValue(minutes)
+            self.spinner.setValue(minutes)
 
     @property
     def value(self) -> timedelta:

@@ -164,10 +164,17 @@ class ConflictTheater:
     def control_points_for(
         self, player: Player, state_check: bool = False
     ) -> Iterator[ControlPoint]:
+        has_on_map_starting_cp = state_check and any(
+            getattr(cp, "starting_coalition", cp.captured) is player
+            and not cp.is_off_map
+            for cp in self.controlpoints
+        )
         for point in self.controlpoints:
             if point.captured is player:
                 if not state_check:
                     yield point
+                elif point.is_off_map and has_on_map_starting_cp:
+                    continue
                 elif point.is_carrier and point.runway_is_operational():
                     yield point
                 elif not point.is_carrier:

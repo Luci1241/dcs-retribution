@@ -87,12 +87,6 @@ class TriggerGenerator:
                 airport.operating_level_equipment = 0
                 airport.operating_level_fuel = 0
 
-        for airport in self.mission.terrain.airport_list():
-            if airport.id not in airport_ids:
-                airport.unlimited_fuel = True
-                airport.unlimited_munitions = True
-                airport.unlimited_aircrafts = True
-
         for airfield in airfields:
             cp_airport = self.mission.terrain.airport_by_id(airfield.airport.id)
             if cp_airport is None:

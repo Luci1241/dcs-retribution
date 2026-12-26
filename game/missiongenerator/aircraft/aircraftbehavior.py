@@ -145,8 +145,14 @@ class AircraftBehavior:
             point.name = "Orientation WPT"
             group.points.insert(1, point)
 
-        # Activate AI unlimited fuel for all flights at startup
-        if ai_unlimited_fuel and not at_ip_or_combat:
+        # Activate AI unlimited fuel at startup. Player flights apply it
+        # regardless of spawn state (including IP and combat air starts)
+        # because their AI wingmen keep unlimited fuel for the whole mission.
+        # Autonomous flights keep the existing phase rules: fuel is removed
+        # at join/racetrack start, so mid-mission spawns do not get a free
+        # refuel. The command only affects AI units, so all-human flights are
+        # unaffected.
+        if ai_unlimited_fuel and (flight.client_count > 0 or not at_ip_or_combat):
             group.points[0].tasks.append(SetUnlimitedFuelCommand(True))
 
         group.points[0].tasks.append(OptReactOnThreat(react_on_threat))
@@ -386,9 +392,13 @@ class AircraftBehavior:
 
         tanker_tos = flight.coalition.game.settings.desired_tanker_on_station_time
         lua_predicate = f"""
+                local grp = Group.getByName('{group.name}')
+                if not grp then return true end
+                local units = grp:getUnits()
+                if not units then return true end
                 local lowfuel = false
-                for i, unitObject in pairs(Group.getByName('{group.name}'):getUnits()) do
-                    if Unit.getFuel(unitObject) < 0.2 then lowfuel = true end
+                for _, unitObject in pairs(units) do
+                    if unitObject and Unit.getFuel(unitObject) < 0.2 then lowfuel = true; break end
                 end
                 return lowfuel
             """
@@ -406,7 +416,12 @@ class AircraftBehavior:
         group.points[0].add_task(recovery)
 
     def configure_tanker_tacan(self, flight: Flight, group: FlyingGroup[Any]) -> None:
-        tanker_info = self.mission_data.tankers[-1]
+        tanker_info = self.mission_data.tanker_for_group(str(group.name))
+        if tanker_info is None:
+            logging.error(
+                f"Could not find tanker info for recovery tanker group {group.name}"
+            )
+            return
         tacan = tanker_info.tacan
         if flight.unit_type.dcs_unit_type.tacan and tacan:
             if flight.tcn_name is None:

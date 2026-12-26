@@ -86,6 +86,23 @@ class QGroundObjectMenu(QDialog):
 
         self.doLayout()
 
+        self.sell_all_button = QPushButton("Disband (+" + str(self.total_value) + "M)")
+        self.sell_all_button.clicked.connect(self.sell_all)
+        self.sell_all_button.setProperty("style", "btn-danger")
+
+        self.buy_replace = QPushButton("Buy/Replace")
+        self.buy_replace.clicked.connect(self.buy_group)
+        self.buy_replace.setProperty("style", "btn-success")
+
+        self.actionLayout = QHBoxLayout()
+        self._populate_main_layout()
+        self.setLayout(self.mainLayout)
+
+    def _populate_main_layout(self) -> None:
+        self.budget.setGame(self.game)
+        if isinstance(self.budget, QWidget):
+            self.mainLayout.addWidget(self.budget)
+
         if isinstance(self.ground_object, BuildingGroundObject):
             self.mainLayout.addWidget(self.buildingBox)
             if self.cp.captured.is_blue:
@@ -97,15 +114,6 @@ class QGroundObjectMenu(QDialog):
                 self.mainLayout.addWidget(self.hiddenBox)
 
         self.actionLayout = QHBoxLayout()
-
-        self.sell_all_button = QPushButton("Disband (+" + str(self.total_value) + "M)")
-        self.sell_all_button.clicked.connect(self.sell_all)
-        self.sell_all_button.setProperty("style", "btn-danger")
-
-        self.buy_replace = QPushButton("Buy/Replace")
-        self.buy_replace.clicked.connect(self.buy_group)
-        self.buy_replace.setProperty("style", "btn-success")
-
         if self.ground_object.purchasable:
             # if not purchasable but is_iads => naval unit
             if self.total_value > 0:
@@ -113,9 +121,7 @@ class QGroundObjectMenu(QDialog):
             self.actionLayout.addWidget(self.buy_replace)
 
         if self.show_buy_sell_actions and self.ground_object.purchasable:
-            # if not purchasable but is_iads => naval unit
             self.mainLayout.addLayout(self.actionLayout)
-        self.setLayout(self.mainLayout)
 
     @property
     def show_buy_sell_actions(self) -> bool:
@@ -235,27 +241,24 @@ class QGroundObjectMenu(QDialog):
     def do_refresh_layout(self):
         try:
             for i in reversed(range(self.mainLayout.count())):
-                item = self.mainLayout.itemAt(i)
-                if item is not None and item.widget() is not None:
-                    item.widget().setParent(None)
+                item = self.mainLayout.takeAt(i)
+                if item is None:
+                    continue
+                widget = item.widget()
+                if widget is not None:
+                    widget.setParent(None)
+                elif item.layout() is not None:
+                    sub_layout = item.layout()
+                    while sub_layout.count():
+                        sub_item = sub_layout.takeAt(0)
+                        if sub_item is not None and sub_item.widget() is not None:
+                            sub_item.widget().setParent(None)
+                    sub_layout.setParent(None)
             self.sell_all_button.setParent(None)
             self.buy_replace.setParent(None)
-            self.actionLayout.setParent(None)
 
             self.doLayout()
-            if isinstance(self.ground_object, BuildingGroundObject):
-                self.mainLayout.addWidget(self.buildingBox)
-            else:
-                self.mainLayout.addWidget(self.intelBox)
-                self.mainLayout.addWidget(self.orientationBox)
-
-            self.actionLayout = QHBoxLayout()
-            if self.total_value > 0:
-                self.actionLayout.addWidget(self.sell_all_button)
-            self.actionLayout.addWidget(self.buy_replace)
-
-            if self.show_buy_sell_actions and self.ground_object.purchasable:
-                self.mainLayout.addLayout(self.actionLayout)
+            self._populate_main_layout()
         except Exception as e:
             logging.exception(e)
         self.update_total_value()
@@ -268,7 +271,7 @@ class QGroundObjectMenu(QDialog):
             self.sell_all_button.setText("Disband (+$" + str(self.total_value) + "M)")
 
     def repair_unit(self, unit, price):
-        if self.game.blue.budget > price:
+        if self.game.blue.budget >= price:
             self.game.blue.budget -= price
             unit.alive = True
             GameUpdateSignal.get_instance().updateGame(self.game)

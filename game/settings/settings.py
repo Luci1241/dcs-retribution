@@ -1234,8 +1234,12 @@ class Settings:
         GAMEPLAY_SECTION,
         default=True,
         detail=(
-            "AI aircraft have unlimited fuel applied at start, removed at join/racetrack start,"
-            " and reapplied at split/racetrack end for applicable flights. "
+            "AI wingmen in player-led flights have unlimited fuel for the entire "
+            "mission, regardless of spawn state (cold start, air start at the IP, "
+            "in combat, or late activation). Autonomous AI flights have unlimited "
+            "fuel applied at start, removed at join/racetrack start, and reapplied "
+            "at split/racetrack end for applicable flights. Player-controlled "
+            "aircraft are unaffected."
         ),
     )
     dynamic_slots: bool = boolean_option(
@@ -1587,6 +1591,13 @@ class Settings:
         new_state = Settings().__dict__
         new_state.update(self.deserialize_state_dict(state))
         self.__dict__.update(new_state)
+        removed_prefixes = ("ewrs", "dismounts")
+        self.plugins = {
+            k: v
+            for k, v in self.plugins.items()
+            if k not in removed_prefixes
+            and not any(k.startswith(f"{prefix}.") for prefix in removed_prefixes)
+        }
         from game.plugins import LuaPluginManager
 
         LuaPluginManager().load_settings(self)

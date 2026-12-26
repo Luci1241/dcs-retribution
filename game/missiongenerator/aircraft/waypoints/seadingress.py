@@ -13,7 +13,10 @@ from dcs.task import (
 
 from game.data.weapons import WeaponType
 from game.theater import TheaterGroundObject
+from game.utils import feet
 from .pydcswaypointbuilder import PydcsWaypointBuilder
+
+MAX_DECOY_ALTITUDE_METERS = round(feet(35000).meters)
 
 
 class SeadIngressBuilder(PydcsWaypointBuilder):
@@ -51,7 +54,10 @@ class SeadIngressBuilder(PydcsWaypointBuilder):
                 weapon_type=DcsWeaponType.Decoy,
                 group_attack=True,
                 expend=Expend.All,
-                altitude=round(waypoint.alt * 1.5),  # 50% increase to force a climb
+                altitude=max(
+                    waypoint.alt,
+                    min(round(waypoint.alt * 1.5), MAX_DECOY_ALTITUDE_METERS),
+                ),  # 50% increase to force a climb, capped at 35,000 ft without descending
             )
             waypoint.tasks.append(attack_task)
 

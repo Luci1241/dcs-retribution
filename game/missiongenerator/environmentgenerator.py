@@ -37,6 +37,7 @@ class EnvironmentGenerator:
         self.mission.weather.auto_fog = self.auto_fog
         if fog is None:
             return
+        self.mission.weather.enable_fog = True
         self.mission.weather.fog_visibility = int(fog.visibility.meters)
         self.mission.weather.fog_thickness = fog.thickness
 

@@ -259,9 +259,9 @@ def test_ship_ground_object_buy_and_disband_ui(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setitem(menu_mod.ICONS, "heading", QPixmap(1, 1))
     monkeypatch.setitem(menu_mod.ICONS, "blue-sam", QPixmap(1, 1))
 
-    class _StubBudgetBox:
+    class _StubBudgetBox(QWidget):
         def __init__(self, _game: Any) -> None:
-            pass
+            super().__init__()
 
         def setGame(self, _game: Any) -> None:
             pass
