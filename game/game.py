@@ -5,6 +5,7 @@ import logging
 import math
 from collections.abc import Callable, Iterable, Iterator
 from copy import deepcopy
+from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from enum import Enum
 from typing import Any, List, Optional, TYPE_CHECKING, Union, cast
@@ -52,6 +53,7 @@ from .weather.conditions import Conditions
 
 if TYPE_CHECKING:
     from .ato.airtaaskingorder import AirTaskingOrder
+    from .ato.package import Package
     from .factions.faction import Faction
     from .navmesh import NavMesh
     from .sim import GameUpdateEvents
@@ -97,6 +99,16 @@ class TurnState(Enum):
     WIN = 0
     LOSS = 1
     CONTINUE = 2
+
+
+@dataclass(frozen=True)
+class PackageRecalcResult:
+    player: Player
+    replanned_packages: int
+    replanned_flights: int
+    skipped_custom_flights: int
+    skipped_active_flights: int
+    failed_packages: list[tuple[Package, str]]
 
 
 class Game:
@@ -721,6 +733,166 @@ class Game:
         self.red.compute_threat_zones(events)
         self.blue.compute_nav_meshes(events)
         self.red.compute_nav_meshes(events)
+
+    def recalculate_packages(
+        self,
+        events: GameUpdateEvents,
+        player: Player,
+        now: Optional[datetime] = None,
+        progress_callback: Optional[Callable[[str, int, int], None]] = None,
+    ) -> PackageRecalcResult:
+        """Rebuild threat zones/navmeshes and reroute existing packages for one side.
+
+        Never wipes/clears ATOs or regenerates AI packages. Custom flight plans and
+        non-waiting (in-flight/active/aborted/killed) flights are preserved untouched.
+        """
+        if player.is_neutral:
+            raise ValueError("Cannot recalculate packages for neutral coalition")
+
+        from .ato.flightplans.custom import Builder as CustomBuilder
+        from .ato.flightplans.planningerror import PlanningError
+        from .ato.flightplans.rtb import Builder as RtbBuilder
+        from .ato.flightstate.waitingforstart import WaitingForStart
+
+        sim_now = now if now is not None else self.conditions.start_time
+        packages = list(self.ato_for(player).packages)
+        total_steps = max(2, len(packages) + 2)
+        side_label = "Blue" if player.is_blue else "Red"
+
+        self._report_progress(
+            progress_callback,
+            "Rebuilding threat zones and navmesh...",
+            0,
+            total_steps,
+        )
+        with logged_duration("Threat zone computation"):
+            self.compute_threat_zones(events)
+
+        replanned_packages = 0
+        replanned_flights = 0
+        skipped_custom_flights = 0
+        skipped_active_flights = 0
+        failed_packages: list[tuple[Package, str]] = []
+
+        for idx, package in enumerate(packages, start=1):
+            self._report_progress(
+                progress_callback,
+                f"Recalculating {side_label} package {idx}/{len(packages)}...",
+                idx,
+                total_steps,
+            )
+            to_replan: list[Flight] = []
+            for flight in package.flights:
+                if isinstance(flight._flight_plan_builder, CustomBuilder):
+                    skipped_custom_flights += 1
+                    continue
+                if isinstance(flight._flight_plan_builder, RtbBuilder):
+                    skipped_active_flights += 1
+                    continue
+                if not flight.state.is_waiting_for_start:
+                    skipped_active_flights += 1
+                    continue
+                to_replan.append(flight)
+
+            if not to_replan:
+                continue
+
+            old_waypoints = package.waypoints
+            old_tot = package.time_over_target
+            old_flights = [
+                (
+                    f,
+                    f._flight_plan_builder,
+                    (
+                        f._flight_plan_builder._flight_plan
+                        if f._flight_plan_builder is not None
+                        else None
+                    ),
+                    (
+                        f.state.start_time
+                        if isinstance(f.state, WaitingForStart)
+                        else None
+                    ),
+                )
+                for f in to_replan
+            ]
+            all_waiting = len(to_replan) == len(package.flights)
+            target_is_friendly = package.target.is_friendly(player)
+            if old_waypoints is not None and target_is_friendly:
+                logging.warning(
+                    "Skipping %s package %s (%s): target is now friendly",
+                    side_label,
+                    package.package_description,
+                    package.target.name,
+                )
+                failed_packages.append((package, "target is now friendly"))
+                continue
+
+            primary = package.primary_flight
+
+            def _plan_priority(flight: Flight) -> int:
+                if flight is primary:
+                    return 0
+                if flight.flight_type in {FlightType.ESCORT, FlightType.SEAD_ESCORT}:
+                    return 3
+                if flight.flight_type in {FlightType.TARCAP, FlightType.REFUELING}:
+                    return 2
+                return 1
+
+            def _restore_snapshot() -> None:
+                package.waypoints = old_waypoints
+                package.time_over_target = old_tot
+                for f, builder, plan, start_time in old_flights:
+                    f._flight_plan_builder = builder
+                    if builder is not None:
+                        builder._flight_plan = plan
+                    if start_time is not None and isinstance(f.state, WaitingForStart):
+                        f.state.start_time = start_time
+
+            plan_order = sorted(to_replan, key=_plan_priority)
+            try:
+                if all_waiting and not target_is_friendly:
+                    package.waypoints = None
+                for flight in plan_order:
+                    flight.recreate_flight_plan(dump_debug_info=False)
+                if package.auto_asap and all_waiting:
+                    package.set_tot_asap(sim_now)
+                for flight in plan_order:
+                    if isinstance(flight.state, WaitingForStart):
+                        flight.state.start_time = flight.flight_plan.startup_time()
+            except (PlanningError, RuntimeError) as ex:
+                _restore_snapshot()
+                logging.warning(
+                    "Could not recalculate %s package %s (%s): %s",
+                    side_label,
+                    package.package_description,
+                    package.target.name,
+                    ex,
+                )
+                failed_packages.append((package, str(ex)))
+                continue
+            except Exception:
+                _restore_snapshot()
+                raise
+
+            events.update_flights_in_package(package)
+            replanned_packages += 1
+            replanned_flights += len(plan_order)
+
+        with logged_duration("Computing culling positions"):
+            self.compute_unculled_zones(events)
+
+        self._report_progress(
+            progress_callback, "Packages recalculated.", total_steps, total_steps
+        )
+        return PackageRecalcResult(
+            player=player,
+            replanned_packages=replanned_packages,
+            replanned_flights=replanned_flights,
+            skipped_custom_flights=skipped_custom_flights,
+            skipped_active_flights=skipped_active_flights,
+            failed_packages=failed_packages,
+        )
 
     def threat_zone_for(self, player: Player) -> ThreatZones:
         return self.coalition_for(player).threat_zone

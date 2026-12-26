@@ -1,6 +1,7 @@
 """Widgets for displaying air tasking orders."""
 
 import logging
+from contextlib import nullcontext
 from copy import deepcopy
 from typing import Optional
 
@@ -18,6 +19,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -35,9 +37,12 @@ from game.ato.flight import Flight
 from game.ato.package import Package
 from game.server import EventStream
 from game.sim import GameUpdateEvents
+from game.theater import Player
 from .QLabeledWidget import QLabeledWidget
 from ..delegates import TwoColumnRowDelegate
 from ..models import AtoModel, GameModel, NullListModel, PackageModel
+from ..windows.GameUpdateSignal import GameUpdateSignal
+from ..windows.turn_progress import run_turn_with_progress
 
 
 class FlightDelegate(TwoColumnRowDelegate):
@@ -516,7 +521,10 @@ class QPackagePanel(QGroupBox):
 
     def __init__(self, game_model: GameModel, ato_model: AtoModel) -> None:
         super().__init__("Packages")
+        self.game_model = game_model
         self.ato_model = ato_model
+        self._recalculating = False
+        self._connected_game_signal: Optional[GameUpdateSignal] = None
 
         self.vbox = QVBoxLayout()
         self.setLayout(self.vbox)
@@ -582,9 +590,131 @@ class QPackagePanel(QGroupBox):
         self.clear_all_button.clicked.connect(self.clear_all_packages)
         self.bulk_clear_row.addWidget(self.clear_all_button)
 
+        self.recalculate_packages_button = QPushButton()
+        self.recalculate_packages_button.clicked.connect(self.on_recalculate_packages)
+        self.vbox.addWidget(self.recalculate_packages_button)
+
+        self._connect_game_signals()
+        self.destroyed.connect(self._disconnect_game_signals)
+
         self._connect_ato_model_signals(self.ato_model)
         self.current_changed.connect(self.on_current_changed)
         self.on_current_changed()
+        self.update_recalculate_button()
+
+    @property
+    def current_player(self) -> Player:
+        return (
+            Player.RED
+            if self.ato_model is self.game_model.red_ato_model
+            else Player.BLUE
+        )
+
+    def _connect_game_signals(self) -> None:
+        signal = GameUpdateSignal.get_instance()
+        if signal is None:
+            return
+        self._connected_game_signal = signal
+        signal.packages_recalc_dirty_changed.connect(self.update_recalculate_button)
+        signal.gameupdated.connect(self.update_recalculate_button)
+
+    def _disconnect_game_signals(self, *_args) -> None:
+        signal = self._connected_game_signal
+        self._connected_game_signal = None
+        if signal is None:
+            return
+        for sig in (signal.packages_recalc_dirty_changed, signal.gameupdated):
+            try:
+                sig.disconnect(self.update_recalculate_button)
+            except (RuntimeError, TypeError):
+                pass
+
+    def update_recalculate_button(self, *_args) -> None:
+        player = self.current_player
+        side = "Blue" if player.is_blue else "Red"
+        has_game = self.game_model.game is not None
+        is_dirty_fn = getattr(self.game_model, "is_packages_recalc_dirty", None)
+        dirty = has_game and callable(is_dirty_fn) and bool(is_dirty_fn(player))
+        btn = self.recalculate_packages_button
+        btn.setEnabled(has_game and not self._recalculating)
+        if dirty:
+            btn.setText(f"Recalculate {side} Packages (Pending)")
+            btn.setProperty("style", "btn-warning")
+            btn.setToolTip(
+                f"Ground/SAM changes are pending. Click to rebuild threat zones/"
+                f"navmeshes and recalculate flight routes for existing {side} "
+                f"packages only (preserves all planned packages, custom flight "
+                f"plans, and the opposing ATO)."
+            )
+        else:
+            btn.setText(f"Recalculate {side} Packages")
+            btn.setProperty("style", "")
+            btn.setToolTip(
+                f"Rebuild threat zones/navmeshes and recalculate flight routes for "
+                f"existing {side} packages only (preserves all planned packages, "
+                f"custom flight plans, and the opposing ATO)."
+            )
+        style = btn.style()
+        if style is not None:
+            style.unpolish(btn)
+            style.polish(btn)
+
+    def on_recalculate_packages(self) -> None:
+        if self._recalculating or self.game_model.game is None:
+            return
+        game = self.game_model.game
+        player = self.current_player
+        side = "Blue" if player.is_blue else "Red"
+        sim_controller = self.game_model.sim_controller
+        sim_now = (
+            sim_controller.current_time_in_sim_if_game_loaded
+            if sim_controller is not None
+            else None
+        )
+        events = GameUpdateEvents()
+        self._recalculating = True
+        self.update_recalculate_button()
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        result = None
+        try:
+            pause_ctx = (
+                sim_controller.paused_sim()
+                if (sim_controller is not None and sim_controller.game_loop is not None)
+                else nullcontext()
+            )
+            with pause_ctx:
+                result = run_turn_with_progress(
+                    self.window(),
+                    f"Recalculating {side} Packages",
+                    "Rebuilding threat zones and navmesh...",
+                    lambda cb: game.recalculate_packages(
+                        events, player=player, now=sim_now, progress_callback=cb
+                    ),
+                )
+            self.game_model.set_packages_recalc_dirty(False, player=player)
+        finally:
+            if not events.empty:
+                EventStream.put_nowait(events)
+            self.game_model.ato_model_for(player).notify_packages_recalculated()
+            QApplication.restoreOverrideCursor()
+            self._recalculating = False
+            self.update_recalculate_button()
+
+        if result is not None and result.failed_packages:
+            max_shown = 10
+            lines = [
+                f"- {pkg.package_description} {pkg.target.name}: {reason}"
+                for pkg, reason in result.failed_packages[:max_shown]
+            ]
+            extra = len(result.failed_packages) - max_shown
+            if extra > 0:
+                lines.append(f"... and {extra} more")
+            QMessageBox.warning(
+                self,
+                f"Some {side} Packages Kept Previous Routes",
+                "The following packages could not be rerouted and kept their "
+                "previous flight plans:\n\n" + "\n".join(lines),
+            )
 
     def _connect_ato_model_signals(self, model: AtoModel) -> None:
         model.layoutChanged.connect(self.on_current_changed)
@@ -619,6 +749,7 @@ class QPackagePanel(QGroupBox):
         self.package_list.set_ato_model(model)
         self._connect_ato_model_signals(model)
         self.on_current_changed()
+        self.update_recalculate_button()
 
     def update_clear_buttons(self, *_args) -> None:
         packages = self.ato_model.ato.packages

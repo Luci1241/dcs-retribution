@@ -269,20 +269,16 @@ class QGroundObjectMenu(QDialog):
             self.sell_all_button.setText("Disband (+$" + str(self.total_value) + "M)")
 
     def repair_unit(self, unit, price):
-        if self.game.blue.budget >= price:
-            self.game.blue.budget -= price
-            unit.alive = True
-            GameUpdateSignal.get_instance().updateGame(self.game)
+        if self.game.blue.budget < price:
+            return
+        self.game.blue.budget -= price
+        unit.alive = True
 
-            # Remove destroyed units in the vicinity (invalidates _carcass_keys cache).
-            removed = self.game.clear_destroyed_units_near(
-                [unit.position], radius_m=15.0
-            )
-            if removed:
-                logging.info(
-                    f"Removed {removed} destroyed unit(s) near {unit.unit_name}"
-                )
-            logging.info(f"Repaired unit: {unit.unit_name}")
+        # Remove destroyed units in the vicinity (invalidates _carcass_keys cache).
+        removed = self.game.clear_destroyed_units_near([unit.position], radius_m=15.0)
+        if removed:
+            logging.info(f"Removed {removed} destroyed unit(s) near {unit.unit_name}")
+        logging.info(f"Repaired unit: {unit.unit_name}")
 
         self.update_game()
 
@@ -311,17 +307,11 @@ class QGroundObjectMenu(QDialog):
         self.ground_object.invalidate_threat_poly()
         events.update_tgo(self.ground_object)
         self.game.theater.iads_network.update_tgo(self.ground_object, events)
-        self.game.compute_threat_zones(events)
-        if any(
-            package.target == self.ground_object
-            for package in self.game.ato_for(player=Player.RED).packages
-        ):
-            # Replan if the tgo was a target of the redfor
-            coalition = self.ground_object.coalition
-            self.game.initialize_turn(
-                events, for_red=coalition.player, for_blue=coalition.player.opponent
-            )
         EventStream.put_nowait(events)
-        GameUpdateSignal.get_instance().updateGame(self.game)
+        signal = GameUpdateSignal.get_instance()
+        if signal is not None and hasattr(signal, "updateBudget"):
+            signal.updateBudget(self.game)
+        if hasattr(self.game_model, "set_packages_recalc_dirty"):
+            self.game_model.set_packages_recalc_dirty(True)
         # Refresh the dialog
         self.do_refresh_layout()

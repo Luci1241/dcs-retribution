@@ -266,11 +266,16 @@ def test_ship_ground_object_buy_and_disband_ui(monkeypatch: pytest.MonkeyPatch) 
         def setGame(self, _game: Any) -> None:
             pass
 
+    budget_updates: list[Any] = []
+    dirty_flags: list[bool] = []
     monkeypatch.setattr(menu_mod, "QBudgetBox", _StubBudgetBox)
     monkeypatch.setattr(
         menu_mod.GameUpdateSignal,
         "get_instance",
-        lambda: SimpleNamespace(updateGame=lambda _g: None),
+        lambda: SimpleNamespace(
+            updateGame=lambda _g: None,
+            updateBudget=lambda g: budget_updates.append(g),
+        ),
     )
 
     dummy_location = PresetLocation(
@@ -328,7 +333,11 @@ def test_ship_ground_object_buy_and_disband_ui(monkeypatch: pytest.MonkeyPatch) 
 
     ship.invalidate_threat_poly = _track_invalidate  # type: ignore
 
-    gm = SimpleNamespace(game=game_stub, is_ownfor=True)
+    gm = SimpleNamespace(
+        game=game_stub,
+        is_ownfor=True,
+        set_packages_recalc_dirty=lambda dirty, player=None: dirty_flags.append(dirty),
+    )
     parent = QWidget()
     menu = QGroundObjectMenu(parent, ship, cp, cast(Any, gm))
 
@@ -343,7 +352,9 @@ def test_ship_ground_object_buy_and_disband_ui(monkeypatch: pytest.MonkeyPatch) 
     assert ship.groups == []
     assert cast(Any, ship).target_position is None
     assert len(invalidated) >= 1
-    assert len(threat_calls) == 1
+    assert len(threat_calls) == 0
+    assert len(budget_updates) == 1
+    assert dirty_flags[-1] is True
 
     # Empty naval templates must not raise AttributeError.
     buy_menu = QGroundObjectBuyMenu(parent, ship, cast(Any, game_stub), 0)

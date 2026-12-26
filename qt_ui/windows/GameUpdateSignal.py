@@ -17,6 +17,7 @@ class GameUpdateSignal(QObject):
     debriefingReceived = Signal(Debriefing)
     ato_changed = Signal()
     settings_changed = Signal()
+    packages_recalc_dirty_changed = Signal()
 
     game_loaded = Signal(Game)
 
@@ -48,6 +49,9 @@ class GameUpdateSignal(QObject):
 
     def notifySettingsChanged(self) -> None:
         self.settings_changed.emit()
+
+    def notifyPackagesRecalcDirtyChanged(self) -> None:
+        self.packages_recalc_dirty_changed.emit()
 
     @staticmethod
     def get_instance() -> GameUpdateSignal:

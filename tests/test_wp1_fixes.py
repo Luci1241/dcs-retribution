@@ -302,11 +302,16 @@ def test_ground_object_menu_exact_budget_repair_and_refresh(
         def setGame(self, _game: Any) -> None:
             self.calls += 1
 
+    update_game_calls: list[Any] = []
+    update_budget_calls: list[Any] = []
     monkeypatch.setattr(menu_mod, "QBudgetBox", _StubBudgetBox)
     monkeypatch.setattr(
         menu_mod.GameUpdateSignal,
         "get_instance",
-        lambda: SimpleNamespace(updateGame=lambda _g: None),
+        lambda: SimpleNamespace(
+            updateGame=lambda g: update_game_calls.append(g),
+            updateBudget=lambda g: update_budget_calls.append(g),
+        ),
     )
 
     terrain = Caucasus()
@@ -362,6 +367,8 @@ def test_ground_object_menu_exact_budget_repair_and_refresh(
     sam_menu.repair_unit(dead_unit, 50)
     assert dead_unit.alive is True
     assert coalition.budget == 0
+    assert update_game_calls == []
+    assert len(update_budget_calls) == 1
     sam_menu.close()
 
     red_coal = SimpleNamespace(player=Player.RED, budget=50)

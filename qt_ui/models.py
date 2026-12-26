@@ -300,6 +300,14 @@ class AtoModel(QAbstractListModel):
         idx = self.index(row, 0)
         self.dataChanged.emit(idx, idx)
 
+    def notify_packages_recalculated(self) -> None:
+        for pkg_model in list(self.package_models.models.values()):
+            pkg_model.tot_changed.emit()
+            pkg_model.layoutChanged.emit()
+        count = self.rowCount()
+        if count > 0:
+            self.dataChanged.emit(self.index(0, 0), self.index(count - 1, 0))
+
     def add_package(self, package: Package) -> None:
         """Adds a package to the ATO."""
         with self.game_model.sim_controller.paused_sim():
@@ -786,6 +794,7 @@ class GameModel:
             self.ato_model = AtoModel(self, self.game.blue.ato)
             self.red_ato_model = AtoModel(self, self.game.red.ato)
         self.is_ownfor = True
+        self._dirty_recalc_players: set[Player] = set()
 
         # For UI purposes
         self.allocated_freqs: list[RadioFrequency] = list()
@@ -797,6 +806,27 @@ class GameModel:
         if player.is_blue:
             return self.ato_model
         return self.red_ato_model
+
+    def is_packages_recalc_dirty(self, player: Player) -> bool:
+        return player in self._dirty_recalc_players
+
+    def set_packages_recalc_dirty(
+        self, dirty: bool, player: Optional[Player] = None
+    ) -> None:
+        targets = {Player.BLUE, Player.RED} if player is None else {player}
+        before = set(self._dirty_recalc_players)
+        if dirty:
+            self._dirty_recalc_players.update(targets)
+        else:
+            self._dirty_recalc_players.difference_update(targets)
+        if self._dirty_recalc_players != before:
+            from qt_ui.windows.GameUpdateSignal import GameUpdateSignal
+
+            signal = GameUpdateSignal.get_instance()
+            if signal is not None and hasattr(
+                signal, "notifyPackagesRecalcDirtyChanged"
+            ):
+                signal.notifyPackagesRecalcDirtyChanged()
 
     def set(self, game: Optional[Game]) -> None:
         """Updates the managed Game object.
@@ -812,6 +842,7 @@ class GameModel:
         # The transfer model snapshots RED-visibility; re-sync after the game
         # object is replaced so its visible rows match the new game's settings.
         self.transfer_model.sync_game_and_visibility()
+        self.set_packages_recalc_dirty(False)
 
     def get(self) -> Game:
         if self.game is None:
