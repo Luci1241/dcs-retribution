@@ -14,7 +14,8 @@ from dcs.datalinks.datalink import DataLinkType
 from dcs.datalinks.datalinkbase import DataLinkSettingsWithFlightLead
 from dcs.datalinks.link16 import Link16Network, ViperLink16NetworkMemberLink
 from dcs.mission import Mission
-from dcs.task import RunScript
+from dcs.planes import F_15C
+from dcs.task import Nothing, RunScript, SetImmortalCommand, SetInvisibleCommand
 from dcs.terrain.terrain import NoParkingSlotError, ParkingSlot
 from dcs.triggers import TriggerOnce, Event
 from dcs.unit import Skill
@@ -48,6 +49,107 @@ from ...radio.datalink import DataLinkRegistry
 if TYPE_CHECKING:
     from game import Game
     from game.squadrons import Squadron
+
+
+F22A_INIT_DUMMY_GROUP_NAME = "[F-22A INIT] Dummy F-15C (Spawn 1s then switch)"
+F22A_INIT_DUMMY_UNIT_NAME = "[F-22A INIT] Dummy F-15C #1"
+
+
+def ato_has_human_f22a(ato: AirTaskingOrder) -> bool:
+    for package in ato.packages:
+        for flight in package.flights:
+            if (
+                flight.alive
+                and not isinstance(flight.state, Completed)
+                and flight.client_count > 0
+                and flight.unit_type.dcs_unit_type.id == "F-22A"
+                and flight.squadron.location.runway_is_operational()
+            ):
+                return True
+    return False
+
+
+def emit_f22a_dummy_slot(mission: Mission, country: Country) -> FlyingGroup[Any]:
+    """Emit a hidden, immortal/invisible air-start F-15C Client slot for F-22A init.
+
+    Replaces post-generation regex patching (Patch-F22DummySlot.ps1) so multiplayer
+    and single-player missions containing a Player/Client F-22A work natively.
+    """
+    coalition = (
+        mission.coalition["blue"]
+        if country.name in mission.coalition["blue"].countries
+        else mission.coalition["red"]
+    )
+    for existing in coalition.countries[country.name].plane_group:
+        if existing.name.startswith(F22A_INIT_DUMMY_GROUP_NAME):
+            return existing
+    for c in coalition.countries.values():
+        for existing in c.plane_group:
+            if existing.name.startswith(F22A_INIT_DUMMY_GROUP_NAME):
+                return existing
+
+    group_name = F22A_INIT_DUMMY_GROUP_NAME
+    unit_name = F22A_INIT_DUMMY_UNIT_NAME
+    if mission.find_group(group_name) is not None:
+        side = "BLUE" if coalition is mission.coalition["blue"] else "RED"
+        group_name = f"{F22A_INIT_DUMMY_GROUP_NAME} ({side})"
+        unit_name = f"{F22A_INIT_DUMMY_UNIT_NAME} ({side})"
+
+    xs: list[float] = []
+    ys: list[float] = []
+    for c in coalition.countries.values():
+        for pg in c.plane_group:
+            for pt in pg.points:
+                xs.append(pt.position.x)
+                ys.append(pt.position.y)
+            for u in pg.units:
+                xs.append(u.position.x)
+                ys.append(u.position.y)
+
+    if xs and ys:
+        corner_x = round(min(xs) - 60000.0, 2)
+        corner_y = round(min(ys) - 60000.0, 2)
+    else:
+        corner_x = -250000.0
+        corner_y = -250000.0
+
+    position = Point(corner_x, corner_y, mission.terrain)
+    group = mission.flight_group_inflight(
+        country,
+        name=group_name,
+        aircraft_type=F_15C,
+        position=position,
+        altitude=5000,
+        speed=720,  # pydcs converts km/h -> m/s (720 / 3.6 = 200 m/s)
+        maintask=Nothing,
+        group_size=1,
+    )
+    group.hidden = False
+    group.hidden_on_planner = True
+    group.hidden_on_mfd = True
+    group.uncontrolled = False
+    group.start_time = 0
+    group.communication = True
+    group.frequency = 251
+
+    wpt = group.points[0]
+    wpt.alt_type = "BARO"
+    wpt.ETA = 0
+    wpt.ETA_locked = True
+    wpt.speed_locked = True
+    wpt.tasks = [SetInvisibleCommand(True), SetImmortalCommand(True)]
+
+    unit = group.units[0]
+    unit.name = unit_name
+    unit.skill = Skill.Client
+    unit.onboard_num = "015"
+    unit.pylons.clear()
+    unit.fuel = F_15C.fuel_max
+    unit.flare = 60
+    unit.chaff = 120
+    unit.gun = 100
+
+    return group
 
 
 class AircraftGenerator:
@@ -94,7 +196,11 @@ class AircraftGenerator:
         """True if Client should be used instead of Player."""
         blue_clients = self.client_slots_in_ato(self.game.blue.ato)
         red_clients = self.client_slots_in_ato(self.game.red.ato)
-        return blue_clients + red_clients > 1
+        return (
+            blue_clients + red_clients > 1
+            or ato_has_human_f22a(self.game.blue.ato)
+            or ato_has_human_f22a(self.game.red.ato)
+        )
 
     @staticmethod
     def client_slots_in_ato(ato: AirTaskingOrder) -> int:
@@ -145,6 +251,7 @@ class AircraftGenerator:
         """
         self._reserve_frequencies_and_tacan(ato)
         self.mission_data.packages.clear()
+        f22a_client_country: Country | None = None
 
         for package in reversed(self._prioritized_packages(ato)):
             logging.info(f"Generating package for target: {package.target.name}")
@@ -164,6 +271,12 @@ class AircraftGenerator:
                         flight, country, dynamic_runways
                     )
                     self.unit_map.add_aircraft(group, flight)
+                    if (
+                        f22a_client_country is None
+                        and flight.client_count > 0
+                        and flight.unit_type.dcs_unit_type.id == "F-22A"
+                    ):
+                        f22a_client_country = country
             if (
                 package.primary_flight is not None
                 and package.primary_flight.flight_plan.is_formation(
@@ -186,6 +299,9 @@ class AircraftGenerator:
 
         # at this point all flights were generated, so now start setting up datalink...
         self._link_datalink_on_package_level_and_awacs()
+
+        if f22a_client_country is not None:
+            emit_f22a_dummy_slot(self.mission, f22a_client_country)
 
     def _link_datalink_on_package_level_and_awacs(self) -> None:
         for _, flights in self.mission_data.packages.items():

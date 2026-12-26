@@ -22,6 +22,7 @@ from game.coalition import Coalition
 from game.data.weapons import WeaponType
 from game.dcs.aircrafttype import AircraftType
 from game.lasercodes.lasercoderegistry import LaserCodeRegistry
+from game.missiongenerator.aircraft.aircraftgenerator import emit_f22a_dummy_slot
 from game.missiongenerator.aircraft.flightdata import FlightData
 from game.missiongenerator.countryassigner import CountryAssigner
 from game.missiongenerator.missiondata import MissionData
@@ -888,47 +889,58 @@ class PretenseAircraftGenerator:
         ato: AirTaskingOrder,
         dynamic_runways: Dict[str, RunwayData],
     ) -> None:
-        for package in ato.packages:
-            logging.info(
-                f"Generating package for target: {package.target.name}, has_players: {package.has_players}"
-            )
-            if not package.flights:
-                continue
-            for flight in package.flights:
-                self.initialize_pretense_data_structures_for_flight(
-                    flight.departure, flight
-                )
+        f22a_client_country: Optional[Country] = None
+        try:
+            for package in ato.packages:
                 logging.info(
-                    f"Generating flight in {flight.coalition.faction.name} package"
-                    f" {flight.squadron.aircraft} {flight.flight_type} for target: {package.target.name},"
-                    f" departure: {flight.departure.name}"
+                    f"Generating package for target: {package.target.name}, has_players: {package.has_players}"
                 )
-
-                if flight.alive:
-                    if not flight.squadron.location.runway_is_operational():
-                        logging.warning(
-                            f"Runway not operational, skipping flight: {flight.flight_type}"
-                        )
-                        flight.return_pilots_and_aircraft()
-                        continue
-                    logging.info(
-                        f"Generating flight: {flight.unit_type} for {flight.flight_type.name}"
+                if not package.flights:
+                    continue
+                for flight in package.flights:
+                    self.initialize_pretense_data_structures_for_flight(
+                        flight.departure, flight
                     )
-                    # Spawn each flight under its squadron's own DCS country so
-                    # mixed-nation (CJTF) sides get nation-specific voiceovers /
-                    # comms (#627), matching the base AircraftGenerator. Falls
-                    # back to the faction country for unregistered squadrons.
-                    country = self.country_assigner.for_squadron(flight.squadron)
-                    try:
-                        group = self.create_and_configure_flight(
-                            flight, country, dynamic_runways
+                    logging.info(
+                        f"Generating flight in {flight.coalition.faction.name} package"
+                        f" {flight.squadron.aircraft} {flight.flight_type} for target: {package.target.name},"
+                        f" departure: {flight.departure.name}"
+                    )
+
+                    if flight.alive:
+                        if not flight.squadron.location.runway_is_operational():
+                            logging.warning(
+                                f"Runway not operational, skipping flight: {flight.flight_type}"
+                            )
+                            flight.return_pilots_and_aircraft()
+                            continue
+                        logging.info(
+                            f"Generating flight: {flight.unit_type} for {flight.flight_type.name}"
                         )
-                    except NoParkingSlotError:
-                        logging.warning(
-                            f"No room on runway or parking slots for {flight.squadron.aircraft} {flight.flight_type} for target: {package.target.name}. Not generating flight."
-                        )
-                        return
-                    self.unit_map.add_aircraft(group, flight)
+                        # Spawn each flight under its squadron's own DCS country so
+                        # mixed-nation (CJTF) sides get nation-specific voiceovers /
+                        # comms (#627), matching the base AircraftGenerator. Falls
+                        # back to the faction country for unregistered squadrons.
+                        country = self.country_assigner.for_squadron(flight.squadron)
+                        try:
+                            group = self.create_and_configure_flight(
+                                flight, country, dynamic_runways
+                            )
+                        except NoParkingSlotError:
+                            logging.warning(
+                                f"No room on runway or parking slots for {flight.squadron.aircraft} {flight.flight_type} for target: {package.target.name}. Not generating flight."
+                            )
+                            return
+                        self.unit_map.add_aircraft(group, flight)
+                        if (
+                            f22a_client_country is None
+                            and flight.client_count > 0
+                            and flight.unit_type.dcs_unit_type.id == "F-22A"
+                        ):
+                            f22a_client_country = country
+        finally:
+            if f22a_client_country is not None:
+                emit_f22a_dummy_slot(self.mission, f22a_client_country)
 
     def create_and_configure_flight(
         self, flight: Flight, country: Country, dynamic_runways: Dict[str, RunwayData]

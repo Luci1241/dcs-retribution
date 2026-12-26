@@ -112,7 +112,11 @@
     "Bastion-P LBASM",
     "BUK M3",
     "S-350",
-    "[CH] Russian Navy"
+    "[CH] Russian Navy",
+    "SA-21/S-400",
+    "SA-23B/S-300V4",
+    "Pantsir-SM SHORAD",
+    "SA-10A/S-300PT"
   ],
   "naval_units": [
     "SSK 877V Kilo",
@@ -149,7 +153,12 @@
     "[CH] Pantsir-S2 SPAAGM",
     "[CH] Tor M2K SHORAD",
     "SAM SA-15 Tor M2 \"Gauntlet\" [CH]",
-    "[CH] Tor M2M SHORAD"
+    "[CH] Tor M2M SHORAD",
+    "SAM SA-22 Pantsir-SM",
+    "EWR 1L119 Nebo-SVU",
+    "EWR 55G6U Nebo-U",
+    "EWR P-37 Bar Lock",
+    "EWR Generic radar tower"
   ],
   "helicopter_carrier_names": [
     "Ivan Rogov",

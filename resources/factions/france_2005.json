@@ -31,7 +31,7 @@
   ],
   "frontline_units": [
     "AMX-10RCR SEPAR",
-    "Leclerc S\u00e9ries 2",
+    "Leclerc Séries 2",
     "Leclerc_XXI",
     "Pamela",
     "Panhard",
@@ -58,7 +58,8 @@
   "air_defense_units": [],
   "preset_groups": [
     "Hawk",
-    "Roland"
+    "Roland",
+    "SAMP/T"
   ],
   "naval_units": [
     "DDG Arleigh Burke IIa",

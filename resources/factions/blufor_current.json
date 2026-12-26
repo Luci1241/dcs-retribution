@@ -122,7 +122,6 @@
     "[CH] Oshkosh HEMTT M983",
     "[CH] Oshkosh MTVR MK23",
     "[CH] Land Rover Wolf LUV"
-
   ],
   "infantry_units": [
     "Infantry M249",
@@ -169,7 +168,8 @@
     "Sky Sabre Battery (Mobile)",
     "Stormer HVM Battery",
     "THAAD",
-    "IRIS-T SLM"
+    "IRIS-T SLM",
+    "SAMP/T"
   ],
   "naval_units": [
     "DDG Arleigh Burke IIa",

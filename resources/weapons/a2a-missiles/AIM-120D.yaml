@@ -3,3 +3,5 @@ year: 2023
 fallback: AIM-120C
 clsids:
   - "{POBIT_F16V_AIM120D}"   # AIM-120D-3 AMRAAM - Active Radar AAM (F-16V PoBit)
+  - "{AIM-120D-3}"   # AIM-120D3 - Active Radar AAM (F-22A)
+  - "{LAU_115_2xAIM-120D-3}"   # 2x AIM-120D3 - Active Radar AAM (F-22A)

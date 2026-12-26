@@ -81,7 +81,11 @@
     "SA-20/S-300PMU-1",
     "SA-20B/S-300PMU-2",
     "SA-23/S-300VM",
-    "Russian Navy"
+    "Russian Navy",
+    "SA-21/S-400",
+    "SA-23B/S-300V4",
+    "Pantsir-SM SHORAD",
+    "SA-10A/S-300PT"
   ],
   "naval_units": [
     "Frigate 1135M Rezky",
@@ -100,7 +104,12 @@
     "SA-19 Grison (2K22 Tunguska)",
     "AAA ZU-23 Closed Emplacement",
     "ZU-23 on Ural-375",
-    "ZSU-23-4 Shilka"
+    "ZSU-23-4 Shilka",
+    "SAM SA-22 Pantsir-SM",
+    "EWR 1L119 Nebo-SVU",
+    "EWR 55G6U Nebo-U",
+    "EWR P-37 Bar Lock",
+    "EWR Generic radar tower"
   ],
   "helicopter_carrier_names": [],
   "requirements": {

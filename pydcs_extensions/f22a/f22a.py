@@ -9,8 +9,6 @@ from pydcs_extensions.weapon_injector import inject_weapons
 
 
 class F22AWeapons:
-    AIM_9XX = {"clsid": "{AIM-9XX}", "name": "AIM-9XX", "weight": 85}
-    AIM_120D = {"clsid": "{AIM-120D}", "name": "AIM-120D", "weight": 152}
     AIM9X_BLKII_Sidewinder_IR_AAM = {
         "clsid": "{AIM9X-BLKII}",
         "name": "AIM9X-BLKII Sidewinder IR AAM",
@@ -26,60 +24,20 @@ class F22AWeapons:
         "name": "AIM-120C7 - Active Radar AAM",
         "weight": 161.48,
     }
-    AIM_120C7___Active_Radar_AAM__IRST_POD = {
-        "clsid": "{AIM_120C-7_IRST_LEFT}",
-        "name": "AIM-120C7 - Active Radar AAM + IRST POD",
-        "weight": 266.48,
-    }
-    AIM_120C7___Active_Radar_AAM__IRST_POD_ = {
-        "clsid": "{AIM_120C-7_IRST_RIGHT}",
-        "name": "AIM-120C7 - Active Radar AAM + IRST POD",
-        "weight": 266.48,
-    }
     AIM_120C8___Active_Radar_AAM = {
         "clsid": "{AIM-120C-8}",
         "name": "AIM-120C8 - Active Radar AAM",
         "weight": 161.48,
-    }
-    AIM_120C8___Active_Radar_AAM__IRST_POD = {
-        "clsid": "{AIM_120C-8_IRST_LEFT}",
-        "name": "AIM-120C8 - Active Radar AAM + IRST POD",
-        "weight": 266.48,
-    }
-    AIM_120C8___Active_Radar_AAM__IRST_POD_ = {
-        "clsid": "{AIM_120C-8_IRST_RIGHT}",
-        "name": "AIM-120C8 - Active Radar AAM + IRST POD",
-        "weight": 266.48,
     }
     AIM_120D3___Active_Radar_AAM = {
         "clsid": "{AIM-120D-3}",
         "name": "AIM-120D3 - Active Radar AAM",
         "weight": 165,
     }
-    AIM_120D3___Active_Radar_AAM__IRST_POD = {
-        "clsid": "{AIM_120D-3_IRST_LEFT}",
-        "name": "AIM-120D3 - Active Radar AAM + IRST POD",
-        "weight": 270,
-    }
-    AIM_120D3___Active_Radar_AAM__IRST_POD_ = {
-        "clsid": "{AIM_120D-3_IRST_RIGHT}",
-        "name": "AIM-120D3 - Active Radar AAM + IRST POD",
-        "weight": 270,
-    }
     AIM_260A___Active_Radar_AAM = {
         "clsid": "{AIM-260A}",
         "name": "AIM-260A - Active Radar AAM",
         "weight": 160,
-    }
-    AIM_260A___Active_Radar_AAM__IRST_POD = {
-        "clsid": "{AIM_260A_IRST_LEFT}",
-        "name": "AIM-260A - Active Radar AAM + IRST POD",
-        "weight": 265,
-    }
-    AIM_260A___Active_Radar_AAM__IRST_POD_ = {
-        "clsid": "{AIM_260A_IRST_RIGHT}",
-        "name": "AIM-260A - Active Radar AAM + IRST POD",
-        "weight": 265,
     }
     _2x_AIM9X_BLKII_Sidewinder_IR_AAM = {
         "clsid": "{LAU_115_2xAIM9X-II}",
@@ -107,14 +65,24 @@ class F22AWeapons:
         "weight": 370,
     }
     IRST_Sensor_Pod = {
-        "clsid": "{IRST_SENSOR_Pod}",
+        "clsid": "{F22_IRST}",
         "name": "IRST Sensor Pod",
-        "weight": 105,
+        "weight": 0,
     }
     Mako_Multi_Mission_Hypersonic_Missile___Active_Radar_AAM = {
         "clsid": "{MAKO_A2A_C}",
         "name": "Mako Multi-Mission Hypersonic Missile - Active Radar AAM",
         "weight": 160,
+    }
+    Mako_Multi_Mission_Hypersonic_Missile___Anti_Radiation = {
+        "clsid": "{MAKO_A2G_C}",
+        "name": "Mako Multi-Mission Hypersonic Missile - Anti Radiation",
+        "weight": 590,
+    }
+    GBU32___JDAM = {
+        "clsid": "{GBU32_JDAM}",
+        "name": "GBU32 - JDAM",
+        "weight": 460,
     }
 
 
@@ -150,11 +118,13 @@ class F_22A(PlaneType):
     livery_name = "F-22A"  # from type
 
     class Pylon1:
+        CATM_9M = (1, Weapons.CATM_9M)
         AIM_9X_Sidewinder_IR_AAM = (1, Weapons.AIM_9X_Sidewinder_IR_AAM)
         AIM_9M_Sidewinder_IR_AAM = (1, Weapons.AIM_9M_Sidewinder_IR_AAM)
         AIM9X_BLKII_Sidewinder_IR_AAM = (1, F22AWeapons.AIM9X_BLKII_Sidewinder_IR_AAM)
 
     class Pylon2:
+        # ERRR <CLEAN>
         Fuel_tank_610_gal = (2, Weapons.Fuel_tank_610_gal)
         LDTP_Fuel_tank_600_gal = (2, F22AWeapons.LDTP_Fuel_tank_600_gal)
         AIM_9X_Sidewinder_IR_AAM = (2, Weapons.AIM_9X_Sidewinder_IR_AAM)
@@ -203,7 +173,6 @@ class F_22A(PlaneType):
         AIM_260A___Active_Radar_AAM = (3, F22AWeapons.AIM_260A___Active_Radar_AAM)
 
     class Pylon4:
-        IRST_Sensor_Pod = (4, F22AWeapons.IRST_Sensor_Pod)
         AIM_120C_AMRAAM___Active_Radar_AAM = (
             4,
             Weapons.AIM_120C_AMRAAM___Active_Radar_AAM,
@@ -220,21 +189,9 @@ class F_22A(PlaneType):
             4,
             F22AWeapons.Mako_Multi_Mission_Hypersonic_Missile___Active_Radar_AAM,
         )
-        AIM_120C7___Active_Radar_AAM__IRST_POD = (
+        Mako_Multi_Mission_Hypersonic_Missile___Anti_Radiation = (
             4,
-            F22AWeapons.AIM_120C7___Active_Radar_AAM__IRST_POD,
-        )
-        AIM_120C8___Active_Radar_AAM__IRST_POD = (
-            4,
-            F22AWeapons.AIM_120C8___Active_Radar_AAM__IRST_POD,
-        )
-        AIM_120D3___Active_Radar_AAM__IRST_POD = (
-            4,
-            F22AWeapons.AIM_120D3___Active_Radar_AAM__IRST_POD,
-        )
-        AIM_260A___Active_Radar_AAM__IRST_POD = (
-            4,
-            F22AWeapons.AIM_260A___Active_Radar_AAM__IRST_POD,
+            F22AWeapons.Mako_Multi_Mission_Hypersonic_Missile___Anti_Radiation,
         )
 
     class Pylon5:
@@ -254,13 +211,21 @@ class F_22A(PlaneType):
             5,
             F22AWeapons.Mako_Multi_Mission_Hypersonic_Missile___Active_Radar_AAM,
         )
+        Mako_Multi_Mission_Hypersonic_Missile___Anti_Radiation = (
+            5,
+            F22AWeapons.Mako_Multi_Mission_Hypersonic_Missile___Anti_Radiation,
+        )
+        GBU32___JDAM = (5, F22AWeapons.GBU32___JDAM)
 
     class Pylon6:
-        Smokewinder___red = (6, Weapons.Smokewinder___red)
-        Smokewinder___green = (6, Weapons.Smokewinder___green)
-        Smokewinder___blue = (6, Weapons.Smokewinder___blue)
-        Smokewinder___white = (6, Weapons.Smokewinder___white)
-        Smokewinder___yellow = (6, Weapons.Smokewinder___yellow)
+        # ERRR <CLEAN>
+        Smoke_Generator___red_ = (6, Weapons.Smoke_Generator___red_)
+        Smoke_Generator___green_ = (6, Weapons.Smoke_Generator___green_)
+        Smoke_Generator___blue_ = (6, Weapons.Smoke_Generator___blue_)
+        Smoke_Generator___white_ = (6, Weapons.Smoke_Generator___white_)
+        Smoke_Generator___yellow_ = (6, Weapons.Smoke_Generator___yellow_)
+        Smoke_Generator___orange_ = (6, Weapons.Smoke_Generator___orange_)
+        IRST_Sensor_Pod = (6, F22AWeapons.IRST_Sensor_Pod)
 
     class Pylon7:
         AIM_120C_AMRAAM___Active_Radar_AAM = (
@@ -271,17 +236,21 @@ class F_22A(PlaneType):
             7,
             Weapons.AIM_120B_AMRAAM___Active_Radar_AAM,
         )
-        AIM_120C7___Active_Radar_AAM = (7, Weapons.AIM_120C7___Active_Radar_AAM)
-        AIM_120C8___Active_Radar_AAM = (7, Weapons.AIM_120C8___Active_Radar_AAM)
-        AIM_120D3___Active_Radar_AAM = (7, Weapons.AIM_120D3___Active_Radar_AAM)
-        AIM_260A___Active_Radar_AAM = (7, Weapons.AIM_260A___Active_Radar_AAM)
+        AIM_120C7___Active_Radar_AAM = (7, F22AWeapons.AIM_120C7___Active_Radar_AAM)
+        AIM_120C8___Active_Radar_AAM = (7, F22AWeapons.AIM_120C8___Active_Radar_AAM)
+        AIM_120D3___Active_Radar_AAM = (7, F22AWeapons.AIM_120D3___Active_Radar_AAM)
+        AIM_260A___Active_Radar_AAM = (7, F22AWeapons.AIM_260A___Active_Radar_AAM)
         Mako_Multi_Mission_Hypersonic_Missile___Active_Radar_AAM = (
             7,
-            Weapons.Mako_Multi_Mission_Hypersonic_Missile___Active_Radar_AAM,
+            F22AWeapons.Mako_Multi_Mission_Hypersonic_Missile___Active_Radar_AAM,
         )
+        Mako_Multi_Mission_Hypersonic_Missile___Anti_Radiation = (
+            7,
+            F22AWeapons.Mako_Multi_Mission_Hypersonic_Missile___Anti_Radiation,
+        )
+        GBU32___JDAM = (7, F22AWeapons.GBU32___JDAM)
 
     class Pylon8:
-        IRST_Sensor_Pod = (8, F22AWeapons.IRST_Sensor_Pod)
         AIM_120C_AMRAAM___Active_Radar_AAM = (
             8,
             Weapons.AIM_120C_AMRAAM___Active_Radar_AAM,
@@ -290,29 +259,17 @@ class F_22A(PlaneType):
             8,
             Weapons.AIM_120B_AMRAAM___Active_Radar_AAM,
         )
-        AIM_120C7___Active_Radar_AAM = (8, Weapons.AIM_120C7___Active_Radar_AAM)
-        AIM_120C8___Active_Radar_AAM = (8, Weapons.AIM_120C8___Active_Radar_AAM)
-        AIM_120D3___Active_Radar_AAM = (8, Weapons.AIM_120D3___Active_Radar_AAM)
-        AIM_260A___Active_Radar_AAM = (8, Weapons.AIM_260A___Active_Radar_AAM)
+        AIM_120C7___Active_Radar_AAM = (8, F22AWeapons.AIM_120C7___Active_Radar_AAM)
+        AIM_120C8___Active_Radar_AAM = (8, F22AWeapons.AIM_120C8___Active_Radar_AAM)
+        AIM_120D3___Active_Radar_AAM = (8, F22AWeapons.AIM_120D3___Active_Radar_AAM)
+        AIM_260A___Active_Radar_AAM = (8, F22AWeapons.AIM_260A___Active_Radar_AAM)
         Mako_Multi_Mission_Hypersonic_Missile___Active_Radar_AAM = (
             8,
-            Weapons.Mako_Multi_Mission_Hypersonic_Missile___Active_Radar_AAM,
+            F22AWeapons.Mako_Multi_Mission_Hypersonic_Missile___Active_Radar_AAM,
         )
-        AIM_120C7___Active_Radar_AAM__IRST_POD_ = (
+        Mako_Multi_Mission_Hypersonic_Missile___Anti_Radiation = (
             8,
-            Weapons.AIM_120C7___Active_Radar_AAM__IRST_POD_,
-        )
-        AIM_120C8___Active_Radar_AAM__IRST_POD_ = (
-            8,
-            Weapons.AIM_120C8___Active_Radar_AAM__IRST_POD_,
-        )
-        AIM_120D3___Active_Radar_AAM__IRST_POD_ = (
-            8,
-            Weapons.AIM_120D3___Active_Radar_AAM__IRST_POD_,
-        )
-        AIM_260A___Active_Radar_AAM__IRST_POD_ = (
-            8,
-            Weapons.AIM_260A___Active_Radar_AAM__IRST_POD_,
+            F22AWeapons.Mako_Multi_Mission_Hypersonic_Missile___Anti_Radiation,
         )
 
     class Pylon9:
@@ -324,12 +281,13 @@ class F_22A(PlaneType):
             9,
             Weapons.AIM_120B_AMRAAM___Active_Radar_AAM,
         )
-        AIM_120C7___Active_Radar_AAM = (9, Weapons.AIM_120C7___Active_Radar_AAM)
-        AIM_120C8___Active_Radar_AAM = (9, Weapons.AIM_120C8___Active_Radar_AAM)
-        AIM_120D3___Active_Radar_AAM = (9, Weapons.AIM_120D3___Active_Radar_AAM)
-        AIM_260A___Active_Radar_AAM = (9, Weapons.AIM_260A___Active_Radar_AAM)
+        AIM_120C7___Active_Radar_AAM = (9, F22AWeapons.AIM_120C7___Active_Radar_AAM)
+        AIM_120C8___Active_Radar_AAM = (9, F22AWeapons.AIM_120C8___Active_Radar_AAM)
+        AIM_120D3___Active_Radar_AAM = (9, F22AWeapons.AIM_120D3___Active_Radar_AAM)
+        AIM_260A___Active_Radar_AAM = (9, F22AWeapons.AIM_260A___Active_Radar_AAM)
 
     class Pylon10:
+        # ERRR <CLEAN>
         Fuel_tank_610_gal = (10, Weapons.Fuel_tank_610_gal)
         LDTP_Fuel_tank_600_gal = (10, F22AWeapons.LDTP_Fuel_tank_600_gal)
         AIM_9X_Sidewinder_IR_AAM = (10, Weapons.AIM_9X_Sidewinder_IR_AAM)
@@ -342,9 +300,9 @@ class F_22A(PlaneType):
             10,
             Weapons.AIM_120B_AMRAAM___Active_Radar_AAM,
         )
-        AIM_120C7___Active_Radar_AAM = (10, Weapons.AIM_120C7___Active_Radar_AAM)
-        AIM_120C8___Active_Radar_AAM = (10, Weapons.AIM_120C8___Active_Radar_AAM)
-        AIM_120D3___Active_Radar_AAM = (10, Weapons.AIM_120D3___Active_Radar_AAM)
+        AIM_120C7___Active_Radar_AAM = (10, F22AWeapons.AIM_120C7___Active_Radar_AAM)
+        AIM_120C8___Active_Radar_AAM = (10, F22AWeapons.AIM_120C8___Active_Radar_AAM)
+        AIM_120D3___Active_Radar_AAM = (10, F22AWeapons.AIM_120D3___Active_Radar_AAM)
         _2x_AIM9X_BLKII_Sidewinder_IR_AAM = (
             10,
             F22AWeapons._2x_AIM9X_BLKII_Sidewinder_IR_AAM,
@@ -367,6 +325,7 @@ class F_22A(PlaneType):
         )
 
     class Pylon11:
+        CATM_9M = (11, Weapons.CATM_9M)
         AIM_9X_Sidewinder_IR_AAM = (11, Weapons.AIM_9X_Sidewinder_IR_AAM)
         AIM_9M_Sidewinder_IR_AAM = (11, Weapons.AIM_9M_Sidewinder_IR_AAM)
         AIM9X_BLKII_Sidewinder_IR_AAM = (11, F22AWeapons.AIM9X_BLKII_Sidewinder_IR_AAM)

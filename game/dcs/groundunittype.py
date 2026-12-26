@@ -135,6 +135,19 @@ class GroundUnitType(UnitType[Type[VehicleType]]):
             # CH Ukraine pack 2.0.0: ED shipped these as native CHAP units.
             "[CH] T-64BV MBT": "MBT T-64BV Type 2017 [CH]",  # CHAP_T64BV
             "[CH] T-84 Oplot-M MBT": "MBT T-84 Oplot-M [CH]",  # CHAP_T84OplotM
+            # High Digit SAMs 2.1.0 dropped the whole S-300PS/SA-10B family and the
+            # KS-19/Fire Can pair, all of which ED had meanwhile added to base DCS.
+            "AAA SON-9 Fire Can": "AAA Fire Can SON-9",  # SON_9
+            "AAA 100mm KS-19": "AAA KS-19 100mm",  # KS-19
+            "SAM SA-10B S-300PS 54K6 CP": 'SAM SA-10 S-300 "Grumble" C2',  # S-300PS 54K6 cp
+            "SAM SA-10B S-300PS 30N6 TR": 'SAM SA-10 S-300 "Grumble" Flap Lid-B TR',  # S-300PS 5H63C 30H6_tr
+            "SAM SA-10B S-300PS 40B6M TR": 'SAM SA-10 S-300 "Grumble" Flap Lid-A TR',  # S-300PS 40B6M tr
+            "SAM SA-10B S-300PS 40B6MD SR": 'SAM SA-10 S-300 "Grumble" Clam Shell SR',  # S-300PS 40B6MD sr
+            "SAM SA-10B S-300PS 64H6E SR": 'SAM SA-10 S-300 "Grumble" Big Bird SR',  # S-300PS 64H6E sr
+            "SAM SA-10B S-300PS 5P85SE LN": 'SAM SA-10 S-300 "Grumble" TEL D',  # S-300PS 5P85C ln
+            "SAM SA-10B S-300PS 5P85SU LN": 'SAM SA-10 S-300 "Grumble" TEL C',  # S-300PS 5P85D ln
+            "SAM SA-10 (5V55RUD) S-300PS LN 5P85CE": 'SAM SA-10 S-300 "Grumble" TEL D',  # S-300PS 5P85C ln
+            "SAM SA-10 (5V55RUD) S-300PS LN 5P85DE": 'SAM SA-10 S-300 "Grumble" TEL C',  # S-300PS 5P85D ln
         }
 
     @classmethod

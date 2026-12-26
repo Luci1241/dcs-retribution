@@ -1,7 +1,6 @@
 local unitPayloads = {
 	["name"] = "F-22A",
 	["payloads"] = {
-
 		[1] = {
 			["displayName"] = "Retribution Escort",
 			["name"] = "Retribution Escort",
@@ -15,11 +14,11 @@ local unitPayloads = {
 					["num"] = 11,
 				},
 				[3] = {
-					["CLSID"] = "{AIM-120D-3}",
+					["CLSID"] = "{AIM-260A}",
 					["num"] = 9,
 				},
 				[4] = {
-					["CLSID"] = "{AIM_120D-3_IRST_RIGHT}",
+					["CLSID"] = "{AIM-260A}",
 					["num"] = 8,
 				},
 				[5] = {
@@ -27,11 +26,11 @@ local unitPayloads = {
 					["num"] = 7,
 				},
 				[6] = {
-					["CLSID"] = "{AIM_120D-3_IRST_LEFT}",
+					["CLSID"] = "{AIM-260A}",
 					["num"] = 4,
 				},
 				[7] = {
-					["CLSID"] = "{AIM-120D-3}",
+					["CLSID"] = "{AIM-260A}",
 					["num"] = 3,
 				},
 				[8] = {
@@ -55,11 +54,11 @@ local unitPayloads = {
 					["num"] = 11,
 				},
 				[3] = {
-					["CLSID"] = "{AIM-120D-3}",
+					["CLSID"] = "{AIM-260A}",
 					["num"] = 9,
 				},
 				[4] = {
-					["CLSID"] = "{AIM_120D-3_IRST_RIGHT}",
+					["CLSID"] = "{AIM-260A}",
 					["num"] = 8,
 				},
 				[5] = {
@@ -67,11 +66,11 @@ local unitPayloads = {
 					["num"] = 7,
 				},
 				[6] = {
-					["CLSID"] = "{AIM_120D-3_IRST_LEFT}",
+					["CLSID"] = "{AIM-260A}",
 					["num"] = 4,
 				},
 				[7] = {
-					["CLSID"] = "{AIM-120D-3}",
+					["CLSID"] = "{AIM-260A}",
 					["num"] = 3,
 				},
 				[8] = {
@@ -95,11 +94,11 @@ local unitPayloads = {
 					["num"] = 11,
 				},
 				[3] = {
-					["CLSID"] = "{AIM-120D-3}",
+					["CLSID"] = "{AIM-260A}",
 					["num"] = 9,
 				},
 				[4] = {
-					["CLSID"] = "{AIM_120D-3_IRST_RIGHT}",
+					["CLSID"] = "{AIM-260A}",
 					["num"] = 8,
 				},
 				[5] = {
@@ -107,11 +106,11 @@ local unitPayloads = {
 					["num"] = 7,
 				},
 				[6] = {
-					["CLSID"] = "{AIM_120D-3_IRST_LEFT}",
+					["CLSID"] = "{AIM-260A}",
 					["num"] = 4,
 				},
 				[7] = {
-					["CLSID"] = "{AIM-120D-3}",
+					["CLSID"] = "{AIM-260A}",
 					["num"] = 3,
 				},
 				[8] = {
@@ -135,11 +134,11 @@ local unitPayloads = {
 					["num"] = 11,
 				},
 				[3] = {
-					["CLSID"] = "{AIM-120D-3}",
+					["CLSID"] = "{AIM-260A}",
 					["num"] = 9,
 				},
 				[4] = {
-					["CLSID"] = "{AIM_120D-3_IRST_RIGHT}",
+					["CLSID"] = "{AIM-260A}",
 					["num"] = 8,
 				},
 				[5] = {
@@ -147,11 +146,11 @@ local unitPayloads = {
 					["num"] = 7,
 				},
 				[6] = {
-					["CLSID"] = "{AIM_120D-3_IRST_LEFT}",
+					["CLSID"] = "{AIM-260A}",
 					["num"] = 4,
 				},
 				[7] = {
-					["CLSID"] = "{AIM-120D-3}",
+					["CLSID"] = "{AIM-260A}",
 					["num"] = 3,
 				},
 				[8] = {
@@ -175,11 +174,11 @@ local unitPayloads = {
 					["num"] = 11,
 				},
 				[3] = {
-					["CLSID"] = "{AIM-120D-3}",
+					["CLSID"] = "{AIM-260A}",
 					["num"] = 9,
 				},
 				[4] = {
-					["CLSID"] = "{AIM_120D-3_IRST_RIGHT}",
+					["CLSID"] = "{AIM-260A}",
 					["num"] = 8,
 				},
 				[5] = {
@@ -187,11 +186,11 @@ local unitPayloads = {
 					["num"] = 7,
 				},
 				[6] = {
-					["CLSID"] = "{AIM_120D-3_IRST_LEFT}",
+					["CLSID"] = "{AIM-260A}",
 					["num"] = 4,
 				},
 				[7] = {
-					["CLSID"] = "{AIM-120D-3}",
+					["CLSID"] = "{AIM-260A}",
 					["num"] = 3,
 				},
 				[8] = {
@@ -215,11 +214,11 @@ local unitPayloads = {
 					["num"] = 11,
 				},
 				[3] = {
-					["CLSID"] = "{AIM-120D-3}",
+					["CLSID"] = "{AIM-260A}",
 					["num"] = 9,
 				},
 				[4] = {
-					["CLSID"] = "{AIM_120D-3_IRST_RIGHT}",
+					["CLSID"] = "{AIM-260A}",
 					["num"] = 8,
 				},
 				[5] = {
@@ -227,11 +226,11 @@ local unitPayloads = {
 					["num"] = 7,
 				},
 				[6] = {
-					["CLSID"] = "{AIM_120D-3_IRST_LEFT}",
+					["CLSID"] = "{AIM-260A}",
 					["num"] = 4,
 				},
 				[7] = {
-					["CLSID"] = "{AIM-120D-3}",
+					["CLSID"] = "{AIM-260A}",
 					["num"] = 3,
 				},
 				[8] = {

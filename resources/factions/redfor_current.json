@@ -132,7 +132,11 @@
     "S-350",
     "Silkworm",
     "Chinese Navy",
-    "[CH] Russian Navy"
+    "[CH] Russian Navy",
+    "SA-21/S-400",
+    "SA-23B/S-300V4",
+    "Pantsir-SM SHORAD",
+    "SA-10A/S-300PT"
   ],
   "naval_units": [
     "SSK 877V Kilo",
@@ -180,7 +184,12 @@
     "[CH] LD-3000 C-RAM Stationary",
     "[CH] PGZ-09 SPAAG",
     "[CH] PGZ-95 SPAAG",
-    "[CH] HQ-17A SHORAD"
+    "[CH] HQ-17A SHORAD",
+    "SAM SA-22 Pantsir-SM",
+    "EWR 1L119 Nebo-SVU",
+    "EWR 55G6U Nebo-U",
+    "EWR P-37 Bar Lock",
+    "EWR Generic radar tower"
   ],
   "helicopter_carrier_names": [
     "Ivan Rogov",

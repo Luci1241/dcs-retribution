@@ -587,9 +587,12 @@ class Faction:
             self.remove_vehicle("T64BV")
             self.remove_vehicle("T72M")
             self.remove_vehicle("KORNET")
-        # high digit sams
-        if not mod_settings.high_digit_sams:
-            self.remove_preset("SA-10B/S-300PS")
+        # High Digit SAMs. Two separate mods that cannot be installed together (the
+        # wizard enforces that), so a site both builds provide survives while EITHER
+        # is selected, and the build-specific ones only while THAT one is.
+        hds_ultimate = getattr(mod_settings, "high_digit_sams_ultimate", False)
+        any_hds = mod_settings.high_digit_sams or hds_ultimate
+        if not any_hds:
             self.remove_preset("SA-12/S-300V")
             self.remove_preset("SA-20/S-300PMU-1")
             self.remove_preset("SA-20B/S-300PMU-2")
@@ -599,9 +602,25 @@ class Faction:
             self.remove_preset("HQ-2")
             self.remove_preset("SA-2/S-75 V-759/5V23")
             self.remove_preset("SA-3/S-125 V-601P/5V27")
-            self.remove_vehicle("SAM SA-14 Strela-3 manpad")
-            self.remove_vehicle("SAM SA-24 Igla-S manpad")
-            self.remove_vehicle("Polyana-D4M1 C2 node")
+            self.remove_preset("SAMP/T")
+            self.remove_vehicle("SA-7 Strela-2 manpad")
+            self.remove_vehicle("SA-7b Strela-2M manpad")
+            self.remove_vehicle("SA-14 Strela-3 manpad")
+            self.remove_vehicle("SA-24 Igla-S manpad")
+            self.remove_vehicle("polyana-d4m1 cp")
+        if not hds_ultimate:
+            # Only the Ultimate Compilation ships these.
+            self.remove_preset("SA-21/S-400")
+            self.remove_preset("SA-21/S-400 (40N6E)")
+            self.remove_preset("SA-23B/S-300V4")
+            self.remove_preset("SA-10A/S-300PT")
+            self.remove_preset("Pantsir-SM SHORAD")
+            self.remove_preset("ZU-23 Technicals (ERO)")
+            self.remove_vehicle("Pantsir_SM")
+            self.remove_vehicle("EWR 1L119 Nebo-SVU")
+            self.remove_vehicle("EWR 55G6U NEBO-U")
+            self.remove_vehicle("EWR Generic radar tower")
+            self.remove_vehicle("EWR P-37 BAR LOCK")
         # CJS FA-18E/F/G Super Hornet Mod
         if not mod_settings.fa_18efg:
             self.remove_aircraft("FA-18E")

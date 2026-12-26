@@ -1,7 +1,7 @@
-env.info("--- SKYNET VERSION: baron-branch | BUILD TIME: 16.05.2023 0646Z ---")
+env.info("--- SKYNET VERSION: Luci1241-3.1.0-retribution | BUILD TIME: 26.12.2026 1839Z ---")
 do
 --this file contains the required units per sam type
-samTypesDB = {
+samTypesDB = {	
 	['S-200'] = {
         ['type'] = 'complex',
         ['searchRadar'] = {
@@ -9,17 +9,17 @@ samTypesDB = {
                 ['name'] = {
                     ['NATO'] = 'Tin Shield',
                 },
-			},
+			}, 
 			['p-19 s-125 sr'] = {
 				['name'] = {
 					['NATO'] = 'Flat Face',
 				},
-			},
+			},	
 		},
         ['EWR P-37 BAR LOCK'] = {
             ['Name'] = {
               ['NATO'] = "Bar lock",
-            },
+            },   
         },
         ['trackingRadar'] = {
             ['RPC_5N62V'] = {
@@ -51,11 +51,11 @@ samTypesDB = {
 				['name'] = {
 					['NATO'] = 'Tin Shield',
 				},
-			},
+			}
 		},
 		['trackingRadar'] = {
 			['S-300PS 40B6M tr'] = {
-			},
+			},	
 			['S-300PS 5H63C 30H6_tr'] = {
 			},
 		},
@@ -106,7 +106,7 @@ samTypesDB = {
 				['name'] = {
 					['NATO'] = 'Flat Face',
 				},
-			},
+			},	
 		},
 		['trackingRadar'] = {
 			['snr s-125 tr'] = {
@@ -217,23 +217,25 @@ samTypesDB = {
 		},
 		['harm_detection_chance'] = 40
 
-	},
+	},	
 	['Roland ADS'] = {
-		['type'] = 'single',
+		['type'] = 'complex',
 		['searchRadar'] = {
-			['Roland ADS'] = {
+			['Roland Radar'] = {
+				['name'] = {
+					['NATO'] = 'Roland EWR',
+				},
 			},
 		},
 		['launchers'] = {
 			['Roland ADS'] = {
 			},
 		},
-
 		['name'] = {
 			['NATO'] = 'Roland ADS',
 		},
 		['harm_detection_chance'] = 60
-	},
+	},	
 	['NASAMS'] = {
 		['type'] = 'complex',
 		['searchRadar'] = {
@@ -241,12 +243,12 @@ samTypesDB = {
 			},
 		},
 		['launchers'] = {
-			['NASAMS_LN_B'] = {
+			['NASAMS_LN_B'] = {		
 			},
-			['NASAMS_LN_C'] = {
+			['NASAMS_LN_C'] = {		
 			},
 		},
-
+		
 		['name'] = {
 			['NATO'] = 'NASAMS',
 		},
@@ -257,7 +259,7 @@ samTypesDB = {
 		},
 		['can_engage_harm'] = true,
 		['harm_detection_chance'] = 90
-	},
+	},	
 	['2S6 Tunguska'] = {
 		['type'] = 'single',
 		['searchRadar'] = {
@@ -272,7 +274,7 @@ samTypesDB = {
 			['NATO'] = 'SA-19 Grison',
 		},
 		['fire_on_march'] = true
-	},
+	},		
 	['Osa'] = {
 		['type'] = 'single',
 		['searchRadar'] = {
@@ -281,14 +283,14 @@ samTypesDB = {
 		},
 		['launchers'] = {
 			['Osa 9A33 ln'] = {
-
+			
 			},
 		},
 		['name'] = {
 			['NATO'] = 'SA-8 Gecko',
 		},
 		['harm_detection_chance'] = 20
-	},
+	},	
 	['Strela-10M3'] = {
 		['type'] = 'single',
 		['searchRadar'] = {
@@ -303,7 +305,7 @@ samTypesDB = {
 		['name'] = {
 			['NATO'] = 'SA-13 Gopher',
 		},
-	},
+	},	
 	['Strela-1 9P31'] = {
 		['type'] = 'single',
 		['searchRadar'] = {
@@ -335,7 +337,7 @@ samTypesDB = {
 		['harm_detection_chance'] = 90,
 		['can_engage_harm'] = true,
 		['fire_on_march'] = true
-
+		
 	},
 	['Gepard'] = {
 		['type'] = 'single',
@@ -351,7 +353,7 @@ samTypesDB = {
 			['NATO'] = 'Gepard',
 		},
 		['harm_detection_chance'] = 10
-	},
+	},		
     ['Rapier'] = {
         ['searchRadar'] = {
             ['rapier_fsa_blindfire_radar'] = {
@@ -371,7 +373,7 @@ samTypesDB = {
 			['NATO'] = 'Rapier',
 		},
 		['harm_detection_chance'] = 10
-    },
+    },	
 	['ZSU-23-4 Shilka'] = {
 		['type'] = 'single',
 		['searchRadar'] = {
@@ -403,8 +405,8 @@ samTypesDB = {
 			['NATO'] = 'CSA-4',
 		},
 		['harm_detection_chance'] = 30
-	},
-	['HEMTT_C-RAM_Phalanx'] = {
+	},	
+	['Phalanx'] = {
 		['type'] = 'single',
 		['searchRadar'] = {
 			['HEMTT_C-RAM_Phalanx'] = {
@@ -415,12 +417,90 @@ samTypesDB = {
 			},
 		},
 		['name'] = {
-			['NATO'] = 'CIWS',
+			['NATO'] = 'Phalanx',
 		},
-		['harm_detection_chance'] = 70,
+		['harm_detection_chance'] = 10
+	},	
+	['CHAP_Tor-M2'] = {
+		['type'] = 'single',
+		['searchRadar'] = { ['CHAP_TorM2'] = {} },
+		['launchers'] = { ['CHAP_TorM2'] = {} },
+		['name'] = { ['NATO'] = 'SA-15 Gauntlet' },
+		['harm_detection_chance'] = 90,
+		['can_engage_harm'] = true,
+		['fire_on_march'] = true
+	},
+	['CHAP_Pantsir-S1'] = {
+		['type'] = 'single',
+		['searchRadar'] = { ['CHAP_PantsirS1'] = {} },
+		['launchers'] = { ['CHAP_PantsirS1'] = {} },
+		['name'] = { ['NATO'] = 'SA-22 Greyhound' },
+		['harm_detection_chance'] = 90,
+		['can_engage_harm'] = true,
+		['fire_on_march'] = true
+	},
+	['CHAP_IRIS-T_SLM'] = {
+		['type'] = 'complex',
+		['searchRadar'] = { ['CHAP_IRISTSLM_STR'] = { ['name'] = { ['NATO'] = 'IRIS-T SLM TRML-4D' } } },
+		['launchers'] = { ['CHAP_IRISTSLM_LN'] = {} },
+		['misc'] = { ['CHAP_IRISTSLM_CP'] = { ['required'] = true } },
+		['name'] = { ['NATO'] = 'IRIS-T SLM' },
+		['harm_detection_chance'] = 95,
 		['can_engage_harm'] = true
 	},
---- Start of EW radars:
+	['CHAP_PGZ-09'] = {
+		['type'] = 'single',
+		['searchRadar'] = { ['CHAP_PGZ09'] = {} },
+		['launchers'] = { ['CHAP_PGZ09'] = {} },
+		['name'] = { ['NATO'] = 'PGZ-09' },
+		['harm_detection_chance'] = 30
+	},
+	['SON-9'] = {
+		['type'] = 'complex',
+		['searchRadar'] = { ['SON_9'] = { ['name'] = { ['NATO'] = 'Fire Can' } } },
+		['launchers'] = { ['KS-19'] = {}, ['S-60_Type59_Artillery'] = {} },
+		['name'] = { ['NATO'] = 'Fire Can' },
+		['harm_detection_chance'] = 15
+	},
+	['Chaparral'] = {
+		['type'] = 'single',
+		['searchRadar'] = { ['M48 Chaparral'] = { ['trackingRadar'] = true } },
+		['launchers'] = { ['M48 Chaparral'] = {} },
+		['name'] = { ['NATO'] = 'Chaparral' },
+		['harm_detection_chance'] = 10
+	},
+	['Linebacker'] = {
+		['type'] = 'single',
+		['searchRadar'] = { ['M6 Linebacker'] = {} },
+		['launchers'] = { ['M6 Linebacker'] = {} },
+		['name'] = { ['NATO'] = 'Linebacker' },
+		['harm_detection_chance'] = 20
+	},
+	['Vulcan'] = {
+		['type'] = 'single',
+		['searchRadar'] = { ['M163 Vulcan'] = {} },
+		['launchers'] = { ['M163 Vulcan'] = {} },
+		['name'] = { ['NATO'] = 'Vulcan' },
+		['harm_detection_chance'] = 10
+	},
+	['Avenger'] = {
+		['type'] = 'single',
+		['searchRadar'] = { ['M1097 Avenger'] = { ['trackingRadar'] = true } },
+		['launchers'] = { ['M1097 Avenger'] = {} },
+		['name'] = { ['NATO'] = 'Avenger' },
+		['harm_detection_chance'] = 10
+	},
+-- Start of RED EW radars:
+	['P-14 EWR'] = {
+		['type'] = 'ewr',
+		['searchRadar'] = { ['P14_SR'] = { ['name'] = { ['NATO'] = 'Tall King' } } },
+		['harm_detection_chance'] = 60
+	},
+	['Roland EWR'] = {
+		['type'] = 'ewr',
+		['searchRadar'] = { ['Roland Radar'] = { ['name'] = { ['NATO'] = 'Roland EWR' } } },
+		['harm_detection_chance'] = 60
+	},	
 	['1L13 EWR'] = {
 		['type'] = 'ewr',
 		['searchRadar'] = {
@@ -454,18 +534,29 @@ samTypesDB = {
 		},
 		['harm_detection_chance'] = 20
 	},
-	['Roland Radar'] = {
+-- Start of BLUE EW radars:
+	['FPS-117 Dome'] = {
 		['type'] = 'ewr',
 		['searchRadar'] = {
-			['Roland Radar'] = {
+			['FPS-117 Dome'] = {
 				['name'] = {
-					['NATO'] = 'Roland EWR',
+					['NATO'] = 'FPS-117 Dome',
 				},
 			},
 		},
-
-		['harm_detection_chance'] = 60
+		['harm_detection_chance'] = 80
 	},
+	['FPS-117'] = {
+		['type'] = 'ewr',
+		['searchRadar'] = {
+			['FPS-117'] = {
+				['name'] = {
+					['NATO'] = 'FPS-117',
+				},
+			},
+		},
+		['harm_detection_chance'] = 80
+	}
 }
 end
 do
@@ -499,10 +590,10 @@ samTypesDB['S-300PMU1'] = {
 	['searchRadar'] = {
 		['S-300PMU1 40B6MD sr'] = s300PMU140B6MDsr,
 		['S-300PMU1 64N6E sr'] = s300PMU164N6Esr,
-
+		
 		['S-300PS 40B6MD sr'] = {
 			['name'] = {
-				['NATO'] = '',
+				['NATO'] = 'Clam Shell',
 			},
 		},
 		['S-300PS 64H6E sr'] = {
@@ -545,7 +636,7 @@ samTypesDB['S-300PMU1'] = {
 	},
 	['harm_detection_chance'] = 90,
 	['can_engage_harm'] = true
-}
+}	
 
 --[[ Units in the SA-23 Group:
 2020-12-11 16:40:52.072 INFO    SCRIPTING: S-300VM 9A82ME ln
@@ -590,7 +681,7 @@ samTypesDB['S-300VM'] = {
 	},
 	['harm_detection_chance'] = 90,
 	['can_engage_harm'] = true
-}
+}	
 
 --[[ Units in the SA-10B Group:
 2021-01-01 20:39:14.413 INFO    SCRIPTING: S-300PS SA-10B 40B6MD MAST sr
@@ -609,7 +700,17 @@ samTypesDB['S-300PS'] = {
 				['NATO'] = 'Clam Shell',
 			},
 		},
+		['S-300PS SA-10B 76N6E sr'] = {
+			['name'] = {
+				['NATO'] = 'Clam Shell',
+			},
+		},
 		['S-300PS 64H6E TRAILER sr'] = {
+		},
+		['S-300PS 64H6E MOD sr'] = {
+			['name'] = {
+				['NATO'] = 'Big Bird',
+			},
 		},
 	},
 	['trackingRadar'] = {
@@ -617,12 +718,14 @@ samTypesDB['S-300PS'] = {
 		},
 		['S-300PS SA-10B 40B6M MAST tr'] = {
 		},
+		['S-300PS SA-10B 30N6 MAST tr'] = {
+		},
 		['S-300PS 40B6M tr'] = {
 		},
 		['S-300PMU1 40B6M tr'] = {
-		},
+		},	
 		['S-300PMU1 30N6E tr'] = {
-		},
+		},		
 	},
 	['misc'] = {
 		['S-300PS SA-10B 54K6 cp'] = {
@@ -633,6 +736,8 @@ samTypesDB['S-300PS'] = {
 		['S-300PS 5P85SE_mod ln'] = {
 		},
 		['S-300PS 5P85SU_mod ln'] = {
+		},
+		['S-300PS 5P85_1_mod ln'] = {
 		},
 	},
 	['name']  = {
@@ -731,7 +836,7 @@ samTypesDB['S-300V'] = {
 	},
 	['trackingRadar'] = {
 		['S-300V 9S32 tr'] = {
-			['NATO'] = 'Grill Pan',
+			['name'] = { ['NATO'] = 'Grill Pan' },
 			},
 	},
 	['misc'] = {
@@ -771,20 +876,11 @@ samTypesDB['S-300PMU2'] = {
 		},
 		['S-300PMU1 40B6MD sr'] = s300PMU140B6MDsr,
 		['S-300PMU1 64N6E sr'] = s300PMU164N6Esr,
-
-		['S-300PS 40B6MD sr'] = {
-			['name'] = {
-				['NATO'] = '',
-			},
-		},
-		['S-300PS 64H6E sr'] = {
-			['name'] = {
-				['NATO'] = '',
-			},
-		},
 	},
 	['trackingRadar'] = {
 		['S-300PMU2 92H6E tr'] = {
+		},
+		['S-300PMU2 40B6M tr'] = {
 		},
 		['S-300PS 40B6M tr'] = {
 		},
@@ -813,6 +909,795 @@ samTypesDB['S-300PMU2'] = {
 
 --]]
 end
+
+-- HighDigitSAMs Ultimate Compilation (PR #956 + PR #117 EWRs + SAMPT_MLT_Blk2 fix)
+samTypesDB['S-400'] = {
+	['type'] = 'complex',
+	['searchRadar'] = {
+		['S-400 91N6E sr'] = { ['name'] = { ['NATO'] = 'Big Bird' } },
+		['S-400 96L6E sr'] = { ['name'] = { ['NATO'] = 'Cheese Board' } },
+		['S-400 96L6E mast sr'] = { ['name'] = { ['NATO'] = 'Cheese Board' } },
+	},
+	['trackingRadar'] = {
+		['S-400 92N6E tr'] = { ['name'] = { ['NATO'] = 'Grave Stone' } },
+		['S-400 92N6E mast tr'] = { ['name'] = { ['NATO'] = 'Grave Stone' } },
+	},
+	['misc'] = {
+		['S-400 55K6 cp'] = { ['required'] = true },
+	},
+	['launchers'] = {
+		['S-400 51P6A ln'] = {},
+		['S-400 51P6A (9M96E2) ln'] = {},
+		['S-400 51P6A (40N6E) ln'] = {},
+	},
+	['name'] = { ['NATO'] = 'SA-21 Growler' },
+	['harm_detection_chance'] = 90,
+	['can_engage_harm'] = true
+}
+
+samTypesDB['S-300V4'] = {
+	['type'] = 'complex',
+	['searchRadar'] = {
+		['S-300V4 9S15MDE sr'] = { ['name'] = { ['NATO'] = 'Bill Board-M' } },
+		['S-300V4 9S19M-1E sr'] = { ['name'] = { ['NATO'] = 'High Screen-M' } },
+	},
+	['trackingRadar'] = {
+		['S-300V4 9S32M-1E tr'] = { ['name'] = { ['NATO'] = 'Grill Pan-M' } },
+	},
+	['misc'] = {
+		['S-300V4 9S457-2E cp'] = { ['required'] = true },
+	},
+	['launchers'] = {
+		['S-300V4 9A82M-2E ln'] = {},
+		['S-300V4 9A83M-2E ln'] = {},
+		['S-300V4 9A84M-2E ln'] = {},
+	},
+	['name'] = { ['NATO'] = 'SA-23 Antey-4000' },
+	['harm_detection_chance'] = 90,
+	['can_engage_harm'] = true
+}
+
+samTypesDB['SAMP/T'] = {
+	['type'] = 'complex',
+	['searchRadar'] = {
+		['SAMPT_MRI_ARABEL'] = { ['name'] = { ['NATO'] = 'Arabel' } },
+		['SAMPT_MRI_GF300'] = { ['name'] = { ['NATO'] = 'Ground Fire 300' } },
+	},
+	['trackingRadar'] = {
+		['SAMPT_MRI_ARABEL'] = {},
+		['SAMPT_MRI_GF300'] = {},
+	},
+	['misc'] = {
+		['SAMPT_MC'] = { ['required'] = true },
+	},
+	['launchers'] = {
+		['SAMPT_MLT'] = {},
+		['SAMPT_MLT_Blk1'] = {},
+		['SAMPT_MLT_Blk1NT'] = {},
+		['SAMPT_MLT_Blk2'] = {},
+	},
+	['name'] = { ['NATO'] = 'SAMP/T' },
+	['harm_detection_chance'] = 90,
+	['can_engage_harm'] = true
+}
+
+samTypesDB['Pantsir-SM'] = {
+	['type'] = 'single',
+	['searchRadar'] = { ['Pantsir_SM'] = {} },
+	['launchers'] = { ['Pantsir_SM'] = {} },
+	['name'] = { ['NATO'] = 'SA-22 Greyhound' },
+	['harm_detection_chance'] = 90,
+	['can_engage_harm'] = true,
+	['fire_on_march'] = true
+}
+
+samTypesDB['S-75']['trackingRadar']['ERO_SA2_SNR75'] = {}
+
+samTypesDB['EWR 1L119 Nebo-SVU'] = {
+	['type'] = 'ewr',
+	['searchRadar'] = { ['EWR 1L119 Nebo-SVU'] = { ['name'] = { ['NATO'] = 'Nebo-SVU' } } },
+	['harm_detection_chance'] = 85
+}
+
+samTypesDB['EWR 55G6U NEBO-U'] = {
+	['type'] = 'ewr',
+	['searchRadar'] = { ['EWR 55G6U NEBO-U'] = { ['name'] = { ['NATO'] = 'Tall Rack' } } },
+	['harm_detection_chance'] = 85
+}
+
+samTypesDB['EWR P-37 BAR LOCK'] = {
+	['type'] = 'ewr',
+	['searchRadar'] = { ['EWR P-37 BAR LOCK'] = { ['name'] = { ['NATO'] = 'Bar Lock' } } },
+	['harm_detection_chance'] = 60
+}
+
+samTypesDB['EWR Generic radar tower'] = {
+	['type'] = 'ewr',
+	['searchRadar'] = { ['EWR Generic radar tower'] = { ['name'] = { ['NATO'] = 'Generic EWR' } } },
+	['harm_detection_chance'] = 70
+}
+
+do
+-- this file contains the definitions for the CurrentHill Russian Military Asset Pack: https://www.currenthill.com/russia
+
+samTypesDB['PGL-625'] = {
+	['type'] = 'single',
+	['searchRadar'] = {
+		['PGL_625'] = {
+		},
+	},
+	['launchers'] = {
+		['PGL_625'] = {
+		},
+	},
+	['name'] = {
+		['NATO'] = 'PGL=625 SPAAGM',
+	},
+	['harm_detection_chance'] = 24,
+	['can_engage_harm'] = true
+	
+}
+
+samTypesDB['HQ-17A'] = {
+	['type'] = 'single',
+	['searchRadar'] = {
+		['HQ17A'] = {
+		},
+	},
+	['launchers'] = {
+		['HQ17A'] = {
+		},
+	},
+	['name'] = {
+		['NATO'] = 'SA-22 Greyhound',
+	},
+	['harm_detection_chance'] = 56,
+	['can_engage_harm'] = true
+	
+}
+
+samTypesDB['PGZ-09'] = {
+	['type'] = 'single',
+	['searchRadar'] = {
+		['CH_PGZ09'] = {
+		},
+	},
+	['launchers'] = {
+		['CH_PGZ09'] = {
+		},
+	},
+	['name'] = {
+		['NATO'] = 'PGZ-09',
+	},
+	['harm_detection_chance'] = 14,
+	['can_engage_harm'] = true
+	
+}
+
+
+samTypesDB['PGZ-95'] = {
+	['type'] = 'single',
+	['searchRadar'] = {
+		['CH_PGZ95'] = {
+		},
+	},
+	['launchers'] = {
+		['CH_PGZ95'] = {
+		},
+	},
+	['name'] = {
+		['NATO'] = 'PGZ-95',
+	},
+	['harm_detection_chance'] = 16,
+	['can_engage_harm'] = true
+	
+}
+
+samTypesDB['LD-3000'] = {
+	['type'] = 'single',
+	['searchRadar'] = {
+		['CH_LD3000'] = {
+		},
+	},
+	['launchers'] = {
+		['CH_LD3000'] = {
+		},
+	},
+	['name'] = {
+		['NATO'] = 'LD-3000',
+	},
+	['harm_detection_chance'] = 22,
+	['can_engage_harm'] = true
+	
+}
+
+samTypesDB['LD-3000_stationery'] = {
+	['type'] = 'single',
+	['searchRadar'] = {
+		['CH_LD3000_stationary'] = {
+		},
+	},
+	['launchers'] = {
+		['CH_LD3000_stationary'] = {
+		},
+	},
+	['name'] = {
+		['NATO'] = 'LD-3000',
+	},
+	['harm_detection_chance'] = 22,
+	['can_engage_harm'] = true
+	
+}
+
+samTypesDB['HQ-22'] = {
+	['type'] = 'complex',
+	['searchRadar'] = {
+		['CH_HQ22_STR'] = {
+		},
+		['CH_HQ22_SR'] = {
+		},
+	},
+	['launchers'] = {
+		['CH_HQ22_LN'] = {
+		},
+	},
+	['name']  = {
+		['NATO'] = 'HQ-22 (FK-3)'
+	},
+	['harm_detection_chance'] = 92,
+	['can_engage_harm'] = true
+}	
+
+	
+
+--[[
+
+--]]
+
+end
+
+
+
+
+do
+-- this file contains the definitions for the CurrentHill Russian Military Asset Pack: https://www.currenthill.com/russia
+
+samTypesDB['FlaRakRad'] = {
+	['type'] = 'single',
+	['searchRadar'] = {
+		['CH_FlaRakRad'] = {
+		},
+	},
+	['launchers'] = {
+		['CH_FlaRakRad'] = {
+		},
+	},
+	['name'] = {
+		['NATO'] = 'FlaRakRad',
+	},
+	['harm_detection_chance'] = 32,
+	['can_engage_harm'] = true
+	
+}
+
+samTypesDB['Skynex SPAAG'] = {
+	['type'] = 'single',
+	['searchRadar'] = {
+		['CH_SkynexHX'] = {
+		},
+	},
+	['launchers'] = {
+		['CH_SkynexHX'] = {
+		},
+	},
+	['name'] = {
+		['NATO'] = 'Skynex SPAAGM',
+	},
+	['harm_detection_chance'] = 22,
+	['can_engage_harm'] = true
+	
+}
+
+samTypesDB['Wiesel Ozelot'] = {
+	['type'] = 'single',
+	['launchers'] = {
+		['CH_Wiesel2Ozelot'] = {
+		},
+	},
+	['name'] = {
+		['NATO'] = 'Ozelot',
+	},
+	['harm_detection_chance'] = 5,
+	['can_engage_harm'] = false
+	
+}
+
+samTypesDB['Boxer SPAAGM'] = {
+	['type'] = 'single',
+	['launchers'] = {
+		['CH_BoxerSkyranger'] = {
+		},
+	},
+	['name'] = {
+		['NATO'] = 'Boxer SPAAGM',
+	},
+	['harm_detection_chance'] = 8,
+	['can_engage_harm'] = false
+	
+}
+
+samTypesDB['Skynex C-RAM'] = {
+	['type'] = 'complex',
+	['searchRadar'] = {
+		['CH_Skyshield_FCU'] = {
+		},
+	},
+	['launchers'] = {
+		['CH_Skyshield_Gun'] = {
+		},
+	},
+	['name']  = {
+		['NATO'] = 'Skynex C-RAM'
+	},
+	['harm_detection_chance'] = 28,
+	['can_engage_harm'] = true
+}	
+
+samTypesDB['IRIS-T SML'] = {
+	['type'] = 'complex',
+	['searchRadar'] = {
+		['CH_TRML4D'] = {
+		},
+	},
+	['misc'] = {
+		['CH_IRIST_SLM_C2'] = {
+			['required'] = true,
+		},
+	},
+	['launchers'] = {
+		['CH_IRIST_SLM'] = {
+		},
+	},
+	['name']  = {
+		['NATO'] = 'IRIS-T SLM'
+	},
+	['harm_detection_chance'] = 79,
+	['can_engage_harm'] = true
+}	
+
+samTypesDB['MIM-104_GER'] = {
+	['type'] = 'complex',
+	['searchRadar'] = {
+		['CH_MIM104_ANMPQ53_KAT1'] = {
+			['name'] = {
+				['NATO'] = 'Fire Finder',
+			},
+		},
+	},
+	['misc'] = {
+		['CH_MIM104_ECS_KAT1'] = {
+			['required'] = true,
+		},
+		['CH_MIM104_EPP_KAT1'] = {
+			['required'] = true,
+		},
+	},
+	['launchers'] = {
+		['CH_MIM104_M901_PAC2_KAT1'] = {
+		},		
+	},
+	['name']  = {
+		['NATO'] = 'SAM-10 Guardian'
+	},
+	['harm_detection_chance'] = 95,
+	['can_engage_harm'] = true
+}	
+
+--[[
+
+--]]
+
+end
+
+
+
+
+do
+-- this file contains the definitions for the CurrentHill Russian Military Asset Pack: https://www.currenthill.com/russia
+
+samTypesDB['2S38'] = {
+	['type'] = 'single',
+	['searchRadar'] = {
+		['CH_2S38'] = {
+		},
+	},
+	['launchers'] = {
+		['CH_2S38'] = {
+		},
+	},
+	['name'] = {
+		['NATO'] = '2S38',
+	},
+	['harm_detection_chance'] = 5,
+	['can_engage_harm'] = true
+	
+}
+
+samTypesDB['2S38_LG'] = {
+	['type'] = 'single',
+	['searchRadar'] = {
+		['CH_2S38_LG'] = {
+		},
+	},
+	['launchers'] = {
+		['CH_2S38_LG'] = {
+		},
+	},
+	['name'] = {
+		['NATO'] = '2S38',
+	},
+	['harm_detection_chance'] = 5,
+	['can_engage_harm'] = true
+	
+}
+
+samTypesDB['Pantsir-S1'] = {
+	['type'] = 'single',
+	['searchRadar'] = {
+		['PantsirS1'] = {
+		},
+	},
+	['launchers'] = {
+		['PantsirS1'] = {
+		},
+	},
+	['name'] = {
+		['NATO'] = 'SA-22 Greyhound',
+	},
+	['harm_detection_chance'] = 75,
+	['can_engage_harm'] = true
+	
+}
+
+samTypesDB['Pantsir-S2'] = {
+	['type'] = 'single',
+	['searchRadar'] = {
+		['PantsirS2'] = {
+		},
+	},
+	['launchers'] = {
+		['PantsirS2'] = {
+		},
+	},
+	['name'] = {
+		['NATO'] = 'SA-22 Greyhound',
+	},
+	['harm_detection_chance'] = 75,
+	['can_engage_harm'] = true
+	
+}
+
+samTypesDB['Tor-M2'] = {
+	['type'] = 'single',
+	['searchRadar'] = {
+		['TorM2'] = {
+		},
+	},
+	['launchers'] = {
+		['TorM2'] = {
+		},
+	},
+	['name'] = {
+		['NATO'] = 'SA-15C "Gauntlet',
+	},
+	['harm_detection_chance'] = 80,
+	['can_engage_harm'] = true
+	
+}
+
+samTypesDB['Tor-M2K'] = {
+	['type'] = 'single',
+	['searchRadar'] = {
+		['TorM2K'] = {
+		},
+	},
+	['launchers'] = {
+		['TorM2K'] = {
+		},
+	},
+	['name'] = {
+		['NATO'] = 'SA-15D "Gauntlet',
+	},
+	['harm_detection_chance'] = 80,
+	['can_engage_harm'] = true
+	
+}
+
+samTypesDB['Tor-M2M'] = {
+	['type'] = 'single',
+	['searchRadar'] = {
+		['TorM2M'] = {
+		},
+	},
+	['launchers'] = {
+		['TorM2M'] = {
+		},
+	},
+	['name'] = {
+		['NATO'] = 'SA-15E "Gauntlet',
+	},
+	['harm_detection_chance'] = 85,
+	['can_engage_harm'] = true
+	
+}
+
+samTypesDB['S-350'] = {
+	['type'] = 'complex',
+	['searchRadar'] = {
+		['CH_S350_96L6'] = {
+			['name'] = {
+				['NATO'] = '',
+			},
+		},
+		['CH_S350_50N6'] = {
+			['name'] = {
+				['NATO'] = '',
+			},
+		},
+	},
+	['misc'] = {
+		['CH_S350_50K6'] = {
+			['required'] = true,
+		},
+	},
+	['launchers'] = {
+		['CH_S350_50P6_9M96D'] = {
+		},
+		['CH_S350_50P6_9M100'] = {
+		},
+	},
+	['name']  = {
+		['NATO'] = 'SA-27 Sizzler'
+	},
+	['harm_detection_chance'] = 95,
+	['can_engage_harm'] = true
+}	
+
+samTypesDB['Buk-M3'] = {
+	['type'] = 'complex',
+	['searchRadar'] = {
+		['CH_BukM3_9S18M13'] = {
+			['name'] = {
+				['NATO'] = 'Snow Drift',
+			},
+		},
+	},
+	['trackingRadar'] = {
+		['CH_BukM3_9S36M'] = {
+		},
+	},
+	['misc'] = {
+		['CH_BukM3_9S510M'] = {
+			['required'] = true,
+		},
+	},
+	['launchers'] = {
+		['CH_BukM3_9A317M'] = {
+		},
+		['CH_BukM3_9A317MA'] = {
+		},
+	},
+	['name']  = {
+		['NATO'] = 'SA-27 Gollum'
+	},
+	['harm_detection_chance'] = 92,
+	['can_engage_harm'] = true
+}	
+
+--[[
+
+--]]
+
+end
+
+
+
+
+do
+-- this file contains the definitions for the CurrentHill Russian Military Asset Pack: https://www.currenthill.com/russia
+
+samTypesDB['CH_StormerHVM'] = {
+	['type'] = 'single',
+	['launchers'] = {
+		['CH_StormerHVM'] = {
+		},
+	},
+	['name'] = {
+		['NATO'] = 'Stormer HVM',
+	},
+	['harm_detection_chance'] = 5,
+	['can_engage_harm'] = true
+	
+}
+
+samTypesDB['Sky Sabre'] = {
+	['type'] = 'complex',
+	['searchRadar'] = {
+		['CH_SkySabreGiraffe'] = {
+		},
+	},
+	['misc'] = {
+		['CH_SkySabreC2'] = {
+			['required'] = true,
+		},
+	},
+	['launchers'] = {
+		['CH_SkySabre'] = {
+		},
+	},
+	['name']  = {
+		['NATO'] = 'Sky Sabre'
+	},
+	['harm_detection_chance'] = 59,
+	['can_engage_harm'] = true
+}	
+
+--[[
+
+--]]
+
+end
+
+
+
+
+do
+-- this file contains the definitions for the CurrentHill Russian Military Asset Pack: https://www.currenthill.com/russia
+
+samTypesDB['Centurion_C_RAM'] = {
+	['type'] = 'single',
+	['searchRadar'] = {
+		['CH_Centurion_C_RAM'] = {
+		},
+	},
+	['launchers'] = {
+		['CH_Centurion_C_RAM'] = {
+		},
+	},
+	['name'] = {
+		['NATO'] = 'Centurion',
+	},
+	['harm_detection_chance'] = 38,
+	['can_engage_harm'] = true
+	
+}
+
+samTypesDB['LAV_AD'] = {
+	['type'] = 'single',
+	['launchers'] = {
+		['CH_LAVAD'] = {
+		},
+	},
+	['name'] = {
+		['NATO'] = 'LAV-AD',
+	},
+	['harm_detection_chance'] = 5,
+	['can_engage_harm'] = true
+	
+}
+
+samTypesDB['MIM-104_US'] = {
+	['type'] = 'complex',
+	['searchRadar'] = {
+		['MIM104_ANMPQ65'] = {
+			['name'] = {
+				['NATO'] = 'Fire Finder',
+			},
+		},
+		['MIM104_ANMPQ65_HEMTT'] = {
+			['name'] = {
+				['NATO'] = 'Fire Finder',
+			},
+		},
+		['MIM104_ANMPQ65A'] = {
+			['name'] = {
+				['NATO'] = 'Fire Finder',
+			},
+		},
+		['MIM104_ANMPQ65A_HEMTT'] = {
+			['name'] = {
+				['NATO'] = 'Fire Finder',
+			},
+		},
+		['MIM104_LTAMDS'] = {
+			['name'] = {
+				['NATO'] = 'Fire Finder',
+			},
+		},
+		['MIM104_LTAMDS_HEMTT'] = {
+			['name'] = {
+				['NATO'] = 'Fire Finder',
+			},
+		},
+	},
+	['misc'] = {
+		['MIM104_ECS'] = {
+			['required'] = true,
+		},
+		['MIM104_EPP'] = {
+			['required'] = true,
+		},
+	},
+	['launchers'] = {
+		['MIM104_M903_PAC2'] = {
+		},
+		['MIM104_M903_PAC2_HEMTT'] = {
+		},
+		['MIM104_M903_PAC3'] = {
+		},
+		['MIM104_M903_PAC3_HEMTT'] = {
+		},
+		
+	},
+	['name']  = {
+		['NATO'] = 'SAM-10 Guardian'
+	},
+	['harm_detection_chance'] = 95,
+	['can_engage_harm'] = true
+}	
+
+samTypesDB['NASAMS_CH'] = {
+	['type'] = 'complex',
+	['searchRadar'] = {
+		['CH_NASAMS3_SR'] = {
+		},
+	},
+	['misc'] = {
+		['CH_NASAMS3_CP'] = {
+			['required'] = false,
+		},
+	},
+	['launchers'] = {
+		['CH_NASAMS3_LN_AMRAAM_ER'] = {
+		},
+		['CH_NASAMS3_LN_AIM9X2'] = {
+		},
+	},
+	['name']  = {
+		['NATO'] = 'NASAMS'
+	},
+	['harm_detection_chance'] = 86,
+	['can_engage_harm'] = true
+}	
+
+samTypesDB['THAAD'] = {
+	['type'] = 'complex',
+	['searchRadar'] = {
+		['CH_THAAD_ANTPY2'] = {
+		},
+	},
+	['misc'] = {
+		['CH_THAAD_TFCC'] = {
+			['required'] = true,
+		},
+	},
+	['launchers'] = {
+		['CH_THAAD_M1120'] = {
+		},
+	},
+	['name']  = {
+		['NATO'] = 'THAAD'
+	},
+	['harm_detection_chance'] = 98,
+	['can_engage_harm'] = true
+}	
+
+--[[
+
+--]]
+
+end
+
 
 
 
@@ -869,18 +1754,18 @@ function SkynetIADSLogger:printEarlyWarningRadarStatus()
 		local connectionNodes = ewRadar:getConnectionNodes()
 		local firstRadar = nil
 		local radars = ewRadar:getRadars()
-
+		
 		--get the first existing radar to prevent issues in calculating the distance later on:
 		for i = 1, #radars do
 			if radars[i]:isExist() then
 				firstRadar = radars[i]
 				break
 			end
-
+		
 		end
 		local numDamagedConnectionNodes = 0
-
-
+		
+		
 		for j = 1, #connectionNodes do
 			local connectionNode = connectionNodes[j]
 			if connectionNode:isExist() == false then
@@ -888,7 +1773,7 @@ function SkynetIADSLogger:printEarlyWarningRadarStatus()
 			end
 		end
 		local intactConnectionNodes = numConnectionNodes - numDamagedConnectionNodes
-
+		
 		local powerSources = ewRadar:getPowerSources()
 		local numDamagedPowerSources = 0
 		for j = 1, #powerSources do
@@ -897,17 +1782,17 @@ function SkynetIADSLogger:printEarlyWarningRadarStatus()
 				numDamagedPowerSources = numDamagedPowerSources + 1
 			end
 		end
-		local intactPowerSources = numPowerSources - numDamagedPowerSources
-
+		local intactPowerSources = numPowerSources - numDamagedPowerSources 
+		
 		local detectedTargets = ewRadar:getDetectedTargets()
 		local samSitesInCoveredArea = ewRadar:getChildRadars()
-
+		
 		local unitName = "DESTROYED"
-
+		
 		if ewRadar:getDCSRepresentation():isExist() then
 			unitName = ewRadar:getDCSName()
 		end
-
+		
 		self:printOutputToLog("UNIT: "..unitName.." | TYPE: "..ewRadar:getNatoName())
 		self:printOutputToLog("ACTIVE: "..tostring(isActive).."| DETECTED TARGETS: "..#detectedTargets.." | DEFENDING HARM: "..tostring(ewRadar:isDefendingHARM()))
 		if numConnectionNodes > 0 then
@@ -920,13 +1805,13 @@ function SkynetIADSLogger:printEarlyWarningRadarStatus()
 		else
 			self:printOutputToLog("NO POWER SOURCES SET")
 		end
-
+		
 		self:printOutputToLog("SAM SITES IN COVERED AREA: "..#samSitesInCoveredArea)
 		for j = 1, #samSitesInCoveredArea do
 			local samSiteCovered = samSitesInCoveredArea[j]
 			self:printOutputToLog(samSiteCovered:getDCSName())
 		end
-
+		
 		for j = 1, #detectedTargets do
 			local contact = detectedTargets[j]
 			if firstRadar ~= nil and firstRadar:isExist() then
@@ -934,9 +1819,9 @@ function SkynetIADSLogger:printEarlyWarningRadarStatus()
 				self:printOutputToLog("CONTACT: "..contact:getName().." | TYPE: "..contact:getTypeName().." | DISTANCE NM: "..distance)
 			end
 		end
-
+		
 		self:printOutputToLog("---------------------------------------------------")
-
+		
 	end
 
 end
@@ -958,7 +1843,7 @@ end
 
 function SkynetIADSLogger:printSAMSiteStatus()
 	local samSites = self.iads:getSAMSites()
-
+	
 	self:printOutputToLog("------------------------------------------ SAM STATUS: "..self.iads:getCoalitionString().." -------------------------------")
 	for i = 1, #samSites do
 		local samSite = samSites[i]
@@ -966,7 +1851,7 @@ function SkynetIADSLogger:printSAMSiteStatus()
 		local numPowerSources = #samSite:getPowerSources()
 		local isAutonomous = samSite:getAutonomousState()
 		local isActive = samSite:isActive()
-
+		
 		local connectionNodes = samSite:getConnectionNodes()
 		local firstRadar = samSite:getRadars()[1]
 		local numDamagedConnectionNodes = 0
@@ -977,7 +1862,7 @@ function SkynetIADSLogger:printSAMSiteStatus()
 			end
 		end
 		local intactConnectionNodes = numConnectionNodes - numDamagedConnectionNodes
-
+		
 		local powerSources = samSite:getPowerSources()
 		local numDamagedPowerSources = 0
 		for j = 1, #powerSources do
@@ -986,21 +1871,21 @@ function SkynetIADSLogger:printSAMSiteStatus()
 				numDamagedPowerSources = numDamagedPowerSources + 1
 			end
 		end
-		local intactPowerSources = numPowerSources - numDamagedPowerSources
-
+		local intactPowerSources = numPowerSources - numDamagedPowerSources 
+		
 		local detectedTargets = samSite:getDetectedTargets()
-
+		
 		local samSitesInCoveredArea = samSite:getChildRadars()
-
+		
 		local engageAirWeapons = samSite:getCanEngageAirWeapons()
-
+		
 		local engageHARMS = samSite:getCanEngageHARM()
-
+		
 		local hasAmmo = samSite:hasRemainingAmmo()
-
+		
 		self:printOutputToLog("GROUP: "..samSite:getDCSName().." | TYPE: "..samSite:getNatoName())
 		self:printOutputToLog("ACTIVE: "..tostring(isActive).." | AUTONOMOUS: "..tostring(isAutonomous).." | IS ACTING AS EW: "..tostring(samSite:getActAsEW()).." | CAN ENGAGE AIR WEAPONS : "..tostring(engageAirWeapons).." | CAN ENGAGE HARMS : "..tostring(engageHARMS).." | HAS AMMO: "..tostring(hasAmmo).." | DETECTED TARGETS: "..#detectedTargets.." | DEFENDING HARM: "..tostring(samSite:isDefendingHARM()).." | MISSILES IN FLIGHT: "..tostring(samSite:getNumberOfMissilesInFlight()))
-
+		
 		if numConnectionNodes > 0 then
 			self:printOutputToLog("CONNECTION NODES: "..numConnectionNodes.." | DAMAGED: "..numDamagedConnectionNodes.." | INTACT: "..intactConnectionNodes)
 		else
@@ -1011,13 +1896,13 @@ function SkynetIADSLogger:printSAMSiteStatus()
 		else
 			self:printOutputToLog("NO POWER SOURCES SET")
 		end
-
+		
 		self:printOutputToLog("SAM SITES IN COVERED AREA: "..#samSitesInCoveredArea)
 		for j = 1, #samSitesInCoveredArea do
 			local samSiteCovered = samSitesInCoveredArea[j]
 			self:printOutputToLog(samSiteCovered:getDCSName())
 		end
-
+		
 		for j = 1, #detectedTargets do
 			local contact = detectedTargets[j]
 			if firstRadar ~= nil and firstRadar:isExist() then
@@ -1025,7 +1910,7 @@ function SkynetIADSLogger:printSAMSiteStatus()
 				self:printOutputToLog("CONTACT: "..contact:getName().." | TYPE: "..contact:getTypeName().." | DISTANCE NM: "..distance)
 			end
 		end
-
+		
 		self:printOutputToLog("---------------------------------------------------")
 	end
 end
@@ -1033,7 +1918,7 @@ end
 function SkynetIADSLogger:printCommandCenterStatus()
 	local commandCenters = self.iads:getCommandCenters()
 	self:printOutputToLog("------------------------------------------ COMMAND CENTER STATUS: "..self.iads:getCoalitionString().." -------------------------------")
-
+	
 	for i = 1, #commandCenters do
 		local commandCenter = commandCenters[i]
 		local numConnectionNodes = #commandCenter:getConnectionNodes()
@@ -1054,13 +1939,13 @@ function SkynetIADSLogger:printCommandCenterStatus()
 	end
 end
 
-function SkynetIADSLogger:printSystemStatus()
+function SkynetIADSLogger:printSystemStatus()	
 
 	if self:getDebugSettings().IADSStatus or self:getDebugSettings().contacts then
 		local coalitionStr = self.iads:getCoalitionString()
 		self:printOutput("---- IADS: "..coalitionStr.." ------")
 	end
-
+	
 	if self:getDebugSettings().IADSStatus then
 
 		local commandCenters = self.iads:getCommandCenters()
@@ -1081,12 +1966,12 @@ function SkynetIADSLogger:printSystemStatus()
 				numIntactComCenters = numIntactComCenters + 1
 			end
 		end
-
+		
 		numDestroyedComCenters = numComCenters - numIntactComCenters
-
-
+		
+		
 		self:printOutput("COMMAND CENTERS: "..numComCenters.." | Destroyed: "..numDestroyedComCenters.." | NoPowr: "..numComCentersNoPower.." | NoCon: "..numComCentersNoConnectionNode)
-
+	
 		local ewNoPower = 0
 		local earlyWarningRadars = self.iads:getEarlyWarningRadars()
 		local ewTotal = #earlyWarningRadars
@@ -1106,11 +1991,11 @@ function SkynetIADSLogger:printSystemStatus()
 				ewActive = ewActive + 1
 			end
 		end
-
-		ewRadarsInactive = ewTotal - ewActive
+		
+		ewRadarsInactive = ewTotal - ewActive	
 		local numEWRadarsDestroyed = #self.iads:getDestroyedEarlyWarningRadars()
 		self:printOutput("EW: "..ewTotal.." | On: "..ewActive.." | Off: "..ewRadarsInactive.." | Destroyed: "..numEWRadarsDestroyed.." | NoPowr: "..ewNoPower.." | NoCon: "..ewNoConnectionNode)
-
+		
 		local samSitesInactive = 0
 		local samSitesActive = 0
 		local samSites = self.iads:getSAMSites()
@@ -1141,11 +2026,11 @@ function SkynetIADSLogger:printSystemStatus()
 				samSiteRadarDestroyed = samSiteRadarDestroyed + 1
 			end
 		end
-
+		
 		samSitesInactive = samSitesTotal - samSitesActive
 		self:printOutput("SAM: "..samSitesTotal.." | On: "..samSitesActive.." | Off: "..samSitesInactive.." | Autonm: "..samSiteAutonomous.." | Raddest: "..samSiteRadarDestroyed.." | NoPowr: "..samSitesNoPower.." | NoCon: "..samSitesNoConnectionNode.." | NoAmmo: "..samSitesOutOfAmmo)
 	end
-
+	
 	if self:getDebugSettings().contacts then
 		local contacts = self.iads:getContacts()
 		if contacts then
@@ -1155,7 +2040,7 @@ function SkynetIADSLogger:printSystemStatus()
 			end
 		end
 	end
-
+	
 	if self:getDebugSettings().commandCenterStatusEnvOutput then
 		self:printCommandCenterStatus()
 	end
@@ -1163,7 +2048,7 @@ function SkynetIADSLogger:printSystemStatus()
 	if self:getDebugSettings().earlyWarningRadarStatusEnvOutput then
 		self:printEarlyWarningRadarStatus()
 	end
-
+	
 	if self:getDebugSettings().samSiteStatusEnvOutput then
 		self:printSAMSiteStatus()
 	end
@@ -1171,6 +2056,7 @@ function SkynetIADSLogger:printSystemStatus()
 end
 
 end
+
 do
 
 SkynetIADS = {}
@@ -1196,7 +2082,15 @@ function SkynetIADS:create(name)
 		iads.name = ""
 	end
 	iads.contactUpdateInterval = 5
+	world.addEventHandler(iads)
 	return iads
+end
+
+function SkynetIADS:onEvent(event)
+	if (event.id == world.event.S_EVENT_BIRTH ) then
+		env.info("New Object Spawned")
+	--	self:addSAMSite(event.initiator:getGroup():getName());
+	end
 end
 
 function SkynetIADS:setUpdateInterval(interval)
@@ -1249,7 +2143,7 @@ function SkynetIADS:getUsableEarlyWarningRadars()
 	return self:getUsableAbstractRadarElemtentsOfTable(self.earlyWarningRadars)
 end
 
-function SkynetIADS:createTableDelegator(units)
+function SkynetIADS:createTableDelegator(units) 
 	local sites = SkynetIADSTableDelegator:create()
 	for i = 1, #units do
 		local site = units[i]
@@ -1287,7 +2181,7 @@ function SkynetIADS:addEarlyWarningRadar(earlyWarningRadarUnitName)
 		ewRadar = SkynetIADSEWRadar:create(earlyWarningRadarUnit, self)
 	end
 	ewRadar:setupElements()
-	ewRadar:setCachedTargetsMaxAge(self:getCachedTargetsMaxAge())
+	ewRadar:setCachedTargetsMaxAge(self:getCachedTargetsMaxAge())	
 	-- for performance improvement, if iads is not scanning no update coverage update needs to be done, will be executed once when iads activates
 	if self.ewRadarScanMistTaskID ~= nil then
 		self:buildRadarCoverageForEarlyWarningRadar(ewRadar)
@@ -1331,8 +2225,11 @@ function SkynetIADS:addSAMSitesByPrefix(prefix)
 		if pos and pos == 1 then
 			--mist returns groups, units and, StaticObjects
 			local dcsObject = Group.getByName(groupName)
-			if dcsObject then
-				self:addSAMSite(groupName)
+			if dcsObject and dcsObject:isExist() then
+				local units = dcsObject:getUnits()
+				if units and units[1] and units[1]:isExist() and units[1]:isActive() then
+					self:addSAMSite(groupName)
+				end
 			end
 		end
 	end
@@ -1378,7 +2275,7 @@ function SkynetIADS:addSAMSite(samSiteName)
 			self:buildRadarCoverageForSAMSite(samSite)
 		end
 		return samSite
-	end
+	end 
 end
 
 function SkynetIADS:getUsableSAMSites()
@@ -1458,7 +2355,7 @@ function SkynetIADS.evaluateContacts(self)
 
 	local ewRadars = self:getUsableEarlyWarningRadars()
 	local samSites = self:getUsableSAMSites()
-
+	
 	--will add SAM Sites acting as EW Rardars to the ewRadars array:
 	for i = 1, #samSites do
 		local samSite = samSites[i]
@@ -1478,7 +2375,7 @@ function SkynetIADS.evaluateContacts(self)
 	end
 
 	local samSitesToTrigger = {}
-
+	
 	for i = 1, #ewRadars do
 		local ewRadar = ewRadars[i]
 		--call go live in case ewRadar had to shut down (HARM attack)
@@ -1506,7 +2403,7 @@ function SkynetIADS.evaluateContacts(self)
 	end
 
 	self:cleanAgedTargets()
-
+	
 	for samName, samToTrigger in pairs(samSitesToTrigger) do
 		for j = 1, #self.contacts do
 			local contact = self.contacts[j]
@@ -1519,15 +2416,15 @@ function SkynetIADS.evaluateContacts(self)
 			end
 		end
 	end
-
+	
 	for i = 1, #samSites do
 		local samSite = samSites[i]
 		samSite:targetCycleUpdateEnd()
 	end
-
+	
 	self.harmDetection:setContacts(self:getContacts())
 	self.harmDetection:evaluateContacts()
-
+	
 	self.logger:printSystemStatus()
 end
 
@@ -1547,12 +2444,12 @@ function SkynetIADS:getAbstracRadarElements()
 	local abstractRadarElements = {}
 	local ewRadars = self:getEarlyWarningRadars()
 	local samSites = self:getSAMSites()
-
+	
 	for i = 1, #ewRadars do
 		local ewRadar = ewRadars[i]
 		table.insert(abstractRadarElements, ewRadar)
 	end
-
+	
 	for i = 1, #samSites do
 		local samSite = samSites[i]
 		table.insert(abstractRadarElements, samSite)
@@ -1568,8 +2465,8 @@ function SkynetIADS:addRadarsToCommandCenters()
 	for i = 1, #comCenters do
 		local comCenter = comCenters[i]
 		comCenter:clearChildRadars()
-	end
-
+	end	
+	
 	-- then we add child radars to the command centers
 	local abstractRadarElements = self:getAbstracRadarElements()
 		for i = 1, #abstractRadarElements do
@@ -1583,39 +2480,39 @@ function SkynetIADS:addSingleRadarToCommandCenters(abstractRadarElement)
 	for i = 1, #comCenters do
 		local comCenter = comCenters[i]
 		comCenter:addChildRadar(abstractRadarElement)
-	end
+	end	
 end
 
 -- this method rebuilds the radar coverage of the IADS, a complete rebuild is only required the first time the IADS is activated
 -- during runtime it is sufficient to call buildRadarCoverageForSAMSite or buildRadarCoverageForEarlyWarningRadar method that just updates the IADS for one unit, this saves script execution time
-function SkynetIADS:buildRadarCoverage()
-
+function SkynetIADS:buildRadarCoverage()	
+	
 	--to build the basic radar coverage we use all SAM sites. Checks if SAM site has power or a connection node is done when using the SAM site later on
 	local samSites = self:getSAMSites()
-
+	
 	--first we clear all child and parent radars that may have been added previously
 	for i = 1, #samSites do
 		local samSite = samSites[i]
 		samSite:clearChildRadars()
 		samSite:clearParentRadars()
 	end
-
+	
 	local ewRadars = self:getEarlyWarningRadars()
-
+	
 	for i = 1, #ewRadars do
 		local ewRadar = ewRadars[i]
 		ewRadar:clearChildRadars()
-	end
-
+	end	
+	
 	--then we rebuild the radar coverage
 	local abstractRadarElements = self:getAbstracRadarElements()
 	for i = 1, #abstractRadarElements do
 		local abstract = abstractRadarElements[i]
 		self:buildRadarCoverageForAbstractRadarElement(abstract)
 	end
-
+	
 	self:addRadarsToCommandCenters()
-
+	
 	--we call this once on all sam sites, to make sure autonomous sites go live when IADS activates
 	for i = 1, #samSites do
 		local samSite = samSites[i]
@@ -1737,7 +2634,7 @@ function SkynetIADS:deactivateEarlyWarningRadars()
 		local ewRadar = self.earlyWarningRadars[i]
 		ewRadar:cleanUp()
 	end
-end
+end	
 
 function SkynetIADS:addRadioMenu()
 	self.radioMenu = missionCommands.addSubMenu('SKYNET IADS '..self:getCoalitionString())
@@ -1769,11 +2666,11 @@ function SkynetIADS:getCoalitionString()
 	elseif self.coalitionID == coalition.side.NEUTRAL then
 		coalitionStr = "NEUTRAL"
 	end
-
+		
 	if self.name then
 		coalitionStr = "COALITION: "..coalitionStr.." | NAME: "..self.name
 	end
-
+	
 	return coalitionStr
 end
 
@@ -1789,6 +2686,7 @@ function SkynetIADS:addMooseSetGroup(mooseSetGroup)
 end
 
 end
+
 do
 
 SkynetMooseA2ADispatcherConnector = {}
@@ -1839,17 +2737,17 @@ function SkynetMooseA2ADispatcherConnector:getSAMSiteGroupNames()
 end
 
 function SkynetMooseA2ADispatcherConnector:update()
-
+	
 	--mooseGroup elements are type of:
 	--https://flightcontrol-master.github.io/MOOSE_DOCS_DEVELOP/Documentation/Core.Set.html##(SET_GROUP)
-
+	
 	--remove previously set group names:
 	for i = 1, #self.mooseGroups do
 		local mooseGroup = self.mooseGroups[i]
 		mooseGroup:RemoveGroupsByName(self.ewRadarGroupNames)
 		mooseGroup:RemoveGroupsByName(self.samSiteGroupNames)
 	end
-
+	
 	--add group names of IADS radars that are currently usable by the IADS:
 	for i = 1, #self.mooseGroups do
 		local mooseGroup = self.mooseGroups[i]
@@ -1859,6 +2757,7 @@ function SkynetMooseA2ADispatcherConnector:update()
 end
 
 end
+
 do
 
 
@@ -1882,6 +2781,7 @@ function SkynetIADSTableDelegator:create()
 end
 
 end
+
 do
 
 SkynetIADSAbstractDCSObjectWrapper = {}
@@ -1998,6 +2898,7 @@ end
 
 end
 
+
 do
 
 SkynetIADSAbstractElement = {}
@@ -2107,12 +3008,12 @@ end
 
 --placeholder method, can be implemented by subclasses
 function SkynetIADSAbstractElement:weaponFired(event)
-
+	
 end
 
 --placeholder method, can be implemented by subclasses
 function SkynetIADSAbstractElement:goDark()
-
+	
 end
 
 --placeholder method, can be implemented by subclasses
@@ -2127,10 +3028,11 @@ end
 
 --placeholder method, can be implemented by subclasses
 function SkynetIADSAbstractElement:informChildrenOfStateChange()
-
+	
 end
 
 end
+
 do
 
 SkynetIADSAbstractRadarElement = {}
@@ -2182,7 +3084,6 @@ function SkynetIADSAbstractRadarElement:create(dcsElementWithRadar, iads)
 	instance.isAPointDefence = false
 	instance.canEngageHARM = false
 	instance.dataBaseSupportedTypesCanEngageHARM = false
-	instance.dataBaseSupportedTypesCanFireOnMarch = false
 	-- 5 seconds seems to be a good value for the sam site to find the target with its organic radar
 	instance.noCacheActiveForSecondsAfterGoLive = 5
 	return instance
@@ -2274,7 +3175,7 @@ function SkynetIADSAbstractRadarElement:getUsableChildRadars()
 		if childRadar:hasWorkingPowerSource() and childRadar:hasActiveConnectionNode() then
 			table.insert(usableRadars, childRadar)
 		end
-	end
+	end	
 	return usableRadars
 end
 
@@ -2286,13 +3187,6 @@ function SkynetIADSAbstractRadarElement:informChildrenOfStateChange()
 		childRadar:setToCorrectAutonomousState()
 	end
 	self.iads:getMooseConnector():update()
-end
-
-function SkynetIADSAbstractRadarElement:hasWorkingSearchRadars()
-	for i, searchRadar in pairs(self.searchRadars) do
-		if searchRadar:isRadarWorking() then return true end
-	end
-	return false
 end
 
 function SkynetIADSAbstractRadarElement:setToCorrectAutonomousState()
@@ -2366,7 +3260,7 @@ function SkynetIADSAbstractRadarElement:hasEnoughLaunchersToEngageMissiles(minNu
 	local launchers = self:getLaunchers()
 	if(launchers ~= nil) then
 	 launchers = #self:getLaunchers()
-	else
+	else 
 		launchers = 0
 	end
 	return self:hasRequiredNumberOfMissiles(minNumberOfLaunchers, launchers)
@@ -2376,7 +3270,7 @@ function SkynetIADSAbstractRadarElement:pointDefencesHaveEnoughLaunchers(minNumb
 	local numOfLaunchers = 0
 	for i = 1, #self.pointDefences do
 		local pointDefence = self.pointDefences[i]
-		numOfLaunchers = numOfLaunchers + #pointDefence:getLaunchers()
+		numOfLaunchers = numOfLaunchers + #pointDefence:getLaunchers()	
 	end
 	return self:hasRequiredNumberOfMissiles(minNumberOfLaunchers, numOfLaunchers)
 end
@@ -2415,7 +3309,7 @@ end
 
 function SkynetIADSAbstractRadarElement:getActAsEW()
 	return self.actAsEW
-end
+end	
 
 function SkynetIADSAbstractRadarElement:setActAsEW(ewState)
 	if ewState == true or ewState == false then
@@ -2520,18 +3414,17 @@ function SkynetIADSAbstractRadarElement:setupElements()
 				hasTrackingRadar = true
 			end
 		end
-
+		
 		--this check ensures a unit or group has all required elements for the specific sam or ew type:
-		if (hasLauncher and hasSearchRadar and hasTrackingRadar and #self.launchers > 0 and #self.searchRadars > 0  and #self.trackingRadars > 0 )
+		if (hasLauncher and hasSearchRadar and hasTrackingRadar and #self.launchers > 0 and #self.searchRadars > 0  and #self.trackingRadars > 0 ) 
 			or (hasSearchRadar and hasLauncher and #self.searchRadars > 0 and #self.launchers > 0) then
 			self:setHARMDetectionChance(dataType['harm_detection_chance'])
-			self.dataBaseSupportedTypesCanEngageHARM = dataType['can_engage_harm']
-			self.dataBaseSupportedTypesCanFireOnMarch = dataType['fire_on_march']
+			self.dataBaseSupportedTypesCanEngageHARM = dataType['can_engage_harm'] 
 			self:setCanEngageHARM(self.dataBaseSupportedTypesCanEngageHARM)
 			local natoName = dataType['name']['NATO']
 			self:buildNatoName(natoName)
 			break
-		end
+		end	
 	end
 end
 
@@ -2623,10 +3516,10 @@ function SkynetIADSAbstractRadarElement:getTrackingRadars()
 end
 
 function SkynetIADSAbstractRadarElement:getRadars()
-	local radarUnits = {}
+	local radarUnits = {}	
 	for i = 1, #self.searchRadars do
 		table.insert(radarUnits, self.searchRadars[i])
-	end
+	end	
 	for i = 1, #self.trackingRadars do
 		table.insert(radarUnits, self.trackingRadars[i])
 	end
@@ -2635,7 +3528,7 @@ end
 
 function SkynetIADSAbstractRadarElement:setGoLiveRangeInPercent(percent)
 	if percent ~= nil then
-		self.firingRangePercent = percent
+		self.firingRangePercent = percent	
 		for i = 1, #self.launchers do
 			local launcher = self.launchers[i]
 			launcher:setFiringRangePercent(self.firingRangePercent)
@@ -2666,12 +3559,13 @@ function SkynetIADSAbstractRadarElement:getEngagementZone()
 end
 
 function SkynetIADSAbstractRadarElement:goLive()
-	if ( self.aiState == false and self:hasWorkingPowerSource() and self.harmSilenceID == nil)
+	if ( self.aiState == false and self:hasWorkingPowerSource() and self.harmSilenceID == nil) 
 	and (self:hasRemainingAmmo() == true  )
 	then
 		if self:isDestroyed() == false then
 			local  cont = self:getController()
-			cont:setOption(AI.Option.Ground.id.ALARM_STATE, AI.Option.Ground.val.ALARM_STATE.RED)
+			cont:setOnOff(true)
+			cont:setOption(AI.Option.Ground.id.ALARM_STATE, AI.Option.Ground.val.ALARM_STATE.RED)	
 			cont:setOption(AI.Option.Air.id.ROE, AI.Option.Air.val.ROE.WEAPON_FREE)
 			self:getDCSRepresentation():enableEmission(true)
 			self.goLiveTime = timer.getTime()
@@ -2694,8 +3588,8 @@ end
 
 
 function SkynetIADSAbstractRadarElement:goDark()
-	if (self:hasWorkingPowerSource() == false) or ( self.aiState == true )
-	and (self.harmSilenceID ~= nil or ( self.harmSilenceID == nil and #self:getDetectedTargets() == 0 and self:hasMissilesInFlight() == false) or ( self.harmSilenceID == nil and #self:getDetectedTargets() > 0 and self:hasMissilesInFlight() == false and self:hasRemainingAmmo() == false ) )
+	if (self:hasWorkingPowerSource() == false) or ( self.aiState == true ) 
+	and (self.harmSilenceID ~= nil or ( self.harmSilenceID == nil and #self:getDetectedTargets() == 0 and self:hasMissilesInFlight() == false) or ( self.harmSilenceID == nil and #self:getDetectedTargets() > 0 and self:hasMissilesInFlight() == false and self:hasRemainingAmmo() == false ) )	
 	then
 		if self:isDestroyed() == false then
 			self:getDCSRepresentation():enableEmission(false)
@@ -2703,10 +3597,16 @@ function SkynetIADSAbstractRadarElement:goDark()
 		-- point defence will only go live if the Radar Emitting site it is protecting goes dark and this is due to a it defending against a HARM
 		if (self.harmSilenceID ~= nil) then
 			self:pointDefencesGoLive()
+			if self:isDestroyed() == false then
+				--if site goes dark due to HARM we turn off AI, this is due to a bug in DCS multiplayer where the harm will find its way to the radar emitter if just setEmissions is set to false
+				local controller = self:getController()
+				controller:setOnOff(false)
+			end
 		end
 		self.aiState = false
 		self:stopScanningForHARMs()
-		if self.iads:getDebugSettings().samWentDark then
+		self.cachedTargets = {}
+		if self.iads:getDebugSettings().radarWentDark then
 			self.iads:printOutputToLog("GOING DARK: "..self:getDescription())
 		end
 	end
@@ -2734,7 +3634,6 @@ function SkynetIADSAbstractRadarElement:isTargetInRange(target)
 	local isSearchRadarInRange = false
 	local isTrackingRadarInRange = false
 	local isLauncherInRange = false
-
 	for i = 1, #self.searchRadars do
 		local searchRadar = self.searchRadars[i]
 		if searchRadar:isInRange(target) then
@@ -2742,9 +3641,9 @@ function SkynetIADSAbstractRadarElement:isTargetInRange(target)
 			break
 		end
 	end
-
+	
 	if not hasWorkingSearchRadar or self.goLiveRange == SkynetIADSAbstractRadarElement.GO_LIVE_WHEN_IN_KILL_ZONE then
-
+		
 		isLauncherInRange = ( #self.launchers == 0 )
 		for i = 1, #self.launchers do
 			local launcher = self.launchers[i]
@@ -2753,7 +3652,7 @@ function SkynetIADSAbstractRadarElement:isTargetInRange(target)
 				break
 			end
 		end
-
+		
 		isTrackingRadarInRange = ( #self.trackingRadars == 0 )
 		for i = 1, #self.trackingRadars do
 			local trackingRadar = self.trackingRadars[i]
@@ -2777,7 +3676,7 @@ function SkynetIADSAbstractRadarElement:isInRadarDetectionRangeOf(abstractRadarE
 		for j = 1, #abstractRadarElementRadars do
 			local abstractRadarElementRadar = abstractRadarElementRadars[j]
 			if  abstractRadarElementRadar:isExist() and radar:isExist() then
-				local distance = self:getDistanceToUnit(radar:getDCSRepresentation():getPosition().p, abstractRadarElementRadar:getDCSRepresentation():getPosition().p)
+				local distance = self:getDistanceToUnit(radar:getDCSRepresentation():getPosition().p, abstractRadarElementRadar:getDCSRepresentation():getPosition().p)	
 				if abstractRadarElementRadar:getMaxRangeFindingTarget() >= distance then
 					return true
 				end
@@ -2847,10 +3746,10 @@ function SkynetIADSAbstractRadarElement:goSilentToEvadeHARM(timeToImpact)
 	if ( timeToImpact == nil ) then
 		timeToImpact = 0
 	end
-
+	
 	self.minHarmShutdownTime = self:calculateMinimalShutdownTimeInSeconds(timeToImpact)
 	self.maxHarmShutDownTime = self:calculateMaximalShutdownTimeInSeconds(self.minHarmShutdownTime)
-
+	
 	self.harmShutdownTime = self:calculateHARMShutdownTime()
 	if self.iads:getDebugSettings().harmDefence then
 		self.iads:printOutputToLog("HARM DEFENCE SHUTTING DOWN: "..self:getDCSName().." | FOR: "..self.harmShutdownTime.." seconds | TTI: "..timeToImpact)
@@ -2858,7 +3757,7 @@ function SkynetIADSAbstractRadarElement:goSilentToEvadeHARM(timeToImpact)
 	self.harmSilenceID = mist.scheduleFunction(SkynetIADSAbstractRadarElement.finishHarmDefence, {self}, timer.getTime() + self.harmShutdownTime, 1)
 	self:goDark()
 
-	-- if we are a mobile SkynetIADSSamSite and harmShutdownTime exceeds mobileMaxEmissionTime, we might as well relocate right now
+	-- if we are a mobile SkynetIADSSamSite and harmShutdownTime exceeds mobileMaxEmissionTime, relocate now
 	if(getmetatable(self) == SkynetIADSSamSite and self:getActMobile() and not self:getIsAPointDefence() and not self:getAutonomousState() and self.mobilePhase == SkynetIADSSamSite.MOBILE_PHASE_SHOOT and timer.getTime() + self.harmShutdownTime > self.mobilePhaseBeginTime + self.mobilePhaseEmissionTimeMax) then
 		self:relocateNow(self:selectNewLocation())
 	end
@@ -2877,10 +3776,10 @@ function SkynetIADSAbstractRadarElement.finishHarmDefence(self)
 	mist.removeFunction(self.harmSilenceID)
 	self.harmSilenceID = nil
 	self.harmShutdownTime = 0
-
+	
 	if ( self:getAutonomousState() == true ) then
 		self:goAutonomous()
-	end
+	end	
 end
 
 function SkynetIADSAbstractRadarElement:getDetectedTargets()
@@ -2924,7 +3823,7 @@ function SkynetIADSAbstractRadarElement:calculateMinimalShutdownTimeInSeconds(ti
 	return timeToImpact + self.minHarmPresetShutdownTime
 end
 
-function SkynetIADSAbstractRadarElement:calculateMaximalShutdownTimeInSeconds(minShutdownTime)
+function SkynetIADSAbstractRadarElement:calculateMaximalShutdownTimeInSeconds(minShutdownTime)	
 	return minShutdownTime + mist.random(1, self.maxHarmPresetShutdownTime)
 end
 
@@ -2951,29 +3850,29 @@ end
 
 function SkynetIADSAbstractRadarElement:informOfHARM(harmContact)
 	local radars = self:getRadars()
-	for j = 1, #radars do
-		local radar = radars[j]
-		if radar:isExist() then
-			local distanceNM =  mist.utils.metersToNM(self:getDistanceInMetersToContact(radar, harmContact:getPosition().p))
-			local harmToSAMHeading = mist.utils.toDegree(mist.utils.getHeadingPoints(harmContact:getPosition().p, radar:getPosition().p))
-			local harmToSAMAspect = self:calculateAspectInDegrees(harmContact:getMagneticHeading(), harmToSAMHeading)
-			local speedKT = harmContact:getGroundSpeedInKnots(0)
-			local secondsToImpact = self:getSecondsToImpact(distanceNM, speedKT)
-			--TODO: use tti instead of distanceNM?
-			-- when iterating through the radars, store shortest tti and work with that value??
-			if ( harmToSAMAspect < SkynetIADSAbstractRadarElement.HARM_TO_SAM_ASPECT and distanceNM < SkynetIADSAbstractRadarElement.HARM_LOOKAHEAD_NM ) then
-				self:addObjectIdentifiedAsHARM(harmContact)
-				if ( #self:getPointDefences() > 0 and self:pointDefencesGoLive() == true and self.iads:getDebugSettings().harmDefence ) then
-					self.iads:printOutputToLog("POINT DEFENCES GOING LIVE FOR: "..self:getDCSName().." | TTI: "..secondsToImpact)
-				end
-				--self.iads:printOutputToLog("Ignore HARM shutdown: "..tostring(self:shallIgnoreHARMShutdown()))
-				if ( self:getIsAPointDefence() == false and ( self:isDefendingHARM() == false or ( self:getHARMShutdownTime() < secondsToImpact ) ) and self:shallIgnoreHARMShutdown() == false) then
-					self:goSilentToEvadeHARM(secondsToImpact)
-					break
+		for j = 1, #radars do
+			local radar = radars[j]
+			if radar:isExist() then
+				local distanceNM =  mist.utils.metersToNM(self:getDistanceInMetersToContact(radar, harmContact:getPosition().p))
+				local harmToSAMHeading = mist.utils.toDegree(mist.utils.getHeadingPoints(harmContact:getPosition().p, radar:getPosition().p))
+				local harmToSAMAspect = self:calculateAspectInDegrees(harmContact:getMagneticHeading(), harmToSAMHeading)
+				local speedKT = harmContact:getGroundSpeedInKnots(0)
+				local secondsToImpact = self:getSecondsToImpact(distanceNM, speedKT)
+				--TODO: use tti instead of distanceNM?
+				-- when iterating through the radars, store shortest tti and work with that value??
+				if ( harmToSAMAspect < SkynetIADSAbstractRadarElement.HARM_TO_SAM_ASPECT and distanceNM < SkynetIADSAbstractRadarElement.HARM_LOOKAHEAD_NM ) then
+					self:addObjectIdentifiedAsHARM(harmContact)
+					if ( #self:getPointDefences() > 0 and self:pointDefencesGoLive() == true and self.iads:getDebugSettings().harmDefence ) then
+							self.iads:printOutputToLog("POINT DEFENCES GOING LIVE FOR: "..self:getDCSName().." | TTI: "..secondsToImpact)
+					end
+					--self.iads:printOutputToLog("Ignore HARM shutdown: "..tostring(self:shallIgnoreHARMShutdown()))
+					if ( self:getIsAPointDefence() == false and ( self:isDefendingHARM() == false or ( self:getHARMShutdownTime() < secondsToImpact ) ) and self:shallIgnoreHARMShutdown() == false) then
+						self:goSilentToEvadeHARM(secondsToImpact)
+						break
+					end
 				end
 			end
 		end
-	end
 end
 
 function SkynetIADSAbstractElement:addObjectIdentifiedAsHARM(harmContact)
@@ -3020,13 +3919,14 @@ function SkynetIADSAbstractRadarElement.evaluateIfTargetsContainHARMs(self)
 		self:jam(0)
 		self.lastJammerUpdate = 0
 	end
-
-	--we use the regular interval of this method to update to other states:
-	self:updateMissilesInFlight()
+	
+	--we use the regular interval of this method to update to other states: 
+	self:updateMissilesInFlight()	
 	self:cleanUpOldObjectsIdentifiedAsHARMS()
 end
 
 end
+
 do
 --this class is currently used for AWACS and Ships, at a latter date a separate class for ships could be created, currently not needed
 SkynetIADSAWACSRadar = {}
@@ -3051,7 +3951,7 @@ end
 
 -- AWACs will not scan for HARMS
 function SkynetIADSAWACSRadar:scanForHarms()
-
+	
 end
 
 function SkynetIADSAWACSRadar:getMaxAllowedMovementForAutonomousUpdateInNM()
@@ -3082,6 +3982,7 @@ end
 
 end
 
+
 do
 SkynetIADSCommandCenter = {}
 SkynetIADSCommandCenter = inheritsFrom(SkynetIADSAbstractRadarElement)
@@ -3103,6 +4004,7 @@ function SkynetIADSCommandCenter:goLive()
 end
 
 end
+
 do
 
 SkynetIADSContact = {}
@@ -3176,9 +4078,11 @@ function SkynetIADSContact:getTypeName()
 	if self:isIdentifiedAsHARM() then
 		return SkynetIADSContact.HARM
 	end
-	local category = self:getDCSRepresentation():getCategory()
-	if category == Object.Category.UNIT then
-		return self.typeName
+	if self:getDCSRepresentation() ~= nil then
+		local category = self:getDCSRepresentation():getCategory()
+		if category == Object.Category.UNIT then
+			return self.typeName
+		end
 	end
 	return "UNKNOWN"
 end
@@ -3224,19 +4128,19 @@ function SkynetIADSContact:refresh()
 			self.speed = (distance / hours)
 			self:updateSimpleAltitudeProfile()
 			self.position = self:getDCSRepresentation():getPosition()
-		end
+		end 
 	end
 	self.lastTimeSeen = timer.getAbsTime()
 end
 
 function SkynetIADSContact:updateSimpleAltitudeProfile()
 	local currentAltitude = self:getDCSRepresentation():getPosition().p.y
-
+	
 	local previousPath = ""
 	if #self.simpleAltitudeProfile > 0 then
 		previousPath = self.simpleAltitudeProfile[#self.simpleAltitudeProfile]
 	end
-
+	
 	if self.position.p.y > currentAltitude and previousPath ~= SkynetIADSContact.DESCEND then
 		table.insert(self.simpleAltitudeProfile, SkynetIADSContact.DESCEND)
 	elseif self.position.p.y < currentAltitude and previousPath ~= SkynetIADSContact.CLIMB then
@@ -3253,6 +4157,7 @@ function SkynetIADSContact:getAge()
 end
 
 end
+
 
 do
 
@@ -3301,6 +4206,7 @@ function SkynetIADSEWRadar:setToCorrectAutonomousState()
 end
 
 end
+
 do
 
 SkynetIADSJammer = {}
@@ -3404,7 +4310,7 @@ function SkynetIADSJammer.runCycle(self)
 
 	for i = 1, #self.iads do
 		local iads = self.iads[i]
-		local samSites = iads:getActiveSAMSites()
+		local samSites = iads:getActiveSAMSites()	
 		for j = 1, #samSites do
 			local samSite = samSites[j]
 			local radars = samSite:getRadars()
@@ -3430,7 +4336,7 @@ function SkynetIADSJammer:hasLineOfSightToRadar(radar)
 	local radarPos = radar:getPosition().p
 	--lift the radar 30 meters off the ground, some 3d models are dug in to the ground, creating issues in calculating LOS
 	radarPos.y = radarPos.y + 30
-	return land.isVisible(radarPos, self.emitter:getPosition().p)
+	return land.isVisible(radarPos, self.emitter:getPosition().p) 
 end
 
 function SkynetIADSJammer:masterArmSafe()
@@ -3459,6 +4365,7 @@ function SkynetIADSJammer:removeRadioMenu()
 end
 
 end
+
 do
 
 SkynetIADSSAMSearchRadar = {}
@@ -3544,6 +4451,7 @@ end
 
 end
 
+
 do
 
 SkynetIADSSamSite = {}
@@ -3561,11 +4469,11 @@ function SkynetIADSSamSite:create(samGroup, iads)
 	sam.goLiveConstraints = {}
 	sam.actMobile = false
 	sam.mobilePhase = SkynetIADSSamSite.MOBILE_PHASE_HIDE
-	sam.mobilePhaseBeginTime = 0 -- timestamp for when mobilePhase was changed
-	sam.mobileSiteZone = nil -- current site we are moving towards, set when phase changes to SCOOT
-	sam.mobileScootZones = nil -- pre defined nice spots to select, may be nil
+	sam.mobilePhaseBeginTime = 0
+	sam.mobileSiteZone = nil
+	sam.mobileScootZones = nil
 	sam.mobilePhaseEvaluateTaskID = nil
-	sam.mobilePhaseEmissionTimeMax = 60*3     -- max time from going live until packing up and relocating
+	sam.mobilePhaseEmissionTimeMax = 60*3
 	sam.mobileScootDistanceMin = 1000
 	sam.mobileScootDistanceMax = 2000
 	return sam
@@ -3598,6 +4506,20 @@ function SkynetIADSAbstractRadarElement:getGoLiveConstraints()
 	return self.goLiveConstraints
 end
 
+function SkynetIADSAbstractRadarElement:removeGoLiveConstraint(constraintName)
+	local constraints = {}
+	for cName, constraint in pairs(self.goLiveConstraints) do
+		if cName ~= constraintName then
+			constraints[cName] = constraint
+		end
+	end
+	self.goLiveConstraints = constraints
+end
+
+function SkynetIADSAbstractRadarElement:getGoLiveConstraints()
+	return self.goLiveConstraints
+end
+
 function SkynetIADSSamSite:isDestroyed()
 	local isDestroyed = true
 	for i = 1, #self.launchers do
@@ -3612,7 +4534,7 @@ function SkynetIADSSamSite:isDestroyed()
 		if radar:isExist() == true then
 			isDestroyed = false
 		end
-	end
+	end	
 	return isDestroyed
 end
 
@@ -3632,9 +4554,13 @@ function SkynetIADSSamSite:informOfContact(contact)
 		self:goLive()
 		self.targetsInRange = true
 
-		--this way we make all units aware of the first contact that triggered this SAM site
-		for i, unit in pairs(self:getDCSRepresentation():getUnits()) do
-			unit:getController():knowTarget(contact:getDCSRepresentation())
+		local grp = self:getDCSRepresentation()
+		if grp and grp:isExist() then
+			for i, unit in pairs(grp:getUnits()) do
+				if unit and unit:isExist() then
+					unit:getController():knowTarget(contact:getDCSRepresentation())
+				end
+			end
 		end
 	end
 end
@@ -3653,7 +4579,6 @@ function SkynetIADSSamSite:setActMobile(enable, emissionTimeMax, scootDistanceMi
 		self.actMobile = true
 		self.mobilePhaseEvaluateTaskID = mist.scheduleFunction(SkynetIADSSamSite.evaluateMobilePhase,{self},1, 5)
 	elseif self.actMobile and not enable then
-		--TODO: implement this
 		self.actMobile = false
 	end
 	return self
@@ -3694,10 +4619,9 @@ function SkynetIADSSamSite:relocateNow(newSiteZone)
 
 	local mistZone = {}
 	mistZone.point = self.mobileSiteZone.point
-	mistZone.radius = 1 --move dead center
+	mistZone.radius = 1
 	mist.groupToRandomZone(self:getDCSRepresentation(), mistZone, formation, nil, 80, ignoreRoads)
 
-	--have mobile point defences follow, if possible
 	for i = 1, #self.pointDefences do
 		if self.pointDefences[i]:getActMobile() then
 			self.pointDefences[i]:relocateNow(newSiteZone)
@@ -3707,7 +4631,7 @@ end
 
 function SkynetIADSSamSite:selectNewLocation()
 	local newZone
-	if self.mobileScootZones == nil then --no pre-defined zones found, pick arbitrary direction, prefer to be on road
+	if self.mobileScootZones == nil then
 		local currentPosition = mist.getLeadPos(self:getDCSRepresentation())
 		local vec2Rand
 
@@ -3733,9 +4657,7 @@ function SkynetIADSSamSite:selectNewLocation()
 		newZone = {}
 		newZone.radius = 50
 		newZone.point = {x = vec2Rand.x, y = land.getHeight(vec2Rand), z = vec2Rand.y}
-	else -- use pre-defined zones
-		--TODO: keep track of hot spots
-		--TODO: coordinate within battalion
+	else
 		local currentPosition = mist.getLeadPos(self:getDCSRepresentation())
 		for i = 1, 10 do
 			newZone = mist.DBs.zonesByName[self.mobileScootZones[math.random(1, #self.mobileScootZones)]]
@@ -3750,7 +4672,6 @@ function SkynetIADSSamSite:selectNewLocation()
 end
 
 function SkynetIADSSamSite.evaluateMobilePhase(self)
-	-- check if our mission is over
 	if self:isDestroyed() then
 		if self.mobilePhaseEvaluateTaskID ~= nil then
 			mist.removeFunction(self.mobilePhaseEvaluateTaskID)
@@ -3760,7 +4681,6 @@ function SkynetIADSSamSite.evaluateMobilePhase(self)
 	end
 
 	if self.mobilePhase == SkynetIADSSamSite.MOBILE_PHASE_HIDE and self.goLiveTime > 0 then
-		--emission has begun, entering shooting phase
 		self.mobilePhase = SkynetIADSSamSite.MOBILE_PHASE_SHOOT
 		self.mobilePhaseBeginTime = self.goLiveTime
 		if self.mobilePhaseEvaluateTaskID ~= nil then
@@ -3768,14 +4688,10 @@ function SkynetIADSSamSite.evaluateMobilePhase(self)
 		end
 		self.mobilePhaseEvaluateTaskID = mist.scheduleFunction(SkynetIADSSamSite.evaluateMobilePhase,{self},self.mobilePhaseBeginTime + self.mobilePhaseEmissionTimeMax,5)
 	elseif self.mobilePhase == SkynetIADSSamSite.MOBILE_PHASE_SHOOT and not self:hasMissilesInFlight() and not self:getIsAPointDefence() and self:getAutonomousState() == false then
-		--find a new location
 		self:relocateNow(self:selectNewLocation())
 	elseif self.mobilePhase == SkynetIADSSamSite.MOBILE_PHASE_SCOOT then
-		--check if we are close enough to our destination
-		--TODO: better check
 		if mist.utils.get2DDist(mist.getLeadPos(self:getDCSRepresentation()), self.mobileSiteZone.point) < self.mobileSiteZone.radius
-		or (self:getAutonomousState() == true and self:getAutonomousBehaviour() == SkynetIADSAbstractRadarElement.AUTONOMOUS_STATE_DCS_AI) then --FIXME: maybe make DCS_AI Autonomous keep on moving to intended spot?
-			--close enough, setup and wait
+		or (self:getAutonomousState() == true and self:getAutonomousBehaviour() == SkynetIADSAbstractRadarElement.AUTONOMOUS_STATE_DCS_AI) then
 			self.mobilePhase = SkynetIADSSamSite.MOBILE_PHASE_HIDE
 			self.mobilePhaseBeginTime = timer.getTime()
 			self.goLiveTime = 0
@@ -3785,7 +4701,6 @@ function SkynetIADSSamSite.evaluateMobilePhase(self)
 				self:getController():setOption(AI.Option.Air.id.ROE, AI.Option.Air.val.ROE.WEAPON_FREE)
 			end
 
-			--update radar association
 			for i=1, #self.parentRadars do
 				for c=1, #self.parentRadars[i].childRadars do
 					if self.parentRadars[i].childRadars[c] == self then
@@ -3803,6 +4718,7 @@ function SkynetIADSSamSite.evaluateMobilePhase(self)
 end
 
 end
+
 do
 
 SkynetIADSSAMTrackingRadar = {}
@@ -3816,6 +4732,7 @@ function SkynetIADSSAMTrackingRadar:create(unit)
 end
 
 end
+
 do
 
 SkynetIADSSAMLauncher = {}
@@ -3839,7 +4756,7 @@ function SkynetIADSSAMLauncher:setupRangeData()
 		--data becomes nil, when all missiles are fired
 		if data then
 			for i = 1, #data do
-				local ammo = data[i]
+				local ammo = data[i]		
 				--we ignore checks on radar guidance types, since we are not interested in how exactly the missile is guided by the SAM site.
 				if ammo.desc.category == Weapon.Category.MISSILE then
 					--TODO: see what the difference is between Max and Min values, SA-3 has higher Min value than Max?, most likely it has to do with the box parameters supplied by launcher
@@ -3906,7 +4823,7 @@ end
 function SkynetIADSSAMLauncher:isWithinFiringHeight(target)
 	-- if no max firing height is set (radar quided AAA) then we use the vertical range, bit of a hack but probably ok for AAA
 	if self:getMaximumFiringAltitude() > 0 then
-		return self:getMaximumFiringAltitude() >= self:getHeight(target)
+		return self:getMaximumFiringAltitude() >= self:getHeight(target) 
 	else
 		return self:getRange() >= self:getHeight(target)
 	end
@@ -3950,6 +4867,7 @@ SA-2 Launcher:
     }
 }
 --]]
+
 do
 
 SkynetIADSHARMDetection = {}
@@ -3973,7 +4891,7 @@ end
 function SkynetIADSHARMDetection:evaluateContacts()
 	self:cleanAgedContacts()
 	for i = 1, #self.contacts do
-		local contact = self.contacts[i]
+		local contact = self.contacts[i]	
 		local groundSpeed  = contact:getGroundSpeedInKnots(0)
 		--if a contact has only been hit by a radar once it's speed is 0
 		if groundSpeed == 0 then
@@ -3998,14 +4916,14 @@ function SkynetIADSHARMDetection:evaluateContacts()
 				end
 			end
 		end
-
+		
 		if ( #simpleAltitudeProfile > 2 and contact:isIdentifiedAsHARM() ) then
 			contact:setHARMState(SkynetIADSContact.HARM_UNKNOWN)
 			if (self.iads:getDebugSettings().harmDefence ) then
 				self.iads:printOutputToLog("CORRECTING HARM STATE: CONTACT IS NOT A HARM: "..contact:getName())
 			end
 		end
-
+		
 		if ( contact:isIdentifiedAsHARM() ) then
 			self:informRadarsOfHARM(contact)
 		end
@@ -4023,37 +4941,37 @@ function SkynetIADSHARMDetection:cleanAgedContacts()
 end
 
 function SkynetIADSHARMDetection:getNewRadarsThatHaveDetectedContact(contact)
-	local newRadars = contact:getAbstractRadarElementsDetected()
-	local radars = self.contactRadarsEvaluated[contact]
-	if radars then
-		newRadars = {}
-		local contactRadars = contact:getAbstractRadarElementsDetected()
-		for i = 1, #contactRadars do
-			local contactRadar = contactRadars[i]
-			local newRadar = self:isElementInTable(radars, contactRadar)
-			if newRadar ~= nil then
-				table.insert(newRadars, newRadar)
-			end
+	local radarsFromContact = contact:getAbstractRadarElementsDetected()
+	local evaluatedRadars = self.contactRadarsEvaluated[contact]
+	local newRadars = {}
+	if evaluatedRadars == nil then
+		evaluatedRadars = {}
+		self.contactRadarsEvaluated[contact] = evaluatedRadars
+	end
+	for i = 1, #radarsFromContact do
+		local contactRadar = radarsFromContact[i]
+		if self:isElementInTable(evaluatedRadars, contactRadar) == false then
+			table.insert(evaluatedRadars, contactRadar)
+			table.insert(newRadars, contactRadar)
 		end
 	end
-	self.contactRadarsEvaluated[contact] = contact:getAbstractRadarElementsDetected()
 	return newRadars
 end
 
 function SkynetIADSHARMDetection:isElementInTable(tbl, element)
 	for i = 1, #tbl do
-		tblElement = tbl[i]
+		local tblElement = tbl[i]
 		if tblElement == element then
-			return nil
+			return true
 		end
 	end
-	return element
+	return false
 end
 
 function SkynetIADSHARMDetection:informRadarsOfHARM(contact)
 	local samSites = self.iads:getUsableSAMSites()
 	self:updateRadarsOfSites(samSites, contact)
-
+	
 	local ewRadars = self.iads:getUsableEarlyWarningRadars()
 	self:updateRadarsOfSites(ewRadars, contact)
 end
@@ -4079,11 +4997,13 @@ function SkynetIADSHARMDetection:getDetectionProbability(radars)
 			detectionChance = detection
 		else
 			detectionChance = detectionChance + (detection * (missChance / 100))
-		end
+		end	
 		missChance = 100 - detection
 	end
 	return detectionChance
 end
 
 end
+
+
 

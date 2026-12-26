@@ -8,7 +8,7 @@
   "authors": "Ramius",
   "aircrafts": [
     "Ka-50 Hokum III",
-    "An-26B",    
+    "An-26B",
     "Su-25 Frogfoot",
     "MiG-29A Fulcrum-A",
     "[CH] Ka-52",
@@ -32,7 +32,7 @@
     "Su-30SM Flanker-H",
     "Su-35S Flanker-M (A-G)",
     "Su-35S Flanker-M",
-    "Mi-8MTV2 Hip",    
+    "Mi-8MTV2 Hip",
     "Tu-95MS Bear-H",
     "Su-25T Frogfoot"
   ],
@@ -43,7 +43,7 @@
     "IL-78M"
   ],
   "frontline_units": [
-    "BTR-80",    
+    "BTR-80",
     "SA-19 Grison (2K22 Tunguska)",
     "BMP-2",
     "BMP-3",
@@ -53,7 +53,7 @@
     "T-72B3 model 2011",
     "BRDM-2",
     "[CH] Tigr-M",
-    "ZSU-23-4 Shilka"           
+    "ZSU-23-4 Shilka"
   ],
   "artillery_units": [
     "BM-30 Smerch (9M55K Cluster Rockets)",
@@ -83,8 +83,12 @@
     "SA-10/S-300PS",
     "SA-11",
     "SA-20/S-300PMU-1",
-    "BAL LBASM",    
-    "SA-17"
+    "BAL LBASM",
+    "SA-17",
+    "SA-21/S-400",
+    "SA-23B/S-300V4",
+    "Pantsir-SM SHORAD",
+    "SA-10A/S-300PT"
   ],
   "air_defense_units": [
     "SAM SA-8 Osa \"Gecko\" TEL",
@@ -97,8 +101,13 @@
     "SA-15 Tor",
     "EWR 1L13",
     "SA-19 Grison (2K22 Tunguska)",
-    "SAM SA-22 Pantsir-S1 \"Greyhound\" [CH]",    
-    "AAA ZU-23 Emplacement"
+    "SAM SA-22 Pantsir-S1 \"Greyhound\" [CH]",
+    "AAA ZU-23 Emplacement",
+    "SAM SA-22 Pantsir-SM",
+    "EWR 1L119 Nebo-SVU",
+    "EWR 55G6U Nebo-U",
+    "EWR P-37 Bar Lock",
+    "EWR Generic radar tower"
   ],
   "naval_units": [
     "Project 22160 Patrol Ship with Tor M2KM [CH]",

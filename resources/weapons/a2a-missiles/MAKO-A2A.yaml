@@ -1,0 +1,5 @@
+name: Mako A2A
+year: 2025
+fallback: AIM-120C
+clsids:
+  - "{MAKO_A2A_C}"   # Mako Multi-Mission Hypersonic Missile - Active Radar AAM (F-22A)

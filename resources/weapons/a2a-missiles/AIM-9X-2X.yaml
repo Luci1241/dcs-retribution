@@ -3,3 +3,4 @@ year: 2003
 fallback: 2xAIM-9M
 clsids:
   - "LAU-115_2*LAU-127_AIM-9X"
+  - "{LAU_115_2xAIM9X-II}"   # 2x AIM9X-BLKII Sidewinder IR AAM (F-22A)

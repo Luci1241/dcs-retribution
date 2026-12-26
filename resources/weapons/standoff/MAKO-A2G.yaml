@@ -1,0 +1,6 @@
+name: Mako A2G
+type: ARM
+year: 2025
+fallback: AGM-88C HARM
+clsids:
+  - "{MAKO_A2G_C}"   # Mako Multi-Mission Hypersonic Missile - Anti Radiation (F-22A)
