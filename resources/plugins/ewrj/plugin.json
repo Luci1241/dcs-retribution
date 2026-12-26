@@ -1,62 +1,82 @@
 {
-    "nameInUI": "EW Jammer Scipt 2.0",
+    "nameInUI": "EW Jammer (SOMON 3.7)",
     "defaultValue": false,
     "specificOptions": [
         {
             "nameInUI": "Require ECM pod",
             "mnemonic": "ecm_required",
             "defaultValue": true
-        },    
+        },
         {
             "nameInUI": "Enable AI Jammers",
             "mnemonic": "ai_jammer_enabled",
             "defaultValue": false
         },
         {
-            "nameInUI": "Offensive Jammer Strength Multipler",
+            "nameInUI": "Offensive Jammer Strength Multiplier",
             "mnemonic": "OFFENSIVE_POWER",
             "minimumValue": 0.0,
             "maximumValue": 5.0,
             "defaultValue": 1.0
         },
         {
-            "nameInUI": "Defensive Jammer Strength Multipler",
+            "nameInUI": "Defensive Jammer Strength Multiplier",
             "mnemonic": "DEFENSIVE_POWER",
             "minimumValue": 0.0,
             "maximumValue": 5.0,
             "defaultValue": 1.0
         },
         {
-            "nameInUI": "Missile Specific Jamming Multipler",
+            "nameInUI": "Missile Specific Jamming Multiplier",
             "mnemonic": "MISSILE_JAM_SCALE",
             "minimumValue": 0.0,
             "maximumValue": 5.0,
-            "defaultValue": 0.6
+            "defaultValue": 1.0
         },
         {
-            "nameInUI": "DEBUG",
+            "nameInUI": "Enable MALD / TALD Decoy Swarm Suppression",
+            "mnemonic": "mald_enabled",
+            "defaultValue": true
+        },
+        {
+            "nameInUI": "Skynet Safe Mode (Skip ROE Writes)",
+            "mnemonic": "skynet_safe_mode",
+            "defaultValue": false
+        },
+        {
+            "nameInUI": "Enable SAM Point Defense Intercept Rolls",
+            "mnemonic": "point_defense_enabled",
+            "defaultValue": false
+        },
+        {
+            "nameInUI": "Enable Enemy Ground Radio Jammers (EWGPS_)",
+            "mnemonic": "enemy_jammer_enabled",
+            "defaultValue": false
+        },
+        {
+            "nameInUI": "Enable GPS Weapon Deviation (Requires EWGPS_)",
+            "mnemonic": "gps_jam_enabled",
+            "defaultValue": false
+        },
+        {
+            "nameInUI": "Enable MALD Discrimination (Requires EWGPS_)",
+            "mnemonic": "mald_counter_enabled",
+            "defaultValue": false
+        },
+        {
+            "nameInUI": "Show Periodic ECM Status HUD",
+            "mnemonic": "ecm_status_hud",
+            "defaultValue": false
+        },
+        {
+            "nameInUI": "DEBUG (On-Screen & Shot Log)",
             "mnemonic": "DEBUG",
-            "defaultValue": false
-        },
-        {
-            "nameInUI": "DEBUG - Offensive",
-            "mnemonic": "DEBUG_OFFENSIVE",
-            "defaultValue": false
-        },
-        {
-            "nameInUI": "DEBUG - Defensive",
-            "mnemonic": "DEBUG_DEFENSIVE",
-            "defaultValue": false
-        },
-        {
-            "nameInUI": "DEBUG - Advanced (Radar Lists)",
-            "mnemonic": "DEBUG_ADVANCED",
             "defaultValue": false
         }
     ],
     "scriptsWorkOrders": [
         {
-            "file": "EW script 2.1.lua",
+            "file": "Somon_EW_Jamming_AI.lua",
             "mnemonic": "ewrj"
         }
     ],

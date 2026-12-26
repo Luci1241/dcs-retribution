@@ -43,7 +43,7 @@ class SplitPointBuilder(PydcsWaypointBuilder):
             )
             waypoint.tasks.append(script)
 
-        elif self.flight.flight_type in [
+        if self.flight.flight_type in [
             FlightType.SEAD_SWEEP,
             FlightType.SEAD,
             FlightType.SEAD_ESCORT,

@@ -10,6 +10,7 @@ manufacturer: Lockheed Martin
 origin: USA
 price: 40
 role: Stealth Air-Superiority Fighter
+has_built_in_ecm: true
 variants:
   F-22A Raptor: {}
 radios:

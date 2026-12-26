@@ -14,8 +14,10 @@ from game.ato.flightwaypointtype import FlightWaypointType
 from game.ato.starttype import StartType
 from game.ato.traveltime import GroundSpeed
 from game.data.weapons import WeaponType
+from game.missiongenerator.aircraft.ewrj import member_ew_capabilities
 from game.missiongenerator.missiondata import MissionData
 from game.theater import MissionTarget, TheaterUnit, OffMapSpawn
+from game.utils import escape_string_for_lua
 
 TARGET_WAYPOINTS = (
     FlightWaypointType.TARGET_GROUP_LOC,
@@ -185,32 +187,39 @@ class PydcsWaypointBuilder:
     def defensive_jamming(self, waypoint: MovingPoint, action: str) -> None:
         # Explodes incoming missiles within the jamming bubble through the EW-Jamming script
         settings = self.flight.coalition.game.settings
-        ecm_required = settings.plugin_option("ewrj.ecm_required")
+        ecm_required = bool(settings.plugin_option("ewrj.ecm_required"))
         for unit, member in zip(self.group.units, self.flight.iter_members()):
-            has_jammer = member.loadout.has_weapon_of_type(
-                WeaponType.JAMMER
-            ) or member.loadout.has_weapon_of_type(WeaponType.OFFENSIVE_JAMMER)
-            built_in_jammer = (
-                self.flight.squadron.aircraft.has_built_in_ecm
-                or self.flight.squadron.aircraft.has_built_in_jamming
+            can_defensive, _, pod_profile = member_ew_capabilities(
+                self.flight, member, ecm_required
             )
-            if ecm_required and not (has_jammer or built_in_jammer):
+            if not can_defensive:
                 continue
             if not member.is_player:
-                script_content = f'{action}IAdefjamming("{unit.name}")'
+                escaped_name = escape_string_for_lua(unit.name)
+                if action == "start":
+                    script_content = (
+                        f'startIAdefjamming("{escaped_name}", "{pod_profile}")'
+                    )
+                else:
+                    script_content = f'{action}IAdefjamming("{escaped_name}")'
                 jamming_script = RunScript(script_content)
                 waypoint.tasks.append(jamming_script)
 
     def offensive_jamming(self, waypoint: MovingPoint, action: str) -> None:
         # Silences enemy radars through the EW-Jamming script
         settings = self.flight.coalition.game.settings
-        ecm_required = settings.plugin_option("ewrj.ecm_required")
+        ecm_required = bool(settings.plugin_option("ewrj.ecm_required"))
         for unit, member in zip(self.group.units, self.flight.iter_members()):
-            has_jammer = member.loadout.has_weapon_of_type(WeaponType.OFFENSIVE_JAMMER)
-            built_in_jammer = self.flight.squadron.aircraft.has_built_in_jamming
-            if ecm_required and not (has_jammer or built_in_jammer):
+            _, can_offensive, pod_profile = member_ew_capabilities(
+                self.flight, member, ecm_required
+            )
+            if not can_offensive:
                 continue
             if not member.is_player:
-                script_content = f'{action}EWjamm("{unit.name}")'
+                escaped_name = escape_string_for_lua(unit.name)
+                if action == "start":
+                    script_content = f'startEWjamm("{escaped_name}", "{pod_profile}")'
+                else:
+                    script_content = f'{action}EWjamm("{escaped_name}")'
                 stop_jamming_script = RunScript(script_content)
                 waypoint.tasks.append(stop_jamming_script)

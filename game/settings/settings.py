@@ -1592,12 +1592,32 @@ class Settings:
         new_state.update(self.deserialize_state_dict(state))
         self.__dict__.update(new_state)
         removed_prefixes = ("ewrs", "dismounts")
+        legacy_ewrj_keys = {
+            "ewrj.DEBUG_OFFENSIVE",
+            "ewrj.DEBUG_DEFENSIVE",
+            "ewrj.DEBUG_ADVANCED",
+        }
+        had_legacy_ewrj = any(k in self.plugins for k in legacy_ewrj_keys)
+        had_sd347_key = "splashdamage3.track_groundunitordnance" in self.plugins
         self.plugins = {
             k: v
             for k, v in self.plugins.items()
             if k not in removed_prefixes
+            and k not in legacy_ewrj_keys
             and not any(k.startswith(f"{prefix}.") for prefix in removed_prefixes)
         }
+        if had_legacy_ewrj and self.plugins.get("ewrj.MISSILE_JAM_SCALE") == 0.6:
+            self.set_plugin_option("ewrj.MISSILE_JAM_SCALE", 1.0)
+        if not had_sd347_key:
+            legacy_overall: Any = self.plugins.get("splashdamage3.overall_scaling")
+            if (
+                isinstance(legacy_overall, (int, float))
+                and not isinstance(legacy_overall, bool)
+                and legacy_overall < 10
+            ):
+                self.set_plugin_option("splashdamage3.overall_scaling", 100)
+            if self.plugins.get("splashdamage3.ordnance_protection_radius") == 800:
+                self.set_plugin_option("splashdamage3.ordnance_protection_radius", 20)
         from game.plugins import LuaPluginManager
 
         LuaPluginManager().load_settings(self)

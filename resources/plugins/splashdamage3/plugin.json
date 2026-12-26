@@ -1,5 +1,5 @@
 {
-    "nameInUI": "Splash Damage 3.4.2",
+    "nameInUI": "Splash Damage 3.4.7",
     "defaultValue": false,
     "specificOptions": [
         {
@@ -38,7 +38,7 @@
             "defaultValue": true
         },
         {
-            "nameInUI": "Dynamic Blast Radius Multiplier",
+            "nameInUI": "Dynamic Blast Radius Multiplier (%)",
             "mnemonic": "dynamic_blast_radius_modifier",
             "minimumValue": 1,
             "maximumValue": 5000,
@@ -57,11 +57,11 @@
             "defaultValue": 2000
         },
         {
-            "nameInUI": "Overall Scaling Multiplier",
+            "nameInUI": "Overall Scaling Multiplier (%)",
             "mnemonic": "overall_scaling",
-            "minimumValue": 1,
-            "maximumValue": 100,
-            "defaultValue": 3
+            "minimumValue": 10,
+            "maximumValue": 500,
+            "defaultValue": 100
         },
         {
             "nameInUI": "Health Value Units Movements are Disabled (%)",
@@ -128,9 +128,9 @@
         {
             "nameInUI": "Ordnance Protection Radius (m)",
             "mnemonic": "ordnance_protection_radius",
-            "minimumValue": 100,
+            "minimumValue": 10,
             "maximumValue": 2000,
-            "defaultValue": 800
+            "defaultValue": 20
         },
         {
             "nameInUI": "Detect Ordnance Destroyed by Large Explosions",
@@ -169,6 +169,11 @@
             "defaultValue": 4
         },
         {
+            "nameInUI": "Enable Ground/Ship Ordnance Tracking",
+            "mnemonic": "track_groundunitordnance",
+            "defaultValue": true
+        },
+        {
             "nameInUI": "Ground Unit Ordnance Explosion Damage Multiplier",
             "mnemonic": "groundunitordnance_damage_modifier",
             "minimumValue": 1,
@@ -181,6 +186,33 @@
             "minimumValue": 1,
             "maximumValue": 100,
             "defaultValue": 4
+        },
+        {
+            "nameInUI": "Enable Pre-Explosion AGL Gate",
+            "mnemonic": "track_pre_explosion_agl_gate",
+            "defaultValue": true
+        },
+        {
+            "nameInUI": "Pre-Explosion AGL Gate Limit (m)",
+            "mnemonic": "track_pre_explosion_agl_limit",
+            "minimumValue": 100,
+            "maximumValue": 10000,
+            "defaultValue": 1000
+        },
+        {
+            "nameInUI": "Enable Continuous Napalm Damage",
+            "mnemonic": "napalm_continuousdamage_enable",
+            "defaultValue": false
+        },
+        {
+            "nameInUI": "Enable Cookoff Final Explosion",
+            "mnemonic": "cookoff_final_explosion_enabled",
+            "defaultValue": false
+        },
+        {
+            "nameInUI": "Track Only Player Weapons",
+            "mnemonic": "only_players_weapons",
+            "defaultValue": false
         },
         {
             "nameInUI": "Critical Component Damage (Single Hit Failure)",
@@ -204,11 +236,10 @@
     ],
     "scriptsWorkOrders": [
         {
-            "file": "Splash_Damage_3.4.2_Standard_Retribution.lua",
+            "file": "Splash_Damage_3.4.7_Standard_Retribution.lua",
             "mnemonic": "splashdamage3"
         }
     ],
-    
     "configurationWorkOrders": [
         {
             "file": "sd3-config.lua",
