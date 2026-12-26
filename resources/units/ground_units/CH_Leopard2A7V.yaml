@@ -1,0 +1,9 @@
+class: Tank
+description: The Leopard 2A7V is a modernized variant of the Bundeswehr's main battle tank with upgraded armor, fire control, and 120 mm L/55A1 smoothbore gun.
+introduced: 2019
+manufacturer: Krauss-Maffei Wegmann
+origin: Germany
+price: 26
+role: Main Battle Tank
+variants:
+  "[CH] Leopard 2A7V MBT": null

@@ -1,0 +1,9 @@
+class: Recon
+description: The Wiesel 1A4 is a compact, air-transportable armored weapons carrier armed with a 20 mm Rh-202 autocannon for airborne reconnaissance and fire support.
+introduced: 1990
+manufacturer: Rheinmetall
+origin: Germany
+price: 10
+role: Armored Weapons Carrier
+variants:
+  "[CH] Wiesel 1A4 AWC": null

@@ -1,0 +1,9 @@
+class: AAA
+description: Skynex HX is a truck-mounted Rheinmetall 35 mm Revolver Gun Mk3 air defense system firing AHEAD airburst munitions with an integrated X-band AESA radar.
+introduced: 2023
+manufacturer: Rheinmetall Air Defence
+origin: Germany
+price: 22
+role: Self-Propelled Anti-Aircraft Gun
+variants:
+  "[CH] Skynex HX SPAAG": null

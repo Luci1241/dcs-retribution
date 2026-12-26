@@ -1,0 +1,9 @@
+class: IFV
+description: The Marder 1A5 is an upgraded German infantry fighting vehicle with improved mine protection, a 20 mm autocannon, and MILAN ER anti-tank missiles.
+introduced: 2002
+manufacturer: Rheinmetall Landsysteme
+origin: Germany
+price: 15
+role: Infantry Fighting Vehicle
+variants:
+  "[CH] Marder 1A5 IFV": null

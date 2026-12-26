@@ -1,0 +1,8 @@
+name: Skyshield C-RAM
+tasks:
+  - AAA
+units:
+  - "[CH] Skyshield C-RAM STR"
+  - "[CH] Skyshield C-RAM Gun"
+layouts:
+  - AAA Site

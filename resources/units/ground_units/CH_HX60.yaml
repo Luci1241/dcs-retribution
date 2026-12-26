@@ -1,0 +1,9 @@
+class: Logistics
+description: The Rheinmetall MAN HX60 is a tactical 4x4 military cargo truck used for Bundeswehr logistics support.
+introduced: 2007
+manufacturer: Rheinmetall MAN Military Vehicles
+origin: Germany
+price: 1
+role: Transport Truck
+variants:
+  "[CH] HX60 Truck": null

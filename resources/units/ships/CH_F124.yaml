@@ -1,0 +1,9 @@
+class: Frigate
+description: The Sachsen-class (F124) is a German Navy air-defense frigate equipped with the SMART-L long-range radar and Mk 41 VLS launching SM-2MR IIIA and ESSM missiles.
+introduced: 2004
+manufacturer: ARGE F124
+origin: Germany
+price: 0
+role: Guided Missile Frigate
+variants:
+  "[CH] F124 Sachsen Frigate": null

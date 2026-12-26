@@ -355,6 +355,8 @@ class Migrator:
                 try_set_attr(c.faction.mod_settings, "ch_aim174b", False)
                 try_set_attr(c.faction.mod_settings, "f16v_pobit", False)
                 try_set_attr(c.faction.mod_settings, "high_digit_sams_ultimate", False)
+                try_set_attr(c.faction.mod_settings, "germanymilitaryassetspack", False)
+                try_set_attr(c.faction.mod_settings, "turkeymilitaryassetspack", False)
             if isinstance(c.faction.country, str):
                 c.faction.country = countries_by_name[c.faction.country]()
             if getattr(c.faction, "aircraft", None) and isinstance(

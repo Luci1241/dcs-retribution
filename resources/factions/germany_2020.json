@@ -1,0 +1,97 @@
+{
+  "country": "Germany",
+  "name": "Germany 2020",
+  "authors": "Custom faction",
+  "description": "<p>Modern Bundeswehr (2020s) intended for use with Currenthill's Germany Military Assets Pack (1.5.0). Includes vanilla fallbacks when the mod is disabled.</p>",
+  "locales": [
+    "de_DE"
+  ],
+  "aircrafts": [
+    "A400M Atlas",
+    "C-130",
+    "C-130J-30",
+    "C-130J-30 Super Hercules",
+    "CH-47F Block I",
+    "F-4E-45MC Phantom II",
+    "F-4F Phantom II",
+    "SA 342L Gazelle",
+    "SA 342M Gazelle",
+    "Tornado IDS",
+    "UH-1D Iroquois",
+    "UH-1H Iroquois"
+  ],
+  "awacs": [
+    "E-3A"
+  ],
+  "tankers": [
+    "KC-130",
+    "KC-135 Stratotanker",
+    "KC-135 Stratotanker MPRS"
+  ],
+  "frontline_units": [
+    "Flakpanzer Gepard",
+    "Leopard 2A4",
+    "Leopard 2A5",
+    "Marder 1A3",
+    "TPz Fuchs",
+    "[CH] Boxer AFV",
+    "[CH] Boxer IFV",
+    "[CH] Boxer SPAAGM",
+    "[CH] Eagle IV MRAP",
+    "[CH] Leopard 2A7V MBT",
+    "[CH] Marder 1A5 IFV",
+    "[CH] Puma A1 IFV",
+    "[CH] Wiesel 1A4 AWC",
+    "[CH] Wiesel 2 Ozelot VSHORAD"
+  ],
+  "artillery_units": [
+    "M109A6 Paladin",
+    "M270 Multiple Launch Rocket System",
+    "[CH] PzH 2000 SPG M1711",
+    "[CH] PzH 2000 SPG M982 Excalibur"
+  ],
+  "logistics_units": [
+    "Truck M818 6x6",
+    "[CH] HX60 Truck",
+    "[CH] HX77 Truck",
+    "[CH] HX81 Tank Transporter",
+    "[CH] HX81 Tractor",
+    "[CH] Zetros 6x6 Truck"
+  ],
+  "infantry_units": [
+    "Infantry M249",
+    "Infantry M4",
+    "MANPADS Stinger",
+    "Mortar 2B11 120mm"
+  ],
+  "preset_groups": [
+    "IRIS-T SLM",
+    "MIM-104 Patriot (KAT1)",
+    "Patriot",
+    "Roland",
+    "Skyshield C-RAM"
+  ],
+  "naval_units": [
+    "CG Ticonderoga",
+    "FAC La Combattante IIa",
+    "FFG Oliver Hazard Perry",
+    "[CH] F124 Sachsen Frigate"
+  ],
+  "missiles": [],
+  "air_defense_units": [
+    "EWR AN/FPS-117 Radar",
+    "Flakpanzer Gepard",
+    "[CH] Boxer SPAAGM",
+    "[CH] FlaRakRad SHORAD",
+    "[CH] Skynex HX SPAAG",
+    "[CH] Wiesel 2 Ozelot VSHORAD"
+  ],
+  "requirements": {
+    "CurrentHill Germany Military Assets Pack (1.5.0)": "https://www.currenthill.com/germany"
+  },
+  "carrier_names": [],
+  "helicopter_carrier_names": [],
+  "has_jtac": true,
+  "jtac_unit": "MQ-9 Reaper",
+  "unrestricted_satnav": true
+}

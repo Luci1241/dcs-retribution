@@ -1,0 +1,11 @@
+name: MIM-104 Patriot (KAT1)
+tasks:
+  - LORAD
+units:
+  - "[CH] MIM-104 AN/MPQ-53 STR (KAT1)"
+  - "[CH] MIM-104 M901 PAC-2 GEM LN (KAT1)"
+  - "[CH] MIM-104 ECS (HX)"
+  - "[CH] MIM-104 EPP (HX)"
+  - "[CH] HX77 Truck"
+layouts:
+  - MIM-104 Patriot Battery

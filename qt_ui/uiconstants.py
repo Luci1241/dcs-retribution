@@ -277,6 +277,7 @@ def load_aircraft_icons():
     AIRCRAFT_ICONS.alias("F-14A-135-GR-Early", "F-14A-135-GR")
     AIRCRAFT_ICONS.alias("F-14A-95-GR", "F-14A-135-GR")
     AIRCRAFT_ICONS.alias("F-14BU", "F-14A-135-GR")
+    AIRCRAFT_ICONS.alias("TB-2 UCAV", "MQ-9 Reaper")
 
 
 def load_vehicle_icons():

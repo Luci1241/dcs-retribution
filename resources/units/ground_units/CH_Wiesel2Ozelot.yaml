@@ -1,0 +1,9 @@
+class: SHORAD
+description: The Wiesel 2 Ozelot (leFlaSys) is a lightweight air-transportable armored air defense vehicle armed with FIM-92E Stinger missiles.
+introduced: 2001
+manufacturer: Rheinmetall / STN Atlas
+origin: Germany
+price: 18
+role: Mobile VSHORAD System
+variants:
+  "[CH] Wiesel 2 Ozelot VSHORAD": null

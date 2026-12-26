@@ -27,6 +27,7 @@ from pydcs_extensions import highdigitsams as hds
 from pydcs_extensions import iranmilitaryassetspack as imap
 from pydcs_extensions import vietnamwarvessels as vwv
 from pydcs_extensions import chinesemilitaryassetspack as cmap
+from pydcs_extensions import germanymilitaryassetspack as gmap
 from pydcs_extensions import russianmilitaryassetspack as rmap
 from pydcs_extensions import swedishmilitaryassetspack as smap
 from pydcs_extensions import ukmilitaryassetspack as ukmap
@@ -47,6 +48,9 @@ TELARS = {
     rmap.CH_S350_50P6_9M96D,
     rmap.CH_S350_50P6_9M100,
     ukmap.CH_SkySabreLN,
+    gmap.CH_BoxerSkyranger,
+    gmap.CH_FlaRakRad,
+    gmap.CH_SkynexHX,
 }
 
 TRACK_RADARS = {
@@ -85,7 +89,9 @@ TRACK_RADARS = {
     usamap.CH_MIM104_ANMPQ65A_HEMTT,
     usamap.CH_MIM104_LTAMDS,
     usamap.CH_MIM104_LTAMDS_HEMTT,
+    usamap.CH_MIM104_ANMPQ53_KAT1,
     usamap.CH_THAAD_ANTPY2,
+    gmap.CH_Skyshield_FCU,
 }
 
 LAUNCHER_TRACKER_PAIRS = {
@@ -210,6 +216,8 @@ LAUNCHER_TRACKER_PAIRS = {
         usamap.CH_MIM104_LTAMDS_HEMTT,
     ),
     usamap.CH_THAAD_M1120: (usamap.CH_THAAD_ANTPY2,),
+    usamap.CH_MIM104_M901_PAC2_KAT1: (usamap.CH_MIM104_ANMPQ53_KAT1,),
+    gmap.CH_Skyshield_Gun: (gmap.CH_Skyshield_FCU,),
 }
 
 UNITS_WITH_RADAR = {
@@ -298,7 +306,12 @@ UNITS_WITH_RADAR = {
     usamap.CH_MIM104_ANMPQ65_HEMTT,
     usamap.CH_MIM104_ANMPQ65A_HEMTT,
     usamap.CH_MIM104_LTAMDS_HEMTT,
+    usamap.CH_MIM104_ANMPQ53_KAT1,
     usamap.CH_THAAD_ANTPY2,
+    gmap.CH_BoxerSkyranger,
+    gmap.CH_FlaRakRad,
+    gmap.CH_SkynexHX,
+    gmap.CH_Skyshield_FCU,
     # Ships
     ALBATROS,
     CVN_71,
@@ -349,4 +362,5 @@ UNITS_WITH_RADAR = {
     usamap.CH_Ticonderoga_CMP,
     ukmap.CH_Type26,
     ukmap.Type45,
+    gmap.CH_F124,
 }

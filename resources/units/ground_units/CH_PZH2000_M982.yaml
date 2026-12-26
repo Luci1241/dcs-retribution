@@ -1,0 +1,9 @@
+class: Artillery
+description: The Panzerhaubitze 2000 (PzH 2000) is a German 155 mm self-propelled howitzer configured with precision-guided M982 Excalibur shells.
+introduced: 2008
+manufacturer: Krauss-Maffei Wegmann / Rheinmetall
+origin: Germany
+price: 26
+role: Self-Propelled Howitzer
+variants:
+  "[CH] PzH 2000 SPG M982 Excalibur": null

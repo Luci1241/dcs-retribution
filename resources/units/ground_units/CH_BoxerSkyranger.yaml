@@ -1,0 +1,9 @@
+class: SHORAD
+description: The Boxer Skyranger 30 is a mobile short-range air defense vehicle combining an AESA radar, a 30 mm Oerlikon KCE revolver gun firing AHEAD ABM rounds, and FIM-92K Stinger missiles.
+introduced: 2024
+manufacturer: Rheinmetall Air Defence
+origin: Germany
+price: 32
+role: Mobile SHORAD SPAAGM
+variants:
+  "[CH] Boxer SPAAGM": null

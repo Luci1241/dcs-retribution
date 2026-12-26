@@ -1,0 +1,9 @@
+class: APC
+description: The Boxer is a German-Dutch multirole armored fighting vehicle featuring modular mission modules for high crew protection and mobility.
+introduced: 2009
+manufacturer: ARTEC GmbH
+origin: Germany
+price: 14
+role: Armored Fighting Vehicle
+variants:
+  "[CH] Boxer AFV": null

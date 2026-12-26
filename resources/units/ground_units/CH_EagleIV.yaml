@@ -1,0 +1,9 @@
+class: Recon
+description: The Mowag Eagle IV is a lightly armored, high-mobility MRAP used by the Bundeswehr for reconnaissance, liaison, and patrol duties.
+introduced: 2008
+manufacturer: Mowag / General Dynamics
+origin: Germany
+price: 10
+role: Armored Reconnaissance Vehicle
+variants:
+  "[CH] Eagle IV MRAP": null

@@ -1,0 +1,9 @@
+class: SHORAD
+description: The FlaRakRad (Flugabwehrraketensystem Roland auf Radfahrzeug) is a truck-mounted German short-range air defense system firing Roland 3 missiles.
+introduced: 1989
+manufacturer: Euromissile
+origin: Germany
+price: 26
+role: Mobile SHORAD SAM
+variants:
+  "[CH] FlaRakRad SHORAD": null

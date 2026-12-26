@@ -1,4 +1,4 @@
-env.info("--- SKYNET VERSION: Luci1241-3.1.0-retribution | BUILD TIME: 26.12.2026 1918Z ---")
+env.info("--- SKYNET VERSION: Luci1241-3.1.0-retribution | BUILD TIME: 26.12.2026 2218Z ---")
 do
 --this file contains the required units per sam type
 samTypesDB = {	
@@ -1160,7 +1160,7 @@ end
 
 
 do
--- this file contains the definitions for the CurrentHill Russian Military Asset Pack: https://www.currenthill.com/russia
+-- this file contains the definitions for the CurrentHill Germany Military Asset Pack: https://www.currenthill.com/germany
 
 samTypesDB['FlaRakRad'] = {
 	['type'] = 'single',
@@ -1200,6 +1200,11 @@ samTypesDB['Skynex SPAAG'] = {
 
 samTypesDB['Wiesel Ozelot'] = {
 	['type'] = 'single',
+	['searchRadar'] = {
+		['CH_Wiesel2Ozelot'] = {
+			['trackingRadar'] = true,
+		},
+	},
 	['launchers'] = {
 		['CH_Wiesel2Ozelot'] = {
 		},
@@ -1214,6 +1219,10 @@ samTypesDB['Wiesel Ozelot'] = {
 
 samTypesDB['Boxer SPAAGM'] = {
 	['type'] = 'single',
+	['searchRadar'] = {
+		['CH_BoxerSkyranger'] = {
+		},
+	},
 	['launchers'] = {
 		['CH_BoxerSkyranger'] = {
 		},
@@ -1221,8 +1230,9 @@ samTypesDB['Boxer SPAAGM'] = {
 	['name'] = {
 		['NATO'] = 'Boxer SPAAGM',
 	},
-	['harm_detection_chance'] = 8,
-	['can_engage_harm'] = false
+	['harm_detection_chance'] = 30,
+	['can_engage_harm'] = true,
+	['fire_on_march'] = true
 	
 }
 

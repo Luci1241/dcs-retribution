@@ -54,7 +54,8 @@
   "missiles": [],
   "air_defense_units": [
     "EWR AN/FPS-117 Radar",
-    "Flakpanzer Gepard"
+    "Flakpanzer Gepard",
+    "[CH] FlaRakRad SHORAD"
   ],
   "requirements": {},
   "carrier_names": [],

@@ -1,0 +1,9 @@
+class: AAA
+description: The Skyshield 35 mm Revolver Gun Mk3 is a stationary C-RAM / point-defense cannon firing AHEAD airburst munitions. Requires a paired Skyshield FCU radar to engage targets in DCS.
+introduced: 2006
+manufacturer: Rheinmetall Air Defence
+origin: Germany
+price: 12
+role: Stationary C-RAM Gun
+variants:
+  "[CH] Skyshield C-RAM Gun": null

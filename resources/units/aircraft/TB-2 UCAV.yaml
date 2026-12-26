@@ -1,0 +1,16 @@
+description: "The Bayraktar TB2 is a Turkish medium-altitude long-endurance unmanned combat aerial vehicle (UCAV) capable of remotely controlled or autonomous flight operations and carrying precision-guided MAM-C and MAM-L laser-guided munitions."
+introduced: 2014
+manufacturer: Baykar
+origin: Turkey
+price: 8
+role: Unmanned Combat Aerial Vehicle
+max_range: 150
+max_group_size: 1
+has_built_in_target_pod: true
+variants:
+  "[CH] TB-2 UCAV": null
+tasks:
+  BAI: 15
+  CAS: 15
+  OCA/Aircraft: 10
+  Strike: 10

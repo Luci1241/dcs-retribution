@@ -1,0 +1,9 @@
+class: Logistics
+description: The Rheinmetall MAN HX77 is a heavy 8x8 tactical logistics truck operated by the Bundeswehr and allied militaries.
+introduced: 2007
+manufacturer: Rheinmetall MAN Military Vehicles
+origin: Germany
+price: 1
+role: Transport Truck
+variants:
+  "[CH] HX77 Truck": null

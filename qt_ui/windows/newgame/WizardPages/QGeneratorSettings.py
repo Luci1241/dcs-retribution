@@ -226,10 +226,14 @@ class GeneratorOptions(QtWidgets.QWizardPage):
         self.registerField("vietnamwarvessels", self.vietnamwarvessels)
         self.chinesemilitaryassetspack = QtWidgets.QCheckBox()
         self.registerField("chinesemilitaryassetspack", self.chinesemilitaryassetspack)
+        self.germanymilitaryassetspack = QtWidgets.QCheckBox()
+        self.registerField("germanymilitaryassetspack", self.germanymilitaryassetspack)
         self.iranmilitaryassetspack = QtWidgets.QCheckBox()
         self.registerField("iranmilitaryassetspack", self.iranmilitaryassetspack)
         self.russianmilitaryassetspack = QtWidgets.QCheckBox()
         self.registerField("russianmilitaryassetspack", self.russianmilitaryassetspack)
+        self.turkeymilitaryassetspack = QtWidgets.QCheckBox()
+        self.registerField("turkeymilitaryassetspack", self.turkeymilitaryassetspack)
         self.usamilitaryassetspack = QtWidgets.QCheckBox()
         self.registerField("usamilitaryassetspack", self.usamilitaryassetspack)
         self.ukmilitaryassetspack = QtWidgets.QCheckBox()
@@ -267,6 +271,10 @@ class GeneratorOptions(QtWidgets.QWizardPage):
                 self.chinesemilitaryassetspack,
             ),
             (
+                "CurrentHill Germany Military Assets pack (1.5.0)",
+                self.germanymilitaryassetspack,
+            ),
+            (
                 "CurrentHill Iran Military Assets pack (2.1.0)",
                 self.iranmilitaryassetspack,
             ),
@@ -277,6 +285,10 @@ class GeneratorOptions(QtWidgets.QWizardPage):
             (
                 "CurrentHill Swedish Military Assets pack (1.10)",
                 self.swedishmilitaryassetspack,
+            ),
+            (
+                "CurrentHill Turkey Military Assets pack (2.0.0)",
+                self.turkeymilitaryassetspack,
             ),
             (
                 "CurrentHill USA Military Assets pack (1.5.0)",
@@ -423,9 +435,15 @@ class GeneratorOptions(QtWidgets.QWizardPage):
         self.chinesemilitaryassetspack.setChecked(
             s.get("chinesemilitaryassetspack", False)
         )
+        self.germanymilitaryassetspack.setChecked(
+            s.get("germanymilitaryassetspack", False)
+        )
         self.iranmilitaryassetspack.setChecked(s.get("iranmilitaryassetspack", False))
         self.russianmilitaryassetspack.setChecked(
             s.get("russianmilitaryassetspack", False)
+        )
+        self.turkeymilitaryassetspack.setChecked(
+            s.get("turkeymilitaryassetspack", False)
         )
         self.usamilitaryassetspack.setChecked(s.get("usamilitaryassetspack", False))
         self.ukmilitaryassetspack.setChecked(s.get("ukmilitaryassetspack", False))

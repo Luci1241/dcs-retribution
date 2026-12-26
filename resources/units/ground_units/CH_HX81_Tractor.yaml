@@ -1,0 +1,9 @@
+class: Logistics
+description: The Rheinmetall MAN HX81 Tractor is the 8x8 prime mover variant of the HX81 heavy equipment transporter.
+introduced: 2013
+manufacturer: Rheinmetall MAN Military Vehicles
+origin: Germany
+price: 1
+role: Heavy Tractor Truck
+variants:
+  "[CH] HX81 Tractor": null

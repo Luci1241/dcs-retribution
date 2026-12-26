@@ -1,0 +1,9 @@
+class: Logistics
+description: The Mercedes-Benz Zetros 6x6 is an off-road heavy utility truck built for military logistics in demanding terrain.
+introduced: 2008
+manufacturer: Mercedes-Benz
+origin: Germany
+price: 1
+role: Transport Truck
+variants:
+  "[CH] Zetros 6x6 Truck": null

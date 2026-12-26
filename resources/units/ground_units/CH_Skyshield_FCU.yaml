@@ -1,0 +1,15 @@
+class: SearchRadar
+description: The Skyshield Fire Control Unit (FCU) provides X-band search and tracking radar coverage for stationary Skyshield 35 mm C-RAM guns.
+introduced: 2006
+manufacturer: Rheinmetall Air Defence
+origin: Germany
+price: 14
+role: C-RAM Search & Track Radar
+variants:
+  "[CH] Skyshield C-RAM STR": null
+skynet_properties:
+  can_engage_harm: true
+  go_live_range_in_percent: 100
+  harm_detection_chance: 28
+  engagement_zone: SkynetIADSAbstractRadarElement.GO_LIVE_WHEN_IN_KILL_ZONE
+  autonomous_behaviour: SkynetIADSAbstractRadarElement.AUTONOMOUS_STATE_DCS_AI

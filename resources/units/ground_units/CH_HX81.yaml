@@ -1,0 +1,9 @@
+class: Logistics
+description: The Rheinmetall MAN HX81 is a heavy 8x8 tank transporter capable of moving main battle tanks such as the Leopard 2.
+introduced: 2013
+manufacturer: Rheinmetall MAN Military Vehicles
+origin: Germany
+price: 1
+role: Tank Transporter
+variants:
+  "[CH] HX81 Tank Transporter": null

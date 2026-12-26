@@ -125,8 +125,10 @@ class ModSettings:
     SWPack: bool = False
     vietnamwarvessels: bool = False
     chinesemilitaryassetspack: bool = False
+    germanymilitaryassetspack: bool = False
     iranmilitaryassetspack: bool = False
     russianmilitaryassetspack: bool = False
+    turkeymilitaryassetspack: bool = False
     usamilitaryassetspack: bool = False
     ukmilitaryassetspack: bool = False
     ukrainemilitaryassetspack: bool = False
@@ -137,6 +139,8 @@ class ModSettings:
         state.setdefault("ch_aim174b", False)
         state.setdefault("f16v_pobit", False)
         state.setdefault("high_digit_sams_ultimate", False)
+        state.setdefault("germanymilitaryassetspack", False)
+        state.setdefault("turkeymilitaryassetspack", False)
         self.__dict__.update(state)
 
 

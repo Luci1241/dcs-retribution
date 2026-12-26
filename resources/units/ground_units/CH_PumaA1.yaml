@@ -1,0 +1,9 @@
+class: IFV
+description: The Puma A1 is the Bundeswehr's modern tracked infantry fighting vehicle equipped with a stabilized 30 mm MK30-2/ABM autocannon and heavy modular armor.
+introduced: 2015
+manufacturer: PSM (KMW / Rheinmetall)
+origin: Germany
+price: 20
+role: Infantry Fighting Vehicle
+variants:
+  "[CH] Puma A1 IFV": null

@@ -45,8 +45,10 @@ from .coldwarassets import *
 from .uh60l import *
 from .vietnamwarvessels import *
 from .chinesemilitaryassetspack import *
+from .germanymilitaryassetspack import *
 from .iranmilitaryassetspack import *
 from .russianmilitaryassetspack import *
+from .turkeymilitaryassetspack import *
 from .usamilitaryassetspack import *
 from .ukmilitaryassetspack import *
 from .ukrainemilitaryassetspack import *

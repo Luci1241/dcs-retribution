@@ -1,0 +1,9 @@
+class: IFV
+description: The Boxer Combat Reconnaissance Vehicle (CRV) pairs the modular Boxer chassis with a 30 mm autocannon turret for reconnaissance and infantry fire support.
+introduced: 2019
+manufacturer: Rheinmetall
+origin: Germany
+price: 18
+role: Infantry Fighting Vehicle
+variants:
+  "[CH] Boxer IFV": null
