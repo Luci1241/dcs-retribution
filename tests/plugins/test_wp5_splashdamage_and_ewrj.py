@@ -219,6 +219,13 @@ def test_splashdamage_347_lua_and_config_wiring() -> None:
     assert opts["only_players_weapons"] is False
     assert lua.eval("#_radio_menus") > 0
 
+    # Ensure airborne low-flying aircraft do not get OCA parked boost and getAGL returns nil on error
+    assert (
+        "if (okAir and not inAir) or (not okAir and agl ~= nil and agl < 2) then"
+        in sd_src
+    )
+    assert "if not okp or not p then return nil end" in sd_src
+
 
 def test_somon_ew_defaults_modded_sams_mako_cache_and_handshake() -> None:
     lua = _make_dcs_lua_env()
@@ -374,13 +381,39 @@ def test_somon_ew_defaults_modded_sams_mako_cache_and_handshake() -> None:
         _handshake_after_dead = _G.JammedLaunchers["RED_SA2"]
         _sam_cache_after_dead = #EWJam.samCache[coalition.side.RED]
 
-        -- Skynet Safe Mode skips ROE & handshake writes
-        EWJam.settings.useSkynetIntegration = true
-        _group_roe_calls["RED_SA2"] = nil
+        -- Re-register and suppress RED_SA2 again, then toggle Skynet Safe Mode mid-mission
         EWJam.refreshSamCache(_now + 100, true)
+        _group_roe_calls["RED_SA2"] = nil
+        EWJam.runOffensiveTick()
+        _roe_before_safe = _group_roe_calls["RED_SA2"]
+        _handshake_before_safe = _G.JammedLaunchers["RED_SA2"] ~= nil
+
+        EWJam.settings.useSkynetIntegration = true
+        EWJam.runOffensiveTick()
+        _roe_on_safe_toggle = _group_roe_calls["RED_SA2"]
+        _handshake_in_safe_mode = _G.JammedLaunchers["RED_SA2"]
+
+        -- Subsequent tick in Skynet Safe Mode makes zero ROE writes
+        _group_roe_calls["RED_SA2"] = nil
         EWJam.runOffensiveTick()
         _roe_in_safe_mode = _group_roe_calls["RED_SA2"]
-        _handshake_in_safe_mode = _G.JammedLaunchers["RED_SA2"]
+
+        -- stopEWjamm / stopIAdefjamming override auto-detected EWJAM_* group
+        EWJam.settings.useSkynetIntegration = false
+        local auto_u = make_unit("auto_growler_1", "EA-18G", coalition.side.BLUE, 0, 6000, 0, function() return _mock_groups_by_name["EWJAM_Auto"] end)
+        local auto_g = make_group("EWJAM_Auto", Group.Category.AIRPLANE, coalition.side.BLUE, { auto_u })
+        _mock_groups_by_name["EWJAM_Auto"] = auto_g
+        _mock_units_by_name["auto_growler_1"] = auto_u
+        _mock_groups[coalition.side.BLUE][Group.Category.AIRPLANE] = { blue_g, auto_g }
+        stopEWjamm("auto_growler_1")
+        stopIAdefjamming("auto_growler_1")
+        _auto_override_count = 0
+        -- Trigger scan via runOffensiveTick with no active offensive jammers
+        EWJam.registeredUnits["blue_f16_1"].canOffensive = false
+        EWJam.registeredUnits["blue_f16_2"].canOffensive = false
+        _group_roe_calls["RED_SA2"] = nil
+        EWJam.runOffensiveTick()
+        _roe_after_stop_auto = _group_roe_calls["RED_SA2"]
     """)
     assert lua.globals()._calls_after_tick == 0
     assert lua.globals()._blue_bonus > 0
@@ -388,8 +421,12 @@ def test_somon_ew_defaults_modded_sams_mako_cache_and_handshake() -> None:
     assert lua.globals()._handshake_active is True
     assert lua.globals()._handshake_after_dead is None
     assert lua.globals()._sam_cache_after_dead == 0
-    assert lua.globals()._roe_in_safe_mode is None
+    assert lua.globals()._roe_before_safe == 4  # WEAPON_HOLD
+    assert lua.globals()._handshake_before_safe is True
+    assert lua.globals()._roe_on_safe_toggle == 2  # OPEN_FIRE released
     assert lua.globals()._handshake_in_safe_mode is None
+    assert lua.globals()._roe_in_safe_mode is None
+    assert lua.globals()._roe_after_stop_auto is None
 
 
 def test_ew_capabilities_and_splitpoint_primary_sead() -> None:
@@ -487,6 +524,7 @@ def test_settings_setstate_migrates_legacy_ewrj_and_sd3_keys() -> None:
                 "ewrj.MISSILE_JAM_SCALE": 0.6,
                 "splashdamage3": True,
                 "splashdamage3.overall_scaling": 3,
+                "splashdamage3.ordnance_protection_radius": 800,
             }
         }
     )
@@ -495,6 +533,19 @@ def test_settings_setstate_migrates_legacy_ewrj_and_sd3_keys() -> None:
     assert "ewrj.DEBUG_ADVANCED" not in s.plugins
     assert s.plugins["ewrj.MISSILE_JAM_SCALE"] == pytest.approx(1.0)
     assert s.plugins["splashdamage3.overall_scaling"] == 100
+    assert s.plugins["splashdamage3.ordnance_protection_radius"] == 20
+
+    # Other legacy overall_scaling values < 10 are also migrated to 100
+    s_legacy = Settings()
+    s_legacy.__setstate__(
+        {
+            "plugins": {
+                "splashdamage3": True,
+                "splashdamage3.overall_scaling": 5,
+            }
+        }
+    )
+    assert s_legacy.plugins["splashdamage3.overall_scaling"] == 100
 
     # Explicit user choices on already-migrated saves are preserved
     s2 = Settings()

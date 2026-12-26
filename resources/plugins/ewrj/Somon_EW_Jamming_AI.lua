@@ -865,9 +865,19 @@ local function scanForJammerUnits()
         end
     end
 
-    -- dynamic per-unit registry (Retribution ewrj_config.lua shim)
+    -- dynamic per-unit registry (Retribution ewrj_config.lua shim).
+    -- Explicit registry entries override auto-detected flags so stopEWjamm() /
+    -- stopIAdefjamming() work even on Growler / EWJAM_* / manualOverrideGroups units.
     for uName, rec in pairs(EWJam.registeredUnits) do
-        if rec.canDefensive or rec.canOffensive then
+        local existing = byName[uName]
+        if existing then
+            existing.canDefensive = (rec.canDefensive == true)
+            existing.canOffensive = (rec.canOffensive == true)
+            if rec.pod then
+                existing.pod = higherPod(existing.pod, rec.pod)
+                EWJam.podByUnit[uName] = existing.pod
+            end
+        elseif rec.canDefensive or rec.canOffensive then
             local u = Unit.getByName(uName)
             if alive(u) then
                 addUnit(u, rec.pod or "SPJ", rec.canDefensive, rec.canOffensive)
@@ -2152,12 +2162,18 @@ local function runOffensiveTick()
     end
 
     if S.useSkynetIntegration then
-        -- Skynet Safe Mode: do not write ROE or _G.JammedLaunchers
-        if _G.JammedLaunchers then
-            for gName in pairs(suppressedGroups) do
-                _G.JammedLaunchers[gName] = nil
-                suppressedGroups[gName] = nil
+        -- Skynet Safe Mode: release any previously suppressed groups before clearing state
+        local toReleaseSafe = {}
+        for gName in pairs(suppressedGroups) do
+            toReleaseSafe[#toReleaseSafe + 1] = gName
+        end
+        for _, gName in ipairs(toReleaseSafe) do
+            local grp = Group.getByName(gName)
+            if alive(grp) then
+                setGroupROE(grp, false)
             end
+            suppressedGroups[gName] = nil
+            if _G.JammedLaunchers then _G.JammedLaunchers[gName] = nil end
         end
         return
     end

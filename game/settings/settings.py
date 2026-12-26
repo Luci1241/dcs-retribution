@@ -1608,8 +1608,16 @@ class Settings:
         }
         if had_legacy_ewrj and self.plugins.get("ewrj.MISSILE_JAM_SCALE") == 0.6:
             self.set_plugin_option("ewrj.MISSILE_JAM_SCALE", 1.0)
-        if not had_sd347_key and self.plugins.get("splashdamage3.overall_scaling") == 3:
-            self.set_plugin_option("splashdamage3.overall_scaling", 100)
+        if not had_sd347_key:
+            legacy_overall: Any = self.plugins.get("splashdamage3.overall_scaling")
+            if (
+                isinstance(legacy_overall, (int, float))
+                and not isinstance(legacy_overall, bool)
+                and legacy_overall < 10
+            ):
+                self.set_plugin_option("splashdamage3.overall_scaling", 100)
+            if self.plugins.get("splashdamage3.ordnance_protection_radius") == 800:
+                self.set_plugin_option("splashdamage3.ordnance_protection_radius", 20)
         from game.plugins import LuaPluginManager
 
         LuaPluginManager().load_settings(self)

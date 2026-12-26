@@ -3917,11 +3917,11 @@ end
 
 
 local function getAGL(obj)
-    if not obj or not obj:isExist() then return 0 end
+    if not obj or not obj:isExist() then return nil end
     local okp, p = pcall(function() return obj:getPoint() end)
-    if not okp or not p then return 0 end
+    if not okp or not p then return nil end
     local okg, ground = pcall(land.getHeight, { x = p.x, y = p.z })
-    if not okg or not ground then return p.y end
+    if not okg or not ground then return nil end
     return p.y - ground
 end
 
@@ -4383,7 +4383,8 @@ function track_wpns()
                                                     explosion_size = intensity * splash_damage_options.static_damage_boost
                                                 elseif isUnit and (objCat == Unit.Category.AIRPLANE or objCat == Unit.Category.HELICOPTER) then
                                                     local okAir, inAir = pcall(function() return obj:inAir() end)
-                                                    if (okAir and not inAir) or getAGL(obj) < 50 then
+                                                    local agl = (not okAir) and getAGL(obj) or nil
+                                                    if (okAir and not inAir) or (not okAir and agl ~= nil and agl < 2) then
                                                         explosion_size = intensity * splash_damage_options.oca_aircraft_damage_boost
                                                     end
                                                 end
