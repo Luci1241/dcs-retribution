@@ -343,7 +343,7 @@ def test_ground_object_menu_exact_budget_repair_and_refresh(
     widgets = [
         menu.mainLayout.itemAt(i).widget() for i in range(menu.mainLayout.count())
     ]
-    assert menu.budget in widgets
+    assert menu.budget not in widgets
     assert menu.financesBox in widgets
     menu.close()
 

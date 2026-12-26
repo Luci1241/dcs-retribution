@@ -100,8 +100,6 @@ class QGroundObjectMenu(QDialog):
 
     def _populate_main_layout(self) -> None:
         self.budget.setGame(self.game)
-        if isinstance(self.budget, QWidget):
-            self.mainLayout.addWidget(self.budget)
 
         if isinstance(self.ground_object, BuildingGroundObject):
             self.mainLayout.addWidget(self.buildingBox)
