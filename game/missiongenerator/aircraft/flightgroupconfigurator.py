@@ -178,6 +178,7 @@ class FlightGroupConfigurator:
             custom_name=self.flight.custom_name,
             laser_codes=laser_codes,
             group_name=str(self.group.name),
+            radio_presets=self.flight.effective_radio_presets(),
         )
 
         self.register_escort_leash()
@@ -278,6 +279,8 @@ class FlightGroupConfigurator:
         self.mission.triggerrules.triggers.append(ewrj_offensive_trigger)
 
     def setup_radios(self) -> RadioFrequency:
+        from game.radio.presets import is_vhf_fm_frequency
+
         freq = self.flight.frequency
         if freq is None and (freq := self.flight.package.frequency) is None:
             freq = self.radio_registry.alloc_uhf()
@@ -285,18 +288,34 @@ class FlightGroupConfigurator:
         if freq not in self.radio_registry.allocated_channels:
             self.radio_registry.reserve(freq)
 
+        effective_presets = self.flight.effective_radio_presets()
         if self.flight.flight_type in {
             FlightType.AEWC,
             FlightType.REFUELING,
             FlightType.RECOVERY,
         }:
             self.register_air_support(freq)
-        elif self.flight.client_count and self.flight.squadron.radio_presets:
-            freq = self.flight.squadron.radio_presets["intra_flight"][0]
+        elif (
+            self.flight.frequency is None
+            and self.flight.client_count
+            and (intra_presets := effective_presets.get("intra_flight"))
+        ):
+            freq = intra_presets[0]
         elif self.flight.frequency is None and self.flight.client_count:
             freq = self.flight.unit_type.alloc_flight_radio(self.radio_registry)
 
-        self.group.set_frequency(freq.mhz)
+        # DCS rejects < 100 MHz FM frequencies as the top-level AM group frequency.
+        # Keep VHF FM intra-flight channels on the dedicated FM radio preset (e.g.
+        # AH-64D FM1 Ch 1) while assigning a safe AM frequency to the group itself.
+        group_freq = freq
+        if is_vhf_fm_frequency(freq):
+            pkg_freq = self.flight.package.frequency
+            if pkg_freq is not None and not is_vhf_fm_frequency(pkg_freq):
+                group_freq = pkg_freq
+            else:
+                group_freq = self.radio_registry.alloc_uhf()
+
+        self.group.set_frequency(group_freq.mhz)
         return freq
 
     def register_air_support(self, channel: RadioFrequency) -> None:

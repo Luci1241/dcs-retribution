@@ -99,22 +99,25 @@ class SquadronDef:
         pilots.extend([Pilot(n, player=True) for n in data.get("players", [])])
         female_pilot_percentage = data.get("female_pilot_percentage", 6)
 
+        from game.radio.presets import parse_preset_frequency
+
         radio_presets = data.get("radio_presets", {})
         for radio in radio_presets:
             freq_list: list[RadioFrequency] = []
             for freq in radio_presets[radio]:
-                # TODO: set up modulation for UI manipulations (issue#89)
-                hz = int(freq * 1000000)
-                if hz % 10:  # fix rounding errors
-                    hz = hz + 10 - hz % 10
-                mod = Modulation.AM
+                default_mod: Optional[Modulation] = None
                 ifr = unit_type.intra_flight_radio
-                if radio == "intra_flight" and ifr:
+                if (
+                    radio == "intra_flight"
+                    and ifr
+                    and isinstance(freq, (int, float))
+                    and not isinstance(freq, bool)
+                ):
                     for r in ifr.ranges:
-                        if r.minimum.mhz <= hz / 1000000 < r.maximum.mhz:
-                            mod = r.modulation
+                        if r.minimum.mhz <= float(freq) < r.maximum.mhz:
+                            default_mod = r.modulation
                             break
-                freq_list.append(RadioFrequency(hz, modulation=mod))
+                freq_list.append(parse_preset_frequency(freq, default_mod=default_mod))
             radio_presets[radio] = freq_list
 
         return SquadronDef(

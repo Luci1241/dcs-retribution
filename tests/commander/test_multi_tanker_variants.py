@@ -23,7 +23,13 @@ from game.theater.player import Player
 
 def _fake_ac(dcs_id: str, variant_id: str, refuel_prio: int = 0) -> Any:
     return SimpleNamespace(
-        dcs_unit_type=SimpleNamespace(id=dcs_id),
+        dcs_unit_type=SimpleNamespace(
+            id=dcs_id,
+            panel_radio={
+                1: {"channels": {i: 251.0 for i in range(1, 21)}},
+                2: {"channels": {i: 127.5 for i in range(1, 21)}},
+            },
+        ),
         variant_id=variant_id,
         display_name=variant_id,
         task_priorities=(

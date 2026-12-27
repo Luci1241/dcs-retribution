@@ -46,13 +46,41 @@ class CommonRadioChannelAllocator(RadioChannelAllocator):
     def assign_channels_for_flight(
         self, flight: FlightData, mission_data: MissionData
     ) -> None:
-        if flight.client_units and flight.squadron.radio_presets:
-            return self.assign_from_squadron_presets(flight)
+        from game.radio.presets import (
+            aircraft_fm_radio_id,
+            aircraft_has_radio_panel,
+            is_vhf_fm_frequency,
+        )
 
-        if self.intra_flight_radio_index is not None:
-            flight.assign_channel(
-                self.intra_flight_radio_index, 1, flight.intra_flight_channel
-            )
+        if not aircraft_has_radio_panel(flight.aircraft_type):
+            return
+
+        effective_presets: dict[Any, list[Any]] = {}
+        sq_presets = getattr(flight.squadron, "radio_presets", None)
+        if isinstance(sq_presets, dict):
+            effective_presets.update({k: list(v) for k, v in sq_presets.items() if v})
+        fl_presets = getattr(flight, "radio_presets", None)
+        if isinstance(fl_presets, dict):
+            for k, v in fl_presets.items():
+                if v:
+                    effective_presets[k] = list(v)
+                else:
+                    effective_presets.pop(k, None)
+
+        claimed: dict[int, set[int]] = {}
+        if flight.client_units and effective_presets:
+            claimed = self.assign_from_custom_presets(flight, effective_presets)
+
+        # Resolve target radio for intra-flight channel: route VHF FM frequencies
+        # (e.g. AH-64D FM1) to the aircraft's FM radio if present.
+        intra_radio_id = self.intra_flight_radio_index
+        if is_vhf_fm_frequency(flight.intra_flight_channel):
+            fm_id = aircraft_fm_radio_id(flight.aircraft_type)
+            if fm_id is not None:
+                intra_radio_id = fm_id
+
+        if intra_radio_id is not None and 1 not in claimed.get(intra_radio_id, set()):
+            flight.assign_channel(intra_radio_id, 1, flight.intra_flight_channel)
 
         if self.inter_flight_radio_index is None:
             return
@@ -61,16 +89,28 @@ class CommonRadioChannelAllocator(RadioChannelAllocator):
         # (the JF-17 only has one set of channels, even though it can use two
         # channels simultaneously), start assigning inter-flight channels at 2.
         radio_id = self.inter_flight_radio_index
-        if self.intra_flight_radio_index == radio_id:
+        if intra_radio_id == radio_id:
             first_channel = 2
         else:
             first_channel = 1
 
         last_channel = flight.num_radio_channels(radio_id)
-        channel_alloc = iter(range(first_channel, last_channel + 1))
+        if last_channel < first_channel:
+            return
+        claimed_inter = claimed.get(radio_id, set())
+        channel_alloc = (
+            ch
+            for ch in range(first_channel, last_channel + 1)
+            if ch not in claimed_inter
+        )
 
         if flight.departure.atc is not None:
-            flight.assign_channel(radio_id, next(channel_alloc), flight.departure.atc)
+            try:
+                flight.assign_channel(
+                    radio_id, next(channel_alloc), flight.departure.atc
+                )
+            except StopIteration:
+                return
 
         try:
             # TODO: If there ever are multiple AWACS, limit to mission relevant.
@@ -122,17 +162,35 @@ class CommonRadioChannelAllocator(RadioChannelAllocator):
         return "common"
 
     def assign_from_squadron_presets(self, flight: FlightData) -> None:
-        presets = flight.squadron.radio_presets
-        for radio in presets:
-            radio_id = 1
-            if self.intra_flight_radio_index and radio == "intra_flight":
-                radio_id = self.intra_flight_radio_index
-            elif self.inter_flight_radio_index and radio == "inter_flight":
-                radio_id = self.inter_flight_radio_index
-            elif type(radio) == int:
-                radio_id = radio
-            for channel, freq in enumerate(presets[radio], start=1):
+        self.assign_from_custom_presets(flight, flight.squadron.radio_presets)
+
+    def assign_from_custom_presets(
+        self, flight: FlightData, presets: dict[Any, list[Any]]
+    ) -> dict[int, set[int]]:
+        from game.radio.presets import resolve_preset_radio_id
+
+        claimed: dict[int, set[int]] = {}
+        for radio_key, freqs in presets.items():
+            if not freqs:
+                continue
+            radio_id = resolve_preset_radio_id(
+                radio_key,
+                freqs,
+                flight.aircraft_type,
+                intra_radio_index=self.intra_flight_radio_index,
+                inter_radio_index=self.inter_flight_radio_index,
+            )
+            if radio_id is None:
+                continue
+            max_ch = flight.num_radio_channels(radio_id)
+            if max_ch <= 0:
+                continue
+            for channel, freq in enumerate(freqs, start=1):
+                if channel > max_ch:
+                    break
                 flight.assign_channel(radio_id, channel, freq)
+                claimed.setdefault(radio_id, set()).add(channel)
+        return claimed
 
 
 @dataclass(frozen=True)

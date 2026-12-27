@@ -74,7 +74,15 @@ def build_comm_plan_preview(flight: Flight, game: Game) -> str:
     lines: list[str] = []
 
     cs = _fmt_callsign(flight)
-    intra = _fmt_freq(flight.frequency)
+    effective_presets = (
+        flight.effective_radio_presets()
+        if hasattr(flight, "effective_radio_presets")
+        else {}
+    )
+    intra_freq = flight.frequency
+    if intra_freq is None and (intra_list := effective_presets.get("intra_flight")):
+        intra_freq = intra_list[0]
+    intra = _fmt_freq(intra_freq)
     tacan = getattr(flight, "tacan", None)
     flight_line = f"  Flight     {cs} | Intra-Flight: {intra}"
     if tacan is not None:
@@ -186,5 +194,47 @@ def build_comm_plan_preview(flight: Flight, game: Game) -> str:
             lines.append(f"  {fl_label} | Laser: {code_txt} | Freq: {freq_label}")
     else:
         lines.append("  None")
+
+    if effective_presets:
+        from game.radio.channels import CommonRadioChannelAllocator
+        from game.radio.presets import (
+            aircraft_has_radio_panel,
+            format_preset_channel_label,
+            resolve_preset_radio_id,
+        )
+
+        if aircraft_has_radio_panel(flight.unit_type):
+            allocator = getattr(flight.unit_type, "channel_allocator", None)
+            intra_idx = (
+                allocator.intra_flight_radio_index
+                if isinstance(allocator, CommonRadioChannelAllocator)
+                else None
+            )
+            inter_idx = (
+                allocator.inter_flight_radio_index
+                if isinstance(allocator, CommonRadioChannelAllocator)
+                else None
+            )
+            preset_lines: list[str] = []
+            for radio_key, freqs in effective_presets.items():
+                if not freqs:
+                    continue
+                radio_id = resolve_preset_radio_id(
+                    radio_key,
+                    freqs,
+                    flight.unit_type,
+                    intra_radio_index=intra_idx,
+                    inter_radio_index=inter_idx,
+                )
+                if radio_id is None:
+                    continue
+                for ch_idx, freq in enumerate(freqs, start=1):
+                    label = format_preset_channel_label(
+                        flight.unit_type, radio_id, ch_idx
+                    )
+                    preset_lines.append(f"  {label:<12} {freq}")
+            if preset_lines:
+                lines.append("Custom Radio Presets:")
+                lines.extend(preset_lines)
 
     return "\n".join(lines)

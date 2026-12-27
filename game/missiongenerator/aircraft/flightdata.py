@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import timedelta
-from typing import Optional, TYPE_CHECKING
+from typing import Optional, TYPE_CHECKING, Union
 
 from dcs.flyingunit import FlyingUnit
 
@@ -74,6 +74,10 @@ class FlightData:
 
     group_name: str = ""
 
+    radio_presets: dict[Union[str, int], list[RadioFrequency]] = field(
+        default_factory=dict
+    )
+
     callsign: str = field(init=False)
 
     #: Map of radio frequencies to their assigned radio and channel, if any.
@@ -92,7 +96,21 @@ class FlightData:
     def num_radio_channels(self, radio_id: int) -> int:
         """Returns the number of preset channels for the given radio."""
         # Note: pydcs only initializes the radio presets for client slots.
+        if not self.client_units:
+            return 0
+        radio = self.client_units[0].radio
+        if radio is None or radio_id not in radio:
+            return 0
         return self.client_units[0].num_radio_channels(radio_id)
+
+    def supports_radio_channel(self, radio_id: int, channel_id: int) -> bool:
+        """Return True iff client units expose ``radio_id`` with ``channel_id``."""
+        if not self.client_units:
+            return False
+        radio = self.client_units[0].radio
+        if radio is None or radio_id not in radio:
+            return False
+        return channel_id in radio[radio_id]["channels"]
 
     def channel_for(self, frequency: RadioFrequency) -> Optional[ChannelAssignment]:
         """Returns the radio and channel number for the given frequency."""
@@ -103,12 +121,19 @@ class FlightData:
     ) -> None:
         """Assigns a preset radio channel to the given frequency."""
         for unit in self.client_units:
+            if unit.radio is None or radio_id not in unit.radio:
+                continue
+            if channel_id not in unit.radio[radio_id]["channels"]:
+                continue
             unit.set_radio_channel_preset(radio_id, channel_id, frequency.mhz)
 
         # One frequency could be bound to multiple channels. Prefer the first,
         # since with the current implementation it will be the lowest numbered
         # channel.
-        if frequency not in self.frequency_to_channel_map:
+        if (
+            self.supports_radio_channel(radio_id, channel_id)
+            and frequency not in self.frequency_to_channel_map
+        ):
             self.frequency_to_channel_map[frequency] = ChannelAssignment(
                 radio_id, channel_id
             )
