@@ -41,9 +41,14 @@ def _make_moose_soundhandler_env(
             New = function(_, filename)
                 local snd = { filename = filename }
                 function snd:ToGroup(grp)
+                    -- Mirror real MOOSE USERSOUND:ToGroup -> trigger.action.outSoundForGroup(Group:GetID(), ...)
+                    local dcs = grp and grp.GetDCSObject and grp:GetDCSObject() or nil
+                    local gid = dcs and dcs.getID and dcs:getID() or nil
+                    assert(type(gid) == "number", "outSoundForGroup requires numeric group ID, got " .. tostring(gid))
                     _played_to_group[#_played_to_group + 1] = {
                         filename = self.filename,
                         group = grp and grp:GetName() or nil,
+                        gid = gid,
                     }
                 end
                 function snd:ToCoalition(side)
@@ -325,6 +330,7 @@ def test_moosesoundhandler_runtime_events_delayed_dead_target_and_debug_text_gat
         -- 2. Ship firing BGM_109B plays "Tomahawk Out.ogg"
         local ship_grp = {
             GetName = function() return "USS-BURKE" end,
+            GetDCSObject = function() return { getID = function() return 101 end, isExist = function() return true end } end,
             IsSAM = function() return false end,
             IsAirPlane = function() return false end,
             IsShip = function() return true end,
@@ -437,6 +443,7 @@ def test_moosesoundhandler_runtime_events_delayed_dead_target_and_debug_text_gat
 
         victim_dcs_alive = false
         _now = 300
+        local before_dead_plays = #_played_to_group
         ShootingEventHandler:OnEventShootingStart({
             time = 300,
             IniGroupName = "RED-BANDIT",
@@ -447,6 +454,24 @@ def test_moosesoundhandler_runtime_events_delayed_dead_target_and_debug_text_gat
             TgtPlayerName = "Eric",
         })
         _debug_on_nil_dcs_out_texts = #_out_texts_for_group
+        _dead_victim_plays_delta = #_played_to_group - before_dead_plays
+
+        -- 7. SoundHandler=false suppresses ShootingStart gun cues
+        victim_dcs_alive = true
+        SoundHandler = false
+        _now = 400
+        local before_off_plays = #_played_to_group
+        ShootingEventHandler:OnEventShootingStart({
+            time = 400,
+            IniGroupName = "RED-BANDIT",
+            IniUnitName = "RED-BANDIT-1",
+            IniCoalition = 1,
+            TgtCoalition = 2,
+            TgtUnitName = "BLUE-PLAYER-1",
+            TgtPlayerName = "Eric",
+        })
+        _sound_off_gun_plays_delta = #_played_to_group - before_off_plays
+        SoundHandler = true
     """)
 
     played_to_group = list(lua.globals()._played_to_group.values())
@@ -460,3 +485,5 @@ def test_moosesoundhandler_runtime_events_delayed_dead_target_and_debug_text_gat
     assert lua.globals()._debug_off_out_texts == 0
     assert lua.globals()._debug_on_live_out_texts == 1
     assert lua.globals()._debug_on_nil_dcs_out_texts == 1
+    assert lua.globals()._dead_victim_plays_delta == 0
+    assert lua.globals()._sound_off_gun_plays_delta == 0

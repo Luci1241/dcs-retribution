@@ -150,9 +150,16 @@ local function PlayToGroupOrCoalition(soundObj, groupObj, coalitionSide)
 
     -- Preferred path: play to group when toggled and group exists
     if SoundToGroupOnly and canonGroup then
+        local dcs = canonGroup.GetDCSObject and canonGroup:GetDCSObject() or nil
+        if not (dcs and (not dcs.isExist or dcs:isExist())) then
+            if SoundDebug then
+                env.info(string.format("[SND] Play aborted: group '%s' has no live DCS object",
+                    tostring(canonGroup:GetName())))
+            end
+            return
+        end
         if SoundDebug then
-            local dcs = canonGroup.GetDCSObject and canonGroup:GetDCSObject() or nil
-            local gid = dcs and dcs:getID() or "?"
+            local gid = dcs:getID() or "?"
             env.info(string.format("[SND] ToGroup '%s' (id=%s)", tostring(canonGroup:GetName()), tostring(gid)))
         end
         soundObj:ToGroup(canonGroup)
@@ -456,6 +463,7 @@ local function FindUnitWithLog(dcsUnit, tag)
 end
 
 function ShootingEventHandler:OnEventShootingStart(EventData)
+    if not SoundHandler then return end
     env.info(string.format("[GUN] ShootingStart fired t=%.2f ini=%s tgt=%s",
         tonumber(EventData.time or -1),
         tostring(EventData.IniUnitName or EventData.IniDCSUnitName or "?"),
