@@ -847,6 +847,7 @@ explTable = {
     --*** ANTI-RADAR MISSILE (ARM) ***
     ["AGM_88C"] = { explosive = 69 },
     ["AGM_88"] = { explosive = 69 },
+    ["POBIT_F16V_SIAW"] = { explosive = 70 }, -- F-16V PoBit AGM-88J SiAW (~70 kg warhead)
     ["AGM_122"] = { explosive = 12 },
     ["LD-10"] = { explosive = 75 },
     ["AGM_45A"] = { explosive = 66 },
@@ -968,6 +969,9 @@ explTable = {
     ["GRAD_9M22U"] = { explosive = 25, groundordnance = true }, --122mm HE rocket, BM-21 Grad (~20-30 kg TNT equiv)
        -- ["M26"] = { explosive = 0, groundordnance = true}, --227mm cluster rocket, M270 MLRS (adjusted for cluster)
     ["M26"] = { explosive = 0, cluster = true, submunition_count = 644, submunition_explosive = 0.1, submunition_name = "M77", groundordnance = true }, --227mm cluster rocket, M270 MLRS (adjusted for cluster)
+    ["M30"] = { explosive = 0, cluster = true, submunition_count = 404, submunition_explosive = 0.1, submunition_name = "M77", groundordnance = true }, --227mm GMLRS DPICM cluster rocket, CHAP M142 HIMARS (404 submunitions)
+    ["M31"] = { explosive = 91, groundordnance = true }, --227mm GMLRS unitary HE rocket, CHAP M142 HIMARS (91 kg warhead)
+    ["M270A1_GMLRS"] = { explosive = 91, groundordnance = true }, --227mm GMLRS unitary HE rocket, CH M270A1 (91 kg warhead)
     ["SCUD_RAKETA"] = { explosive = 985, groundordnance = true },
     ["SMERCH_9M55F"] = { explosive = 46, groundordnance = true }, --220mm HE rocket, (~25-45 kg TNT equiv)
 	
@@ -3929,7 +3933,7 @@ local antiRadiationMissiles = {
     ["AGM_88"] = true, ["AGM_45A"] = true, ["AGM_45B"] = true,
     ["AGM_122"] = true, ["ALARM"] = true, ["Kh25MPU"] = true,
     ["Kh58"] = true, ["LD_10"] = true, ["X_25MP"] = true,
-    ["X_58"] = true, ["MAKO_A2G_C"] = true,
+    ["X_58"] = true, ["MAKO_A2G_C"] = true, ["POBIT_F16V_SIAW"] = true,
 }
 
 function track_wpns()

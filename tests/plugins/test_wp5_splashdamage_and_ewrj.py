@@ -227,6 +227,303 @@ def test_splashdamage_347_lua_and_config_wiring() -> None:
     assert "if not okp or not p then return nil end" in sd_src
 
 
+def test_splashdamage_347_ag_weapons_and_siaw_arm_ship_radar() -> None:
+    lua = _make_dcs_lua_env()
+    lua.execute("""
+        net = { get_player_list = function() return {} end }
+        dcsRetribution = {
+            plugins = {
+                splashdamage3 = {
+                    game_messages = false,
+                    debug = false,
+                    weapon_missing_message = false,
+                    enable_radio_menu = false,
+                    wave_explosions = true,
+                    larger_explosions = true,
+                    use_dynamic_blast_radius = true,
+                    dynamic_blast_radius_modifier = 200,
+                    damage_model = true,
+                    static_damage_boost = 2000,
+                    overall_scaling = 100,
+                    unit_disabled_health = 30,
+                    unit_cant_fire_health = 40,
+                    infantry_cant_fire_health = 60,
+                    cluster_enabled = false,
+                    cluster_bomblet_reduction_modifier = false,
+                    cluster_bomblet_damage_modifier = 2,
+                    rocket_multiplier = 130,
+                    shipRadarDamageEnable = true,
+                    oca_aircraft_damage_boost = 2500,
+                    ordnance_protection = false,
+                    ordnance_protection_radius = 20,
+                    detect_ordnance_destruction = false,
+                    snap_to_ground_if_destroyed_by_large_explosion = false,
+                    max_snapped_height = 80,
+                    recent_large_explosion_snap = false,
+                    recent_large_explosion_range = 100,
+                    recent_large_explosion_time = 4,
+                    track_groundunitordnance = true,
+                    groundunitordnance_damage_modifier = 1,
+                    groundunitordnance_blastwave_modifier = 4,
+                    track_pre_explosion_agl_gate = false,
+                    track_pre_explosion_agl_limit = 1000,
+                    napalm_continuousdamage_enable = false,
+                    cookoff_final_explosion_enabled = false,
+                    only_players_weapons = false,
+                    CriticalComponent = false,
+                    CriticalComponent_Chance = 0.01,
+                    CriticalComponent_Explosion_Power = 50,
+                },
+            },
+        }
+    """)
+    sd_src = (SD3_DIR / "Splash_Damage_3.4.7_Standard_Retribution.lua").read_text(
+        encoding="utf-8"
+    )
+    cfg_src = (SD3_DIR / "sd3-config.lua").read_text(encoding="utf-8")
+    lua.execute(sd_src)
+    lua.execute(cfg_src)
+
+    expl = lua.globals().explTable
+    assert expl["POBIT_F16V_SIAW"]["explosive"] == 70
+    assert expl["POBIT_F16V_SIAW"]["groundordnance"] is None
+
+    assert expl["M30"]["explosive"] == 0
+    assert expl["M30"]["cluster"] is True
+    assert expl["M30"]["submunition_count"] == 404
+    assert expl["M30"]["submunition_explosive"] == pytest.approx(0.1)
+    assert expl["M30"]["submunition_name"] == "M77"
+    assert expl["M30"]["groundordnance"] is True
+
+    assert expl["M31"]["explosive"] == 91
+    assert expl["M31"]["groundordnance"] is True
+
+    assert expl["M270A1_GMLRS"]["explosive"] == 91
+    assert expl["M270A1_GMLRS"]["groundordnance"] is True
+
+    # Simulate S_EVENT_SHOT for all 4 weapons + impact paths & config branches
+    lua.execute("""
+        land.getIP = function() return nil end
+        _explosions = {}
+        trigger.action.explosion = function(pt, power)
+            _explosions[#_explosions + 1] = { pt = pt, power = power }
+        end
+        _ship_emission = true
+        local mock_ship = {
+            isExist = function() return true end,
+            getCategory = function() return Object.Category.UNIT end,
+            getDesc = function()
+                return {
+                    category = Unit.Category.SHIP,
+                    box = {
+                        min = { x = -10, y = -3, z = -4 },
+                        max = { x = 10, y = 8, z = 4 },
+                    },
+                }
+            end,
+            getPoint = function() return { x = 10, y = 0, z = 0 } end,
+            getTypeName = function() return "MOSCOW" end,
+            enableEmission = function(_, flag) _ship_emission = flag end,
+        }
+        world.searchObjects = function(cats, vol, fn)
+            if type(cats) == "table" then
+                fn(mock_ship)
+            end
+        end
+
+        local function make_weapon(id, type_name, cat, missile_cat)
+            local alive = true
+            return {
+                id_ = id,
+                _kill = function() alive = false end,
+                isExist = function() return alive end,
+                getTypeName = function() return type_name end,
+                getCategory = function() return cat end,
+                getDesc = function()
+                    return {
+                        category = cat,
+                        MissileCategory = missile_cat,
+                    }
+                end,
+                getPoint = function() return { x = 0, y = 0, z = 0 } end,
+                getPosition = function()
+                    return {
+                        p = { x = 0, y = 0, z = 0 },
+                        x = { x = 1, y = 0, z = 0 },
+                    }
+                end,
+                getVelocity = function() return { x = 300, y = -50, z = 0 } end,
+            }
+        end
+
+        local function make_initiator(type_name, player_name)
+            return {
+                isExist = function() return true end,
+                getTypeName = function() return type_name end,
+                getName = function() return type_name .. "_1" end,
+                getPlayerName = function() return player_name end,
+                getID = function() return 100 end,
+            }
+        end
+
+        local handler = _handlers[1]
+        assert(handler and handler.onEvent, "SD3 event handler not registered")
+
+        _siaw = make_weapon(9001, "POBIT_F16V_SIAW", Weapon.Category.MISSILE, 6)
+        _m30 = make_weapon(9002, "M30", Weapon.Category.MISSILE, 6)
+        _m31 = make_weapon(9003, "M31", Weapon.Category.MISSILE, 6)
+        _m270 = make_weapon(9004, "M270A1_GMLRS", Weapon.Category.MISSILE, 6)
+
+        handler:onEvent({ id = world.event.S_EVENT_SHOT, initiator = make_initiator("F-16C_50", "Viper1"), weapon = _siaw })
+        handler:onEvent({ id = world.event.S_EVENT_SHOT, initiator = make_initiator("CHAP_M142_GMLRS_M30", nil), weapon = _m30 })
+        handler:onEvent({ id = world.event.S_EVENT_SHOT, initiator = make_initiator("CHAP_M142_GMLRS_M31", nil), weapon = _m31 })
+        handler:onEvent({ id = world.event.S_EVENT_SHOT, initiator = make_initiator("CH_M270A1_GMLRS", nil), weapon = _m270 })
+    """)
+
+    tracked = lua.globals().tracked_weapons
+    assert tracked[9001] is not None
+    assert tracked[9001]["isGroundUnitOrdnance"] is None
+    assert tracked[9002] is not None
+    assert tracked[9002]["isGroundUnitOrdnance"] is True
+    assert tracked[9003] is not None
+    assert tracked[9003]["isGroundUnitOrdnance"] is True
+    assert tracked[9004] is not None
+    assert tracked[9004]["isGroundUnitOrdnance"] is True
+
+    infos = list(lua.globals()._env_infos.values())
+    assert not any("missing from script" in msg for msg in infos), infos
+
+    # 1. Impact M31 & M270A1_GMLRS: power == 91, cleared from tracked_weapons, no ARM ship radar disable
+    lua.execute("""
+        _explosions = {}
+        _m31._kill()
+        _m270._kill()
+        track_wpns()
+    """)
+    assert tracked[9003] is None
+    assert tracked[9004] is None
+    assert lua.globals()._ship_emission is True
+    gmlrs_powers = [e["power"] for e in lua.globals()._explosions.values()]
+    assert gmlrs_powers == [pytest.approx(91.0), pytest.approx(91.0)]
+
+    # 2. Impact M30 with cluster_enabled = false (Retribution default): no cluster scan, 0 explosion power
+    lua.execute("""
+        _explosions = {}
+        _scheduled_before_m30_off = #_scheduled
+        _m30._kill()
+        track_wpns()
+    """)
+    assert tracked[9002] is None
+    m30_off_powers = [e["power"] for e in lua.globals()._explosions.values()]
+    assert all(p == 0 for p in m30_off_powers), m30_off_powers
+    sched_after_off = list(lua.globals()._scheduled.values())[
+        lua.globals()._scheduled_before_m30_off :
+    ]
+    assert not any(
+        s["arg"] is not None and s["arg"][3] == "M30" for s in sched_after_off
+    )
+
+    # 3. Impact M30 with cluster_enabled = true: schedules track_wpns_cluster_scan with M77 submunitions, no standard blast
+    lua.execute("""
+        splash_damage_options.cluster_enabled = true
+        _explosions = {}
+        _scheduled_before_m30_on = #_scheduled
+        local handler = _handlers[1]
+        local m30_cluster = {
+            id_ = 9005,
+            _alive = true,
+            isExist = function(self) return self._alive end,
+            getTypeName = function() return "M30" end,
+            getCategory = function() return Weapon.Category.MISSILE end,
+            getDesc = function() return { category = Weapon.Category.MISSILE, MissileCategory = 6 } end,
+            getPoint = function() return { x = 0, y = 0, z = 0 } end,
+            getPosition = function() return { p = { x = 0, y = 0, z = 0 }, x = { x = 1, y = 0, z = 0 } } end,
+            getVelocity = function() return { x = 300, y = -50, z = 0 } end,
+        }
+        handler:onEvent({
+            id = world.event.S_EVENT_SHOT,
+            initiator = {
+                isExist = function() return true end,
+                getTypeName = function() return "CHAP_M142_GMLRS_M30" end,
+                getName = function() return "HIMARS_2" end,
+                getPlayerName = function() return nil end,
+                getID = function() return 101 end,
+            },
+            weapon = m30_cluster,
+        })
+        m30_cluster._alive = false
+        track_wpns()
+        splash_damage_options.cluster_enabled = false
+    """)
+    assert len(list(lua.globals()._explosions.values())) == 0
+    cluster_scans = [
+        s
+        for s in list(lua.globals()._scheduled.values())[
+            lua.globals()._scheduled_before_m30_on :
+        ]
+        if s["arg"] is not None and s["arg"][3] == "M30"
+    ]
+    assert len(cluster_scans) == 1
+    scan_args = cluster_scans[0]["arg"]
+    assert scan_args[3] == "M30"
+    assert scan_args[4] == "M77"
+    assert scan_args[5] == 404
+    assert scan_args[6] == pytest.approx(0.2)
+
+    # 4. Impact POBIT_F16V_SIAW near mock ship -> must trigger antiRadiationMissiles ship radar disable
+    lua.execute("""
+        _siaw._kill()
+        track_wpns()
+    """)
+    assert tracked[9001] is None
+    assert lua.globals()._ship_emission is False
+    infos_after = list(lua.globals()._env_infos.values())
+    assert any("BDA: MOSCOW radar disabled" in msg for msg in infos_after), infos_after
+
+    # 5. track_groundunitordnance = false -> GMLRS weapons not tracked and NOT logged missing, SIAW still tracked
+    lua.execute("""
+        splash_damage_options.track_groundunitordnance = false
+        local handler = _handlers[1]
+        local function fire_one(id, wname, init_type, pname)
+            local w = {
+                id_ = id,
+                isExist = function() return true end,
+                getTypeName = function() return wname end,
+                getCategory = function() return Weapon.Category.MISSILE end,
+                getDesc = function() return { category = Weapon.Category.MISSILE, MissileCategory = 6 } end,
+                getPoint = function() return { x = 0, y = 0, z = 0 } end,
+                getPosition = function() return { p = { x = 0, y = 0, z = 0 }, x = { x = 1, y = 0, z = 0 } } end,
+                getVelocity = function() return { x = 300, y = -50, z = 0 } end,
+            }
+            handler:onEvent({
+                id = world.event.S_EVENT_SHOT,
+                initiator = {
+                    isExist = function() return true end,
+                    getTypeName = function() return init_type end,
+                    getName = function() return init_type .. "_2" end,
+                    getPlayerName = function() return pname end,
+                    getID = function() return 102 end,
+                },
+                weapon = w,
+            })
+        end
+        fire_one(9011, "POBIT_F16V_SIAW", "F-16C_50", "Viper1")
+        fire_one(9012, "M30", "CHAP_M142_GMLRS_M30", nil)
+        fire_one(9013, "M31", "CHAP_M142_GMLRS_M31", nil)
+        fire_one(9014, "M270A1_GMLRS", "CH_M270A1_GMLRS", nil)
+    """)
+    assert tracked[9011] is not None
+    assert tracked[9012] is None
+    assert tracked[9013] is None
+    assert tracked[9014] is None
+
+    all_infos = list(lua.globals()._env_infos.values())
+    all_errors = list(lua.globals()._env_errors.values())
+    assert not any("missing from script" in msg for msg in all_infos), all_infos
+    assert not any("Error in track_wpns" in msg for msg in all_infos), all_infos
+    assert all_errors == [], all_errors
+
+
 def test_somon_ew_defaults_modded_sams_mako_cache_and_handshake() -> None:
     lua = _make_dcs_lua_env()
     somon_src = (EWRJ_DIR / "Somon_EW_Jamming_AI.lua").read_text(encoding="utf-8")
