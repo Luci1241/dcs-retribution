@@ -37,7 +37,12 @@ class Builder(IBuilder[TheaterRefuelingFlightPlan, PatrollingLayout]):
         )
         # Deconflict multiple simultaneous theater tankers for the same target
         # laterally (further away from threats) and vertically (+1000 ft steps).
-        tanker_slot_index = 0
+        # During HTN planning, sibling tanker packages are not added to
+        # coalition.ato until execute(), so combine existing ATO count with the
+        # deterministic variant rank among the coalition's theater tanker types.
+        from game.commander.theaterstate import TheaterState
+
+        ato_tanker_count = 0
         for pkg in self.coalition.ato.packages:
             if pkg.target != location:
                 continue
@@ -45,7 +50,18 @@ class Builder(IBuilder[TheaterRefuelingFlightPlan, PatrollingLayout]):
                 if existing_flight is self.flight:
                     continue
                 if existing_flight.flight_type is FlightType.REFUELING:
-                    tanker_slot_index += 1
+                    ato_tanker_count += 1
+
+        theater_types = TheaterState._theater_tanker_types(self.coalition)
+        variant_rank = next(
+            (
+                idx
+                for idx, ac in enumerate(theater_types)
+                if ac.variant_id == self.flight.unit_type.variant_id
+            ),
+            0,
+        )
+        tanker_slot_index = max(ato_tanker_count, variant_rank)
 
         lateral_offset = nautical_miles(5 * tanker_slot_index)
         if self.threat_zones.threatened(location.position):
