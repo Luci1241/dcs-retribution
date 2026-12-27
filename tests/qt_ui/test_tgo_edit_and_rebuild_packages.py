@@ -1674,6 +1674,7 @@ def test_squadron_dialog_toggle_ai_dirty_guard() -> None:
         *,
         available: bool,
         untasked_ac: int,
+        pilot_limits_enabled: bool = True,
     ) -> list[Player]:
         dirty_calls.clear()
         pilot = SimpleNamespace(player=True)
@@ -1682,6 +1683,7 @@ def test_squadron_dialog_toggle_ai_dirty_guard() -> None:
             available_pilots=[pilot] if available else [],
             untasked_aircraft=untasked_ac,
             untasked_crewed_aircraft=untasked_ac,
+            pilot_limits_enabled=pilot_limits_enabled,
             settings=SimpleNamespace(auto_ato_behavior=behavior),
         )
         sq_model = SimpleNamespace(
@@ -1713,13 +1715,24 @@ def test_squadron_dialog_toggle_ai_dirty_guard() -> None:
         _run_case(Player.BLUE, AutoAtoBehavior.Default, available=True, untasked_ac=2)
         == []
     )
-    # Blue + available + Never or Disabled + untasked aircraft > 0 MUST mark Blue dirty.
+    # Blue + available + Never or Disabled + untasked aircraft > 0 + pilot_limits_enabled MUST mark Blue dirty.
     assert _run_case(
         Player.BLUE, AutoAtoBehavior.Never, available=True, untasked_ac=2
     ) == [Player.BLUE]
     assert _run_case(
         Player.BLUE, AutoAtoBehavior.Disabled, available=True, untasked_ac=2
     ) == [Player.BLUE]
+    # Unlimited pilots already recruit new AI pilots -> must NOT mark dirty.
+    assert (
+        _run_case(
+            Player.BLUE,
+            AutoAtoBehavior.Disabled,
+            available=True,
+            untasked_ac=2,
+            pilot_limits_enabled=False,
+        )
+        == []
+    )
 
 
 def test_pr8_review_regressions_rebuild_scheduler_and_waypoints() -> None:
@@ -1781,8 +1794,38 @@ def test_pr8_review_regressions_rebuild_scheduler_and_waypoints() -> None:
     )
     aewc_pkg.waypoints = "previous-rebuild-wps"
 
+    # Pass 2 Finding #1: Mixed InFlight friendly-target AEWC + waiting ESCORT
+    # MUST still clear package.waypoints so EscortBuilder keeps non_formation_escort=True.
+    aewc_inflight_f = _make_fake_flight(
+        FlightType.AEWC,
+        plan_log,
+        "aewc-air",
+        client_count=1,
+        waiting=False,
+        in_flight=True,
+    )
+    aewc_wait_esc_f = _make_fake_flight(FlightType.ESCORT, plan_log, "esc-wait")
+    aewc_inflight_seen_wps: list[Any] = []
+    orig_wait_esc_recreate = aewc_wait_esc_f.recreate_flight_plan
+
+    def _wait_esc_recreate(dump_debug_info: bool = False) -> None:
+        aewc_inflight_seen_wps.append(aewc_inflight_pkg.waypoints)
+        orig_wait_esc_recreate(dump_debug_info=dump_debug_info)
+
+    aewc_wait_esc_f.recreate_flight_plan = _wait_esc_recreate
+    aewc_inflight_pkg = _make_fake_package(
+        [aewc_inflight_f, aewc_wait_esc_f],
+        primary=aewc_inflight_f,
+        tot=fixed_tot,
+        name="FriendlyOrbitMixed",
+        friendly=True,
+    )
+    aewc_inflight_pkg.waypoints = "stale-mixed-aewc-wps"
+
     blue_ato = AirTaskingOrder()
-    blue_ato.packages = cast(Any, [flipped_no_wp_pkg, past_start_pkg, aewc_pkg])
+    blue_ato.packages = cast(
+        Any, [flipped_no_wp_pkg, past_start_pkg, aewc_pkg, aewc_inflight_pkg]
+    )
     red_ato = AirTaskingOrder()
     blue_coalition = SimpleNamespace(
         player=Player.BLUE,
@@ -1815,6 +1858,7 @@ def test_pr8_review_regressions_rebuild_scheduler_and_waypoints() -> None:
     assert res.failed_preserved_packages[0][0] is flipped_no_wp_pkg
     assert past_start_f.state.start_time == sim_now
     assert aewc_seen_wps == [None]
+    assert aewc_inflight_seen_wps == [None]
 
     # WaypointGenerator.set_takeoff_time() must clamp negative remaining time to 0s.
     from game.ato.starttype import StartType
@@ -2087,20 +2131,94 @@ def test_pr8_review_regressions_rebuild_scheduler_and_waypoints() -> None:
     assert new_rec_cvn2.time_over_target == ferry_eta
     assert new_cap.time_over_target == wave1
 
-    # Finding #11: enable_transfer_cheat marks owning coalition dirty when
-    # untasked_crewed_aircraft > 0 (and does not when 0).
+    # Pass 2 Finding #2: Preserved RECOVERY tanker at 10:30 (duration=30m) MUST NOT
+    # swallow an earlier uncovered carrier wave arriving at 10:05 before takeoff.
+    early_wave = datetime(2026, 1, 1, 10, 5, 0)
+    pres_later_rec = _HashableObj(
+        primary_task=FlightType.RECOVERY,
+        target=cvn1,
+        flights=[_mk_carrier_fl(FlightType.RECOVERY, 1, cvn1, cvn1)],
+        auto_asap=False,
+        time_over_target=datetime(2026, 1, 1, 10, 30, 0),
+    )
+    early_and_late = _HashableObj(
+        primary_task=FlightType.STRIKE,
+        target=cp_enemy,
+        flights=[
+            _mk_carrier_fl(
+                FlightType.STRIKE,
+                4,
+                cvn1,
+                cvn1,
+                land_time=early_wave + timedelta(minutes=10),
+            ),
+            _mk_carrier_fl(
+                FlightType.STRIKE,
+                4,
+                cvn1,
+                cvn1,
+                land_time=wave2 + timedelta(minutes=10),
+            ),
+        ],
+        auto_asap=False,
+        time_over_target=sim_now,
+    )
+    new_rec_early: Any = _HashableObj(
+        primary_task=FlightType.RECOVERY,
+        target=cvn1,
+        flights=[],
+        auto_asap=False,
+        time_over_target=datetime.min,
+    )
+    new_rec_early.set_tot_asap = lambda t: setattr(new_rec_early, "time_over_target", t)
+    ato_early = AirTaskingOrder()
+    ato_early.packages = cast(Any, [pres_later_rec, early_and_late, new_rec_early])
+    coalition_early = SimpleNamespace(
+        ato=ato_early,
+        game=SimpleNamespace(
+            settings=SimpleNamespace(
+                desired_tanker_on_station_time=timedelta(minutes=60)
+            )
+        ),
+    )
+    try:
+        cast(Any, ms_mod).TotEstimator = lambda _p: SimpleNamespace(
+            earliest_tot=lambda _now: sim_now + timedelta(minutes=20)
+        )
+        MissionScheduler(
+            cast(Any, coalition_early), timedelta(minutes=0)
+        ).schedule_missions(
+            sim_now,
+            preserved_packages=cast(Any, {pres_later_rec, early_and_late}),
+        )
+    finally:
+        cast(Any, ms_mod).TotEstimator = orig_tot
+    assert new_rec_early.time_over_target == early_wave
+
+    # Finding #11 & Pass 2 Finding #4: enable_transfer_cheat marks owning coalition
+    # dirty only when location actually changed and untasked_crewed_aircraft > 0.
     cheat_dirty: list[Player] = []
-    for crewed in (0, 2):
+    for crewed, moves, expected_dirty in (
+        (0, True, []),
+        (2, False, []),
+        (2, True, [Player.BLUE]),
+    ):
         cheat_dirty.clear()
+        old_base = SimpleNamespace(name="OldBase")
         dest = SimpleNamespace(name="NewBase")
         sq_obj = SimpleNamespace(
             player=Player.BLUE,
-            location=SimpleNamespace(name="OldBase"),
+            location=old_base,
             untasked_aircraft=crewed,
             untasked_crewed_aircraft=crewed,
             coalition=None,
             relocate_to=lambda _d: None,
         )
+
+        def _do_relocate(d: Any, _sq: Any = sq_obj, _moves: bool = moves) -> None:
+            if _moves:
+                _sq.location = d
+
         fake_dlg: Any = SimpleNamespace(
             transfer_destination=SimpleNamespace(itemData=lambda _idx: dest),
             squadron=sq_obj,
@@ -2112,12 +2230,12 @@ def test_pr8_review_regressions_rebuild_scheduler_and_waypoints() -> None:
                 replace_from_game=lambda player: None,
             ),
             sim_controller=None,
-            _instant_relocate=lambda _d: None,
+            _instant_relocate=_do_relocate,
             _mark_ato_dirty=lambda: cheat_dirty.append(Player.BLUE),
             squadron_changed=MagicMock(),
         )
         SquadronDialog.on_destination_changed(fake_dlg, 0)
-        assert cheat_dirty == ([Player.BLUE] if crewed > 0 else [])
+        assert cheat_dirty == expected_dirty
 
 
 def test_package_fulfiller_real_builder_rolls_back_main_and_escort_failures() -> None:

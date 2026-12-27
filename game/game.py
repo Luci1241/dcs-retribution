@@ -982,7 +982,10 @@ class Game:
 
             plan_order = sorted(to_replan, key=_plan_priority)
             try:
-                if not has_active_standard_flight:
+                if not has_active_standard_flight or (
+                    target_is_friendly
+                    and package.primary_task in support_or_defensive_tasks
+                ):
                     package.waypoints = None
                 for flight in plan_order:
                     flight.recreate_flight_plan(dump_debug_info=False)

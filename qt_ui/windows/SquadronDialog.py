@@ -545,6 +545,7 @@ class SquadronDialog(QDialog):
                 else nullcontext()
             )
             events = GameUpdateEvents()
+            before_location = self.squadron.location
             instant_relocated = False
             with pause_ctx:
                 old_ferry = (
@@ -633,6 +634,7 @@ class SquadronDialog(QDialog):
                 )
                 or (
                     instant_relocated
+                    and self.squadron.location != before_location
                     and SquadronDialog._count_increased(
                         0, getattr(self.squadron, "untasked_crewed_aircraft", None)
                     )
@@ -686,6 +688,7 @@ class SquadronDialog(QDialog):
             and self.squadron.settings.auto_ato_behavior
             in (AutoAtoBehavior.Never, AutoAtoBehavior.Disabled)
             and self.squadron.untasked_aircraft > 0
+            and getattr(self.squadron, "pilot_limits_enabled", True)
         ):
             self._mark_ato_dirty()
         self.squadron_changed.emit(self.squadron)

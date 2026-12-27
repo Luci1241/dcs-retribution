@@ -178,14 +178,20 @@ class MissionScheduler:
                     filtered.append(eta)
             reserved = preserved_recovery_tots.get(cp, [])
             for pres_tot in reserved:
-                matches = [t for t in filtered if abs(t - pres_tot) < duration]
+                matches = [
+                    t for t in filtered if timedelta() <= (t - pres_tot) < duration
+                ]
                 if matches:
-                    closest = min(matches, key=lambda t: abs(t - pres_tot))
+                    closest = min(matches, key=lambda t: t - pres_tot)
                     filtered.remove(closest)
             if reserved:
                 filtered.sort(
                     key=lambda t: (
-                        1 if any(abs(t - p) < duration for p in reserved) else 0,
+                        (
+                            1
+                            if any(timedelta() <= (t - p) < duration for p in reserved)
+                            else 0
+                        ),
                         t,
                     )
                 )
