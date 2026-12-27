@@ -37,6 +37,9 @@ from game.ato.loadouts import Loadout
 from game.ato.package import Package
 from game.theater import Player
 from qt_ui.blocksignals import block_signals
+from qt_ui.windows.mission.flight.waypoints.QFlightWaypointInfoBox import (
+    QFlightWaypointInfoBox,
+)
 from qt_ui.windows.mission.flight.waypoints.QFlightWaypointList import (
     QFlightWaypointList,
 )
@@ -105,12 +108,24 @@ class QFlightWaypointTab(QFrame):
 
     def init_ui(self):
         layout = QGridLayout()
+        layout.setColumnStretch(0, 1)
+        layout.setColumnStretch(1, 0)
 
         self.flight_waypoint_list = QFlightWaypointList(self.package, self.flight)
+        sel_model = (
+            self.flight_waypoint_list.selectionModel()
+            if hasattr(self.flight_waypoint_list, "selectionModel")
+            else None
+        )
+        if sel_model is not None:
+            sel_model.currentRowChanged.connect(self._update_waypoint_info_box)
         layout.addWidget(self.flight_waypoint_list, 0, 0)
 
+        self.waypoint_info_box = QFlightWaypointInfoBox()
+        layout.addWidget(self.waypoint_info_box, 1, 0)
+
         rlayout = QVBoxLayout()
-        layout.addLayout(rlayout, 0, 1)
+        layout.addLayout(rlayout, 0, 1, 2, 1)
 
         rlayout.addWidget(QLabel("<strong>Altitude :</strong>"))
         rlayout.addWidget(QLabel("<small>Set all en-route waypoints</small>"))
@@ -212,6 +227,22 @@ class QFlightWaypointTab(QFrame):
         rlayout.addStretch()
         self.setLayout(layout)
         self.refresh_standoff_controls()
+        self._update_waypoint_info_box()
+
+    def _update_waypoint_info_box(self, *_args) -> None:
+        if self.flight_waypoint_list is None or not hasattr(self, "waypoint_info_box"):
+            return
+        waypoints = self.flight.flight_plan.waypoints
+        if not waypoints:
+            return
+        row = (
+            self.flight_waypoint_list.currentIndex().row()
+            if hasattr(self.flight_waypoint_list, "currentIndex")
+            else 0
+        )
+        if row < 0 or row >= len(waypoints):
+            row = 0
+        self.waypoint_info_box.set_flight_waypoint(waypoints[row])
 
     def on_add_nav(self):
         selected = self.flight_waypoint_list.selectedIndexes()
@@ -550,4 +581,5 @@ class QFlightWaypointTab(QFrame):
     def on_change(self):
         self.flight_waypoint_list.update_list()
         self.flight_waypoint_list.on_changed()
+        self._update_waypoint_info_box()
         self.update()

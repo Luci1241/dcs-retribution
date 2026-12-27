@@ -11,6 +11,12 @@ origin: USA
 price: 40
 role: Stealth Air-Superiority Fighter
 has_built_in_ecm: true
+fuel:
+  taxi: 200
+  climb_ppm: 42
+  cruise_ppm: 14
+  combat_ppm: 24
+  min_safe: 2000
 variants:
   F-22A Raptor: {}
 radios:

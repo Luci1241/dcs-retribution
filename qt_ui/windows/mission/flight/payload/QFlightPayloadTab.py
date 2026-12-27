@@ -15,6 +15,12 @@ from PySide6.QtWidgets import (
 from game import Game
 from game.ato.flight import Flight
 from game.ato.flightmember import FlightMember
+from game.ato.fuel_estimation import (
+    compute_payload_fuel_summary,
+    format_endurance,
+    format_fuel_mass,
+    lbs_to_kg_value,
+)
 from game.ato.loadouts import Loadout
 from qt_ui.blocksignals import block_signals
 from qt_ui.widgets.QLabeledWidget import QLabeledWidget
@@ -129,6 +135,106 @@ class DcsFuelSelector(QHBoxLayout):
         return round(value * self.LBS2KGS_FACTOR)
 
 
+class PayloadSummaryBar(QFrame):
+    """Live dark-themed fuel, gross weight/MTOW, range, and bingo summary bar."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setStyleSheet(
+            "PayloadSummaryBar {"
+            "  background-color: #1D2731;"
+            "  border: 1px solid #435466;"
+            "  border-radius: 3px;"
+            "  padding: 4px 8px;"
+            "}"
+        )
+        vbox = QVBoxLayout(self)
+        vbox.setContentsMargins(6, 4, 6, 4)
+        vbox.setSpacing(2)
+
+        top_row = QHBoxLayout()
+        self.fuel_label = QLabel("Fuel: —")
+        self.fuel_label.setProperty("style", "text-sm")
+        self.weight_label = QLabel("Weight: —")
+        self.weight_label.setProperty("style", "text-sm")
+        top_row.addWidget(self.fuel_label)
+        top_row.addStretch()
+        top_row.addWidget(self.weight_label)
+        vbox.addLayout(top_row)
+
+        bottom_row = QHBoxLayout()
+        self.range_label = QLabel("Range: —")
+        self.range_label.setProperty("style", "text-sm")
+        self.warning_label = QLabel("")
+        self.warning_label.setProperty("style", "text-sm")
+        self.warning_label.setVisible(False)
+        bottom_row.addWidget(self.range_label)
+        bottom_row.addStretch()
+        bottom_row.addWidget(self.warning_label)
+        vbox.addLayout(bottom_row)
+
+    def update_summary(
+        self, flight: Flight, member: FlightMember, use_lbs: bool
+    ) -> None:
+        summary = compute_payload_fuel_summary(flight, member)
+        int_txt = format_fuel_mass(summary.internal_fuel_kg, use_lbs)
+        ext_txt = format_fuel_mass(summary.external_fuel_kg, use_lbs)
+        tot_txt = format_fuel_mass(summary.total_fuel_kg, use_lbs)
+        self.fuel_label.setText(
+            f"<b>Fuel:</b> {int_txt} int + {ext_txt} ext = <b>{tot_txt}</b>"
+        )
+
+        if summary.gross_weight_kg is not None and summary.mtow_kg is not None:
+            gross_txt = format_fuel_mass(summary.gross_weight_kg, use_lbs)
+            mtow_txt = format_fuel_mass(summary.mtow_kg, use_lbs)
+            if summary.is_overweight:
+                over_txt = format_fuel_mass(summary.overweight_kg, use_lbs)
+                self.weight_label.setText(
+                    f"<b>Weight:</b> <span style='color:#F5A623;'>{gross_txt} / "
+                    f"{mtow_txt} (OVERWEIGHT +{over_txt})</span>"
+                )
+            else:
+                self.weight_label.setText(f"<b>Weight:</b> {gross_txt} / {mtow_txt}")
+        else:
+            stores_txt = format_fuel_mass(summary.stores_weight_kg, use_lbs)
+            self.weight_label.setText(f"<b>Stores:</b> {stores_txt} (MTOW N/A)")
+
+        parts: list[str] = []
+        if summary.has_fuel_profile and summary.estimated_range_nm is not None:
+            end_txt = format_endurance(summary.estimated_endurance_minutes)
+            parts.append(
+                f"<b>Est. Range:</b> ~{round(summary.estimated_range_nm)} nm ({end_txt})"
+            )
+            if summary.estimated_combat_radius_nm is not None:
+                parts.append(
+                    f"<b>Radius:</b> ~{round(summary.estimated_combat_radius_nm)} nm"
+                )
+        else:
+            parts.append("<b>Est. Range:</b> N/A (no fuel profile)")
+
+        if summary.bingo_lbs is not None and summary.joker_lbs is not None:
+            bingo_kg = lbs_to_kg_value(summary.bingo_lbs)
+            joker_kg = lbs_to_kg_value(summary.joker_lbs)
+            parts.append(f"<b>Bingo:</b> {format_fuel_mass(bingo_kg, use_lbs)}")
+            parts.append(f"<b>Joker:</b> {format_fuel_mass(joker_kg, use_lbs)}")
+
+        self.range_label.setText("  |  ".join(parts))
+
+        warnings: list[str] = []
+        if summary.is_overweight:
+            warnings.append("OVERWEIGHT")
+        if summary.is_fuel_short:
+            warnings.append("FUEL < BINGO")
+        if warnings:
+            self.warning_label.setText(
+                f"<b style='color:#F5A623;'>⚠ {' · '.join(warnings)}</b>"
+            )
+            self.warning_label.setVisible(True)
+        else:
+            self.warning_label.setText("")
+            self.warning_label.setVisible(False)
+
+
 class QFlightPayloadTab(QFrame):
     def __init__(self, flight: Flight, game: Game):
         super(QFlightPayloadTab, self).__init__()
@@ -138,6 +244,7 @@ class QFlightPayloadTab(QFrame):
         )
         self.payload_editor.toggled.connect(self.on_custom_toggled)
         self.payload_editor.saved.connect(self.on_saved_payload)
+        self.payload_editor.loadout_modified.connect(self.refresh_summary)
 
         layout = QVBoxLayout()
 
@@ -220,7 +327,12 @@ class QFlightPayloadTab(QFrame):
         docsText.setOpenExternalLinks(True)
 
         self.fuel_selector = DcsFuelSelector(flight)
+        self.fuel_selector.fuel.valueChanged.connect(self.refresh_summary)
+        self.fuel_selector.unit.currentIndexChanged.connect(self.refresh_summary)
         layout.addLayout(self.fuel_selector)
+
+        self.summary_bar = PayloadSummaryBar(self)
+        layout.addWidget(self.summary_bar)
 
         self.loadout_selector = DcsLoadoutSelector(
             flight, self.member_selector.selected_member
@@ -231,9 +343,19 @@ class QFlightPayloadTab(QFrame):
         layout.addWidget(docsText)
 
         self.setLayout(layout)
+        self.refresh_summary()
+
+    def refresh_summary(self, *_args) -> None:
+        if not hasattr(self, "summary_bar"):
+            return
+        use_lbs = self.fuel_selector.unit.currentIndex() == 1
+        self.summary_bar.update_summary(
+            self.flight, self.member_selector.selected_member, use_lbs
+        )
 
     def resize_for_flight(self) -> None:
         self.member_selector.setMaximum(self.flight.count)
+        self.refresh_summary()
 
     def reload_from_flight(self) -> None:
         member = self.member_selector.selected_member
@@ -244,6 +366,8 @@ class QFlightPayloadTab(QFrame):
         )
         with block_signals(self.loadout_selector):
             self.loadout_selector.select_loadout_by_name(name)
+        if callable(getattr(self, "refresh_summary", None)):
+            self.refresh_summary()
 
     def rebind_to_selected_member(self) -> None:
         member = self.member_selector.selected_member
@@ -276,6 +400,8 @@ class QFlightPayloadTab(QFrame):
             self.loadout_selector.setEnabled(True)
             self.payload_editor.setEnabled(True)
             self.livery_selector.setEnabled(True)
+        if callable(getattr(self, "refresh_summary", None)):
+            self.refresh_summary()
 
     def loadout_at(self, index: int) -> Loadout:
         loadout = self.loadout_selector.itemData(index)
@@ -299,6 +425,7 @@ class QFlightPayloadTab(QFrame):
         if self.flight.use_same_loadout_for_all_members:
             self.flight.roster.use_same_loadout_for_all_members()
         self.payload_editor.reset_pylons()
+        self.refresh_summary()
 
     def on_custom_toggled(self, use_custom: bool) -> None:
         self.loadout_selector.setDisabled(use_custom)
@@ -311,6 +438,7 @@ class QFlightPayloadTab(QFrame):
             self.payload_editor.reset_pylons()
         if self.flight.use_same_loadout_for_all_members:
             self.flight.roster.use_same_loadout_for_all_members()
+        self.refresh_summary()
 
     def on_saved_payload(self, payload_name: str) -> None:
         loadout = self.member_selector.selected_member.loadout
@@ -323,6 +451,7 @@ class QFlightPayloadTab(QFrame):
         else:
             self.loadout_selector.addItem(payload_name, loadout)
             self.loadout_selector.setCurrentIndex(self.loadout_selector.count() - 1)
+        self.refresh_summary()
 
     def on_same_loadout_toggled(self, checked: bool) -> None:
         self.flight.use_same_loadout_for_all_members = checked
@@ -335,6 +464,7 @@ class QFlightPayloadTab(QFrame):
                 self.rebind_to_selected_member()
         else:
             self.flight.roster.use_distinct_loadouts_for_each_member()
+        self.refresh_summary()
 
     def on_same_livery_toggled(self, checked: bool) -> None:
         self.flight.use_same_livery_for_all_members = checked

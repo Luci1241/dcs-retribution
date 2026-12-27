@@ -48,6 +48,31 @@ if TYPE_CHECKING:
 F18_TGP_PYLON: int = 4
 
 
+def _flight_clone_block_reason(flight: Flight) -> Optional[str]:
+    """Return a user-facing reason if ``flight`` cannot be cloned safely."""
+    squadron = flight.squadron
+    if flight.departure.captured != flight.coalition.player:
+        return f"Departure base {flight.departure.name} is no longer friendly."
+    if not flight.departure.can_operate(flight.unit_type):
+        return (
+            f"{flight.departure.name} cannot operate {flight.unit_type.display_name}."
+        )
+    if squadron.untasked_aircraft < flight.count:
+        return (
+            f"{squadron.name} needs {flight.count} spare "
+            f"{flight.unit_type.display_name} (only {squadron.untasked_aircraft} "
+            "untasked)."
+        )
+    if not squadron.can_provide_pilots(flight.count):
+        return (
+            f"{squadron.name} needs {flight.count} available pilot(s) "
+            f"(only {squadron.number_of_available_pilots} available)."
+        )
+    if flight.cargo is not None:
+        return "Transport flights with assigned cargo cannot be cloned."
+    return None
+
+
 class Flight(
     SidcDescribable, RadioFrequencyContainer, TacanContainer, CallsignContainer
 ):
@@ -379,13 +404,93 @@ class Flight(
         self._flight_plan_builder.regenerate(dump_debug_info)
 
     @staticmethod
-    def clone_flight(flight: Flight) -> Flight:
-        return Flight(
-            flight.package,
+    def clone_block_reason(flight: Flight) -> Optional[str]:
+        """Return a user-facing reason if ``flight`` cannot be cloned safely."""
+        return _flight_clone_block_reason(flight)
+
+    @staticmethod
+    def clone_flight(
+        flight: Flight, target_package: Optional[Package] = None
+    ) -> Flight:
+        from copy import deepcopy
+
+        reason = _flight_clone_block_reason(flight)
+        if reason is not None:
+            raise ValueError(reason)
+
+        pkg = target_package if target_package is not None else flight.package
+        start_type = flight.departure.required_aircraft_start_type or flight.start_type
+        custom_name = f"{flight.custom_name} (Copy)" if flight.custom_name else None
+        ingress_standoff = deepcopy(getattr(flight, "ingress_standoff", None))
+
+        clone = Flight(
+            pkg,
             flight.squadron,
             flight.count,
             flight.flight_type,
-            flight.start_type,
+            start_type,
             flight.divert,
-            ingress_standoff=getattr(flight, "ingress_standoff", None),
+            custom_name=custom_name,
+            ingress_standoff=ingress_standoff,
         )
+        try:
+            # Never duplicate unique player pilot slots onto a cloned flight when AI
+            # pilots are available in the squadron pool.
+            source_pilot_ids = {
+                id(p) for p in flight.roster.iter_pilots() if p is not None
+            }
+            for idx, member in enumerate(clone.roster.members):
+                pilot = member.pilot
+                if pilot is None:
+                    continue
+                if id(pilot) in source_pilot_ids or (
+                    pilot.player and flight.roster.player_count > 0
+                ):
+                    ai_candidate = next(
+                        (
+                            p
+                            for p in clone.squadron.available_pilots
+                            if not p.player and id(p) not in source_pilot_ids
+                        ),
+                        None,
+                    )
+                    if ai_candidate is not None:
+                        clone.roster.set_pilot(idx, ai_candidate)
+                    elif pilot.player and flight.roster.player_count > 0:
+                        # No AI pilot available — clear player flag on slot instead
+                        # of silently duplicating a single-player slot.
+                        clone.roster.set_pilot(idx, None)
+
+            clone.fuel = flight.fuel
+            clone.use_same_loadout_for_all_members = (
+                flight.use_same_loadout_for_all_members
+            )
+            clone.use_same_livery_for_all_members = (
+                flight.use_same_livery_for_all_members
+            )
+            clone.props = deepcopy(flight.props)
+
+            for src_member, dst_member in zip(
+                flight.roster.members, clone.roster.members
+            ):
+                dst_member.loadout = deepcopy(src_member.loadout)
+                dst_member.use_custom_loadout = src_member.use_custom_loadout
+                dst_member.livery = src_member.livery
+                dst_member.use_livery_set = src_member.use_livery_set
+                dst_member.properties = deepcopy(src_member.properties)
+
+            # Deep-copy the source flight plan directly without triggering a premature
+            # regenerate() before the clone is attached to its target package.
+            from game.ato.flightplans.custom import Builder as CustomBuilder
+
+            src_plan = flight.flight_plan
+            if src_plan is not None and getattr(src_plan, "layout", None) is not None:
+                cloned_plan = type(src_plan)(clone, deepcopy(src_plan.layout))
+                cloned_plan.tot_offset = src_plan.tot_offset
+                if isinstance(flight._flight_plan_builder, CustomBuilder):
+                    clone._flight_plan_builder = CustomBuilder(clone)
+                clone._flight_plan_builder._flight_plan = cloned_plan
+        except Exception:
+            clone.return_pilots_and_aircraft()
+            raise
+        return clone

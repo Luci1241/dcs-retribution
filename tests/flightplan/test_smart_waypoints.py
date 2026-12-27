@@ -475,7 +475,20 @@ def test_sead_search_point_stays_outside_threat_when_arm_outranges_sam() -> None
 def test_flight_setstate_and_clone_handle_ingress_standoff() -> None:
     from game.ato.flight import Flight
 
-    fake_squadron = SimpleNamespace(settings=SimpleNamespace())
+    fake_squadron = SimpleNamespace(
+        name="VF-1",
+        settings=SimpleNamespace(),
+        untasked_aircraft=4,
+        can_provide_pilots=lambda _n: True,
+        available_pilots=[],
+    )
+    fake_departure = SimpleNamespace(
+        name="Base",
+        captured=True,
+        can_operate=lambda _u: True,
+        required_aircraft_start_type=None,
+    )
+    fake_coalition = SimpleNamespace(player=True)
     flight = object.__new__(Flight)
     state = {
         "squadron": fake_squadron,
@@ -488,17 +501,37 @@ def test_flight_setstate_and_clone_handle_ingress_standoff() -> None:
 
     def _capture_flight(*args: Any, **kwargs: Any) -> Any:
         cloned_kwargs.update(kwargs)
-        return SimpleNamespace(**kwargs)
+        return SimpleNamespace(
+            roster=SimpleNamespace(members=[]),
+            flight_plan=SimpleNamespace(layout=None, tot_offset=None),
+            _flight_plan_builder=SimpleNamespace(_flight_plan=None),
+            return_pilots_and_aircraft=lambda: None,
+            **kwargs,
+        )
 
     src = cast(
         Any,
         SimpleNamespace(
             package=None,
             squadron=fake_squadron,
+            coalition=fake_coalition,
+            departure=fake_departure,
+            unit_type=SimpleNamespace(display_name="F-16C"),
+            cargo=None,
+            custom_name=None,
             count=1,
             flight_type=FlightType.DEAD,
             start_type=None,
             divert=None,
+            fuel=3000.0,
+            use_same_loadout_for_all_members=True,
+            use_same_livery_for_all_members=True,
+            props={},
+            roster=SimpleNamespace(
+                members=[], iter_pilots=lambda: iter([]), player_count=0
+            ),
+            flight_plan=SimpleNamespace(layout=None, tot_offset=None),
+            _flight_plan_builder=SimpleNamespace(_flight_plan=None),
             ingress_standoff=nautical_miles(90),
         ),
     )
@@ -512,10 +545,24 @@ def test_flight_setstate_and_clone_handle_ingress_standoff() -> None:
         SimpleNamespace(
             package=None,
             squadron=fake_squadron,
+            coalition=fake_coalition,
+            departure=fake_departure,
+            unit_type=SimpleNamespace(display_name="F-16C"),
+            cargo=None,
+            custom_name=None,
             count=1,
             flight_type=FlightType.DEAD,
             start_type=None,
             divert=None,
+            fuel=3000.0,
+            use_same_loadout_for_all_members=True,
+            use_same_livery_for_all_members=True,
+            props={},
+            roster=SimpleNamespace(
+                members=[], iter_pilots=lambda: iter([]), player_count=0
+            ),
+            flight_plan=SimpleNamespace(layout=None, tot_offset=None),
+            _flight_plan_builder=SimpleNamespace(_flight_plan=None),
         ),
     )
     with patch("game.ato.flight.Flight", side_effect=_capture_flight):

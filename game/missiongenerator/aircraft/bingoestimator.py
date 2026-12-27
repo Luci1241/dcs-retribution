@@ -63,4 +63,6 @@ class BingoEstimator:
         return round(bingo / 100) * 100
 
     def _max_distance_from(self, point: Point) -> Distance:
+        if not self.waypoints:
+            return meters(0)
         return max(meters(point.distance_to_point(w.position)) for w in self.waypoints)

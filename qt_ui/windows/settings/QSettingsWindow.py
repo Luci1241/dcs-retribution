@@ -16,6 +16,8 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QGroupBox,
     QLabel,
+    QLayout,
+    QLineEdit,
     QListView,
     QPushButton,
     QScrollArea,
@@ -49,6 +51,17 @@ from qt_ui.windows.GameUpdateSignal import GameUpdateSignal
 from qt_ui.windows.settings.plugins import PluginOptionsPage, PluginsPage
 
 
+def _set_layout_widgets_visible(layout: QLayout, visible: bool) -> None:
+    for i in range(layout.count()):
+        item = layout.itemAt(i)
+        if item is None:
+            continue
+        if (widget := item.widget()) is not None:
+            widget.setVisible(visible)
+        elif (child_layout := item.layout()) is not None:
+            _set_layout_widgets_visible(child_layout, visible)
+
+
 class CheatSettingsBox(QGroupBox):
     def __init__(
         self, sc: SettingsContainer, apply_settings: Callable[[], None]
@@ -56,6 +69,7 @@ class CheatSettingsBox(QGroupBox):
         super().__init__("Cheat Settings")
         self.main_layout = QVBoxLayout()
         self.setLayout(self.main_layout)
+        self._rows: list[tuple[str, QLayout]] = []
 
         # Frontline
         self.frontline_cheat_checkbox = QCheckBox()
@@ -65,6 +79,7 @@ class CheatSettingsBox(QGroupBox):
             "Enable Frontline Cheats:", self.frontline_cheat_checkbox
         )
         self.main_layout.addLayout(self.frontline_cheat)
+        self._rows.append(("enable frontline cheats", self.frontline_cheat))
 
         # Base capture
         self.base_capture_cheat_checkbox = QCheckBox()
@@ -76,6 +91,7 @@ class CheatSettingsBox(QGroupBox):
             "Enable Base Capture Cheat:", self.base_capture_cheat_checkbox
         )
         self.main_layout.addLayout(self.base_capture_cheat)
+        self._rows.append(("enable base capture cheat", self.base_capture_cheat))
 
         # Runway state
         self.base_runway_state_cheat_checkbox = QCheckBox()
@@ -83,11 +99,11 @@ class CheatSettingsBox(QGroupBox):
             sc.settings.enable_runway_state_cheat
         )
         self.base_runway_state_cheat_checkbox.toggled.connect(apply_settings)
-        self.main_layout.addLayout(
-            QLabeledWidget(
-                "Enable Runway State Cheat:", self.base_runway_state_cheat_checkbox
-            )
+        self.base_runway_state_cheat = QLabeledWidget(
+            "Enable Runway State Cheat:", self.base_runway_state_cheat_checkbox
         )
+        self.main_layout.addLayout(self.base_runway_state_cheat)
+        self._rows.append(("enable runway state cheat", self.base_runway_state_cheat))
 
         # Instant transfer
         self.transfer_cheat_checkbox = QCheckBox()
@@ -97,6 +113,9 @@ class CheatSettingsBox(QGroupBox):
             "Enable Instant Squadron Transfer Cheat:", self.transfer_cheat_checkbox
         )
         self.main_layout.addLayout(self.transfer_cheat)
+        self._rows.append(
+            ("enable instant squadron transfer cheat", self.transfer_cheat)
+        )
 
         # Air wing adjustments
         self.air_wing_adjustments_checkbox = QCheckBox()
@@ -108,6 +127,7 @@ class CheatSettingsBox(QGroupBox):
             "Enable Air Wing adjustments:", self.air_wing_adjustments_checkbox
         )
         self.main_layout.addLayout(self.air_wing_cheat)
+        self._rows.append(("enable air wing adjustments cheat", self.air_wing_cheat))
 
         # Buy/Sell actions for OPFOR
         self.opfor_buysell_checkbox = QCheckBox()
@@ -117,6 +137,25 @@ class CheatSettingsBox(QGroupBox):
             "Enable OPFOR Buy/Sell actions Cheat:", self.opfor_buysell_checkbox
         )
         self.main_layout.addLayout(self.redfor_buysell_cheat)
+        self._rows.append(
+            ("enable opfor buy sell actions cheat", self.redfor_buysell_cheat)
+        )
+
+    def apply_filter(self, query: str) -> int:
+        q = query.strip().casefold()
+        if not q or "cheat" in q:
+            for _, row_layout in self._rows:
+                _set_layout_widgets_visible(row_layout, True)
+            self.setVisible(True)
+            return len(self._rows)
+        matches = 0
+        for text, row_layout in self._rows:
+            visible = q in text
+            _set_layout_widgets_visible(row_layout, visible)
+            if visible:
+                matches += 1
+        self.setVisible(matches > 0)
+        return matches
 
     @property
     def show_frontline_cheat(self) -> bool:
@@ -157,6 +196,7 @@ class AutoSettingsLayout(QGridLayout):
         self.sc = sc
         self.write_full_settings = write_full_settings
         self.settings_map: Dict[str, QWidget] = {}
+        self._rows: list[tuple[str, QLabel, object]] = []
 
         self.init_ui()
 
@@ -164,7 +204,7 @@ class AutoSettingsLayout(QGridLayout):
         for row, (name, description) in enumerate(
             Settings.fields(self.page, self.section)
         ):
-            self.add_label(row, description)
+            label = self.add_label(row, description)
             if isinstance(description, BooleanOption):
                 self.add_checkbox_for(row, name, description)
             elif isinstance(description, ChoicesOption):
@@ -177,8 +217,42 @@ class AutoSettingsLayout(QGridLayout):
                 self.add_duration_controls_for(row, name, description)
             else:
                 raise TypeError(f"Unhandled option type: {description}")
+            search_text = " ".join(
+                [
+                    self.page,
+                    self.section,
+                    name,
+                    description.text or "",
+                    description.detail or "",
+                    description.tooltip or "",
+                ]
+            ).casefold()
+            self._rows.append((search_text, label, self.settings_map[name]))
 
-    def add_label(self, row: int, description: OptionDescription) -> None:
+    def apply_filter(self, query: str) -> int:
+        q = query.strip().casefold()
+        if not q or q in self.section.casefold() or q in self.page.casefold():
+            for _, label, control in self._rows:
+                label.setVisible(True)
+                if isinstance(control, QWidget):
+                    control.setVisible(True)
+                elif isinstance(control, QLayout):
+                    _set_layout_widgets_visible(control, True)
+            return len(self._rows)
+
+        matches = 0
+        for search_text, label, control in self._rows:
+            visible = q in search_text
+            label.setVisible(visible)
+            if isinstance(control, QWidget):
+                control.setVisible(visible)
+            elif isinstance(control, QLayout):
+                _set_layout_widgets_visible(control, visible)
+            if visible:
+                matches += 1
+        return matches
+
+    def add_label(self, row: int, description: OptionDescription) -> QLabel:
         wrapped_title = "<br />".join(textwrap.wrap(description.text, width=55))
         text = f"<strong>{wrapped_title}</strong>"
         if description.detail is not None:
@@ -189,6 +263,7 @@ class AutoSettingsLayout(QGridLayout):
             label.setToolTip(description.tooltip)
         label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.addWidget(label, row, 0)
+        return label
 
     def add_checkbox_for(self, row: int, name: str, description: BooleanOption) -> None:
         def on_toggle(value: bool) -> None:
@@ -310,6 +385,11 @@ class AutoSettingsGroup(QGroupBox):
         self.layout = AutoSettingsLayout(page, section, sc, write_full_settings)
         self.setLayout(self.layout)
 
+    def apply_filter(self, query: str) -> int:
+        matches = self.layout.apply_filter(query)
+        self.setVisible(not query.strip() or matches > 0)
+        return matches
+
     def update_from_settings(self) -> None:
         self.layout.update_from_settings()
 
@@ -324,12 +404,15 @@ class AutoSettingsPageLayout(QVBoxLayout):
         super().__init__()
         self.setAlignment(Qt.AlignmentFlag.AlignTop)
 
-        self.widgets = []
+        self.widgets: list[AutoSettingsGroup] = []
         for section in Settings.sections(page):
             self.widgets.append(
                 AutoSettingsGroup(page, section, sc, write_full_settings)
             )
             self.addWidget(self.widgets[-1])
+
+    def apply_filter(self, query: str) -> int:
+        return sum(w.apply_filter(query) for w in self.widgets)
 
     def update_from_settings(self) -> None:
         for w in self.widgets:
@@ -346,6 +429,9 @@ class AutoSettingsPage(QWidget):
         super().__init__()
         self.layout = AutoSettingsPageLayout(page, sc, write_full_settings)
         self.setLayout(self.layout)
+
+    def apply_filter(self, query: str) -> int:
+        return self.layout.apply_filter(query)
 
     def update_from_settings(self) -> None:
         self.layout.update_from_settings()
@@ -409,6 +495,12 @@ class QSettingsWidget(QtWidgets.QWizardPage, SettingsContainer):
         self.categoryList = QListView()
         self.right_layout = QStackedLayout()
 
+        self.search_input = QLineEdit()
+        self.search_input.setPlaceholderText("Search settings...")
+        self.search_input.setClearButtonEnabled(True)
+        self.search_input.setMaximumWidth(175)
+        self.search_input.textChanged.connect(self.apply_search_filter)
+
         self.categoryList.setMaximumWidth(175)
 
         self.categoryModel = QStandardItemModel(self.categoryList)
@@ -466,17 +558,54 @@ class QSettingsWidget(QtWidgets.QWizardPage, SettingsContainer):
             self.onSelectionChanged
         )
 
-        self.layout.addWidget(self.categoryList, 0, 0, 1, 1)
+        self.layout.addWidget(self.search_input, 0, 0, 1, 1)
+        self.layout.addWidget(self.categoryList, 1, 0, 1, 1)
         self.layout.addLayout(self.right_layout, 0, 1, 5, 1)
 
         load = QPushButton("Load Settings")
         load.clicked.connect(self.load_settings)
-        self.layout.addWidget(load, 1, 0, 1, 1)
+        self.layout.addWidget(load, 2, 0, 1, 1)
         save = QPushButton("Save Settings")
         save.clicked.connect(self.save_settings)
-        self.layout.addWidget(save, 2, 0, 1, 1)
+        self.layout.addWidget(save, 3, 0, 1, 1)
 
         self.setLayout(self.layout)
+
+    def apply_search_filter(self, text: str) -> None:
+        query = text.strip().casefold()
+        page_names = list(self.pages.keys())
+        first_visible_row: Optional[int] = None
+        current_row = self.categoryList.currentIndex().row()
+        current_still_visible = False
+
+        for row in range(self.categoryModel.rowCount()):
+            if row < len(page_names):
+                page = self.pages[page_names[row]]
+                matches = page.apply_filter(query)
+            elif row == len(page_names):
+                cheat_matches = self.cheat_options.apply_filter(query)
+                money_hit = (not query) or ("money" in query) or ("cheat" in query)
+                self.moneyCheatBox.setVisible(money_hit)
+                matches = cheat_matches + (1 if money_hit else 0)
+            elif row == len(page_names) + 1:
+                matches = self.pluginsPage.apply_filter(query)
+            else:
+                matches = self.pluginsOptionsPage.apply_filter(query)
+
+            hidden = bool(query) and matches == 0
+            self.categoryList.setRowHidden(row, hidden)
+            if not hidden:
+                if first_visible_row is None:
+                    first_visible_row = row
+                if row == current_row:
+                    current_still_visible = True
+
+        if not current_still_visible and first_visible_row is not None:
+            idx = self.categoryModel.index(first_visible_row, 0)
+            self.categoryList.selectionModel().setCurrentIndex(
+                idx, QItemSelectionModel.SelectionFlag.ClearAndSelect
+            )
+            self.right_layout.setCurrentIndex(first_visible_row)
 
     def initCheatLayout(self):
         self.cheatPage = QWidget()

@@ -1,3 +1,4 @@
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
@@ -12,6 +13,8 @@ from qt_ui.windows.QTacanDialog import QTacanDialog
 
 
 class QTacanWidget(QWidget):
+    tacan_changed = Signal(QWidget)
+
     def __init__(self, container: TacanContainer, game_model: GameModel) -> None:
         super().__init__()
 
@@ -65,6 +68,7 @@ class QTacanWidget(QWidget):
             self.ct.tcn_name = cs.upper()
         self.channel.setText(self._get_label_text())
         self.check_channel()
+        self.tacan_changed.emit(self)
 
     def reset_tacan(self) -> None:
         self._try_remove()
@@ -72,6 +76,7 @@ class QTacanWidget(QWidget):
         self.ct.tcn_name = None
         self.channel.setText(self._get_label_text())
         self._reset_color_and_tooltip()
+        self.tacan_changed.emit(self)
 
     def check_channel(self) -> None:
         if self.ct.tacan is None:

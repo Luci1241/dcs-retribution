@@ -4,6 +4,7 @@ from PySide6.QtCore import QItemSelectionModel, QPoint, QModelIndex
 from PySide6.QtGui import QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import (
     QHeaderView,
+    QSizePolicy,
     QTableView,
     QStyledItemDelegate,
     QWidget,
@@ -15,10 +16,11 @@ from game.ato.flight import Flight
 from game.ato.flightwaypoint import FlightWaypoint
 from game.ato.flightwaypointtype import FlightWaypointType
 from game.ato.package import Package
+from game.coords import leg_distance_nm_and_bearing
 from game.utils import Distance
 from qt_ui.windows.mission.flight.waypoints.QFlightWaypointItem import QWaypointItem
 
-HEADER_LABELS = ["Name", "Alt (ft)", "Alt Type", "TOT/DEPART"]
+HEADER_LABELS = ["Name", "Alt (ft)", "Alt Type", "Dist (nm)", "Brg", "TOT/DEPART"]
 
 
 class AltitudeEditorDelegate(QStyledItemDelegate):
@@ -45,8 +47,9 @@ class QFlightWaypointList(QTableView):
         self.setModel(self.model)
         self.model.setHorizontalHeaderLabels(HEADER_LABELS)
 
-        header = self.horizontalHeader()
-        header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.setMinimumWidth(420)
+        self._configure_header_modes()
         self.update_list()
 
         self.selectionModel().setCurrentIndex(
@@ -55,6 +58,16 @@ class QFlightWaypointList(QTableView):
 
         self.altitude_editor_delegate = AltitudeEditorDelegate(self)
         self.setItemDelegateForColumn(1, self.altitude_editor_delegate)
+
+    def _configure_header_modes(self) -> None:
+        header = self.horizontalHeader()
+        header.setStretchLastSection(False)
+        if self.model.columnCount() >= 6:
+            header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+            for col in range(1, 6):
+                header.setSectionResizeMode(
+                    col, QHeaderView.ResizeMode.ResizeToContents
+                )
 
     def update_list(self) -> None:
         # ignore signals when updating list so on_changed does not fire
@@ -66,22 +79,23 @@ class QFlightWaypointList(QTableView):
             self.model.clear()
 
             self.model.setHorizontalHeaderLabels(HEADER_LABELS)
+            self._configure_header_modes()
 
             waypoints = self.flight.flight_plan.waypoints
+            prev_wpt: Optional[FlightWaypoint] = None
             for row, waypoint in enumerate(waypoints):
-                self._add_waypoint_row(row, self.flight, waypoint)
-            self.selectionModel().setCurrentIndex(
-                self.model.index(current_index, 0),
-                QItemSelectionModel.SelectionFlag.Select,
-            )
+                self._add_waypoint_row(row, self.flight, waypoint, prev_wpt)
+                prev_wpt = waypoint
+            if waypoints:
+                safe_row = max(0, min(current_index, len(waypoints) - 1))
+                self.selectionModel().setCurrentIndex(
+                    self.model.index(safe_row, 0),
+                    QItemSelectionModel.SelectionFlag.Select,
+                )
             self.model.setVerticalHeaderLabels([str(n) for n in range(len(waypoints))])
             self.verticalHeader().setMaximumWidth(25)
 
             self.resizeColumnsToContents()
-            total_column_width = self.verticalHeader().width() + self.lineWidth()
-            for i in range(0, self.model.columnCount()):
-                total_column_width += self.columnWidth(i) + self.lineWidth()
-            self.setFixedWidth(total_column_width)
         finally:
             # stop ignoring signals
             self.model.blockSignals(False)
@@ -92,6 +106,7 @@ class QFlightWaypointList(QTableView):
         row: int,
         flight: Flight,
         waypoint: FlightWaypoint,
+        prev_waypoint: Optional[FlightWaypoint] = None,
     ) -> None:
         self.model.insertRow(self.model.rowCount())
 
@@ -107,10 +122,28 @@ class QFlightWaypointList(QTableView):
         altitude_type_item.setEditable(False)
         self.model.setItem(row, 2, altitude_type_item)
 
+        if row == 0 or prev_waypoint is None:
+            dist_text = "—"
+            brg_text = "—"
+        else:
+            dist_nm, brg_deg = leg_distance_nm_and_bearing(
+                prev_waypoint.position, waypoint.position
+            )
+            dist_text = f"{dist_nm:.1f}"
+            brg_text = f"{brg_deg:03d}°" if brg_deg is not None else "—"
+
+        dist_item = QStandardItem(dist_text)
+        dist_item.setEditable(False)
+        self.model.setItem(row, 3, dist_item)
+
+        brg_item = QStandardItem(brg_text)
+        brg_item.setEditable(False)
+        self.model.setItem(row, 4, brg_item)
+
         tot = self.tot_text(flight, waypoint)
         tot_item = QStandardItem(tot)
         tot_item.setEditable(False)
-        self.model.setItem(row, 3, tot_item)
+        self.model.setItem(row, 5, tot_item)
 
     def on_changed(self) -> None:
         for i in range(self.model.rowCount()):

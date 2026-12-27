@@ -1,19 +1,24 @@
 """Dialogs for creating and editing ATO packages."""
 
 import logging
+from datetime import timedelta
 from typing import Optional
 
 from PySide6.QtCore import QItemSelection, QTime, Qt, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QMessageBox,
     QPushButton,
+    QScrollArea,
+    QSpinBox,
     QTimeEdit,
     QVBoxLayout,
     QLineEdit,
+    QWidget,
 )
 
 from game.ato.flight import Flight
@@ -27,6 +32,7 @@ from game.radio.radios import RadioFrequency
 from game.server import EventStream
 from game.sim import GameUpdateEvents
 from game.theater.missiontarget import MissionTarget
+from qt_ui.blocksignals import block_signals
 from qt_ui.models import GameModel, PackageModel
 from qt_ui.uiconstants import EVENT_ICONS
 from qt_ui.widgets.QFrequencyWidget import QFrequencyWidget
@@ -34,6 +40,159 @@ from qt_ui.widgets.ato import QFlightList
 from qt_ui.windows.QRadioFrequencyDialog import QRadioFrequencyDialog
 from qt_ui.windows.mission.QAutoCreateDialog import QAutoCreateDialog
 from qt_ui.windows.mission.flight.QFlightCreator import QFlightCreator
+
+
+def format_delta_tot(seconds: int) -> str:
+    sign = "-" if seconds < 0 else "+"
+    total = abs(int(seconds))
+    mins, secs = divmod(total, 60)
+    return f"{sign}{mins:02d}:{secs:02d}"
+
+
+class SignedDurationSpinBox(QSpinBox):
+    """Spinbox representing a signed TOT offset in seconds (displayed as ±mm:ss)."""
+
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self.setRange(-3540, 3540)
+        self.setSingleStep(30)
+        self.setMinimumWidth(92)
+        self.setToolTip(
+            "Time offset relative to package TOT (negative = ahead, positive = behind)."
+        )
+
+    def textFromValue(self, value: int) -> str:
+        return format_delta_tot(value)
+
+    def valueFromText(self, text: str) -> int:
+        raw = text.strip()
+        if not raw:
+            return 0
+        sign = -1 if raw.startswith("-") else 1
+        raw = raw.lstrip("+-").strip()
+        try:
+            if ":" in raw:
+                mins_s, secs_s = raw.split(":", 1)
+                return sign * (int(mins_s) * 60 + int(secs_s))
+            return sign * int(raw)
+        except ValueError:
+            return self.value()
+
+
+class PackageTotTimelineStrip(QFrame):
+    """Compact chronological TOT timeline readout + selected flight Δ TOT editor."""
+
+    delta_tot_changed = Signal(int)
+
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self.setStyleSheet(
+            "PackageTotTimelineStrip {"
+            "  background-color: #1D2731;"
+            "  border: 1px solid #435466;"
+            "  border-radius: 3px;"
+            "}"
+        )
+        root = QVBoxLayout(self)
+        root.setContentsMargins(8, 6, 8, 6)
+        root.setSpacing(4)
+
+        top = QHBoxLayout()
+        title = QLabel("<b>Package TOT Timeline</b>")
+        title.setProperty("style", "text-sm")
+        top.addWidget(title)
+        top.addStretch()
+
+        delta_label = QLabel("Selected Flight Δ TOT:")
+        delta_label.setProperty("style", "text-sm")
+        top.addWidget(delta_label)
+
+        self.delta_spinbox = SignedDurationSpinBox(self)
+        self.delta_spinbox.setEnabled(False)
+        self.delta_spinbox.valueChanged.connect(self.delta_tot_changed)
+        top.addWidget(self.delta_spinbox)
+
+        self.reset_delta_btn = QPushButton("0")
+        self.reset_delta_btn.setMaximumWidth(28)
+        self.reset_delta_btn.setToolTip("Reset selected flight Δ TOT to +00:00")
+        self.reset_delta_btn.setEnabled(False)
+        self.reset_delta_btn.clicked.connect(lambda: self.delta_spinbox.setValue(0))
+        top.addWidget(self.reset_delta_btn)
+        root.addLayout(top)
+
+        self.strip_container = QWidget()
+        self.strip_layout = QHBoxLayout(self.strip_container)
+        self.strip_layout.setContentsMargins(0, 0, 0, 0)
+        self.strip_layout.setSpacing(6)
+
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroll.setFixedHeight(44)
+        self.scroll.setWidget(self.strip_container)
+        root.addWidget(self.scroll)
+
+    def refresh(self, package: Package, selected_flight: Optional[Flight]) -> None:
+        while self.strip_layout.count():
+            item = self.strip_layout.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.deleteLater()
+
+        flights = list(package.flights)
+        if not flights:
+            empty = QLabel("No flights in package")
+            empty.setProperty("style", "text-sm")
+            empty.setStyleSheet("color: #B7C0C6;")
+            self.strip_layout.addWidget(empty)
+            self.strip_layout.addStretch()
+        else:
+
+            def _sort_key(fl: Flight):
+                try:
+                    return fl.flight_plan.tot
+                except Exception:
+                    return package.time_over_target + fl.flight_plan.tot_offset
+
+            for fl in sorted(flights, key=_sort_key):
+                offset_s = round(fl.flight_plan.tot_offset.total_seconds())
+                try:
+                    fl_tot = fl.flight_plan.tot
+                    tot_txt = f"{fl_tot:%H:%M:%S}"
+                except Exception:
+                    tot_txt = "--:--:--"
+                cs = (
+                    f"{fl.callsign.name} {fl.callsign.nr}"
+                    if fl.callsign is not None
+                    else (fl.custom_name or fl.unit_type.display_name)
+                )
+                badge = QLabel(
+                    f"<b>{fl.flight_type.value}</b> {cs} · {tot_txt} "
+                    f"(Δ {format_delta_tot(offset_s)})"
+                )
+                badge.setProperty("style", "text-xs")
+                is_sel = fl is selected_flight
+                border = "#3592C4" if is_sel else "#435466"
+                bg = "#2C3E4C" if is_sel else "#14202B"
+                badge.setStyleSheet(
+                    f"QLabel {{ background: {bg}; border: 1px solid {border}; "
+                    "border-radius: 3px; padding: 3px 7px; color: #FFFFFF; }}"
+                )
+                self.strip_layout.addWidget(badge)
+            self.strip_layout.addStretch()
+
+        editable = (
+            selected_flight is not None and selected_flight.state.is_waiting_for_start
+        )
+        with block_signals(self.delta_spinbox):
+            if selected_flight is not None:
+                secs = round(selected_flight.flight_plan.tot_offset.total_seconds())
+                self.delta_spinbox.setValue(max(-3540, min(3540, secs)))
+            else:
+                self.delta_spinbox.setValue(0)
+        self.delta_spinbox.setEnabled(editable)
+        self.reset_delta_btn.setEnabled(editable)
 
 
 class QPackageDialog(QDialog):
@@ -124,6 +283,10 @@ class QPackageDialog(QDialog):
         self.tot_help_label.setOpenExternalLinks(True)
         self.tot_column.addWidget(self.tot_help_label)
 
+        self.tot_timeline = PackageTotTimelineStrip(self)
+        self.tot_timeline.delta_tot_changed.connect(self.on_delta_tot_changed)
+        self.layout.addWidget(self.tot_timeline)
+
         self.package_view = QFlightList(self.game_model, self.package_model)
         self.package_view.selectionModel().selectionChanged.connect(
             self.on_selection_changed
@@ -136,6 +299,12 @@ class QPackageDialog(QDialog):
         self.add_flight_button = QPushButton("Add Flight")
         self.add_flight_button.clicked.connect(self.on_add_flight)
         self.button_layout.addWidget(self.add_flight_button)
+
+        self.clone_flight_button = QPushButton("Clone Selected")
+        self.clone_flight_button.setProperty("style", "btn-success")
+        self.clone_flight_button.clicked.connect(self.on_clone_flight)
+        self.clone_flight_button.setEnabled(False)
+        self.button_layout.addWidget(self.clone_flight_button)
 
         self.delete_flight_button = QPushButton("Delete Selected")
         self.delete_flight_button.setProperty("style", "btn-danger")
@@ -162,6 +331,10 @@ class QPackageDialog(QDialog):
         self.accepted.connect(self.on_save)
         self.finished.connect(self.on_close)
         self.rejected.connect(self.on_cancel)
+        self._refresh_clone_button()
+        self.tot_timeline.refresh(
+            self.package_model.package, self.package_view.selected_item
+        )
 
     @property
     def game(self) -> Game:
@@ -200,16 +373,62 @@ class QPackageDialog(QDialog):
         self.update_tot()
 
     def update_tot(self) -> None:
-        from qt_ui.blocksignals import block_signals
-
         with block_signals(self.tot_spinner):
             self.tot_spinner.setTime(self.tot_qtime())
+        if hasattr(self, "tot_timeline"):
+            self.tot_timeline.refresh(
+                self.package_model.package, self.package_view.selected_item
+            )
+
+    def _refresh_clone_button(self) -> None:
+        if not hasattr(self, "clone_flight_button"):
+            return
+        selected = self.package_view.selected_item
+        if selected is None:
+            self.clone_flight_button.setEnabled(False)
+            self.clone_flight_button.setToolTip("Select a flight to clone.")
+            return
+        reason = Flight.clone_block_reason(selected)
+        self.clone_flight_button.setEnabled(reason is None)
+        self.clone_flight_button.setToolTip(
+            reason if reason is not None else "Clone the selected flight."
+        )
+
+    def on_clone_flight(self) -> None:
+        flight = self.package_view.selected_item
+        if flight is None:
+            return
+        try:
+            clone = Flight.clone_flight(flight)
+        except ValueError as ve:
+            QMessageBox.warning(
+                self, "Can't clone flight", f"Cannot clone flight:\n\n{ve}"
+            )
+            self._refresh_clone_button()
+            return
+        self.package_model.add_flight(clone)
+        self.package_model.update_tot()
+        EventStream.put_nowait(GameUpdateEvents().new_flight(clone))
+        self.package_changed.emit()
+
+    def on_delta_tot_changed(self, seconds: int) -> None:
+        flight = self.package_view.selected_item
+        if flight is None or not flight.state.is_waiting_for_start:
+            return
+        flight.flight_plan.tot_offset = timedelta(seconds=seconds)
+        self.package_model.update_tot()
+        self.package_changed.emit()
 
     def on_selection_changed(
         self, selected: QItemSelection, _deselected: QItemSelection
     ) -> None:
-        """Updates the state of the delete button."""
+        """Updates the state of the delete and clone buttons and TOT strip."""
         self.delete_flight_button.setEnabled(not selected.empty())
+        self._refresh_clone_button()
+        if hasattr(self, "tot_timeline"):
+            self.tot_timeline.refresh(
+                self.package_model.package, self.package_view.selected_item
+            )
 
     def on_add_flight(self) -> None:
         """Opens the new flight dialog."""
@@ -383,6 +602,11 @@ class QPackageDialog(QDialog):
     def on_package_changed(self):
         self.package_type_text.setText(self.package_model.description)
         self.freq_widget.check_freq()
+        self._refresh_clone_button()
+        if hasattr(self, "tot_timeline"):
+            self.tot_timeline.refresh(
+                self.package_model.package, self.package_view.selected_item
+            )
 
     def on_reset_radio(self):
         self.package_model.package.frequency = None
