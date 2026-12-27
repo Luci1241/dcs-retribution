@@ -22,28 +22,50 @@ def _fmt_callsign(flight: Flight) -> str:
     return flight.unit_type.display_name
 
 
-def _format_airfield_line(label: str, cp: Optional[ControlPoint]) -> str:
+def _format_airfield_line(label: str, cp: Optional[ControlPoint], game: Game) -> str:
     if cp is None:
         return f"  {label:<10} None"
     parts = [cp.name]
+    atc = None
+    tacan = None
+    tacan_cs = None
+    ils = None
+    icls = None
+
     try:
-        atc = getattr(cp, "atc", None)
-        if atc is not None:
-            parts.append(f"ATC {atc}")
+        airport = getattr(cp, "airport", None)
+        if airport is not None:
+            from game.runways import RunwayData
+
+            runway = next(RunwayData.for_pydcs_airport(game.theater, airport), None)
+            if runway is not None:
+                atc = runway.atc
+                tacan = runway.tacan
+                tacan_cs = runway.tacan_callsign
+                ils = runway.ils
+                icls = runway.icls
     except Exception:
         pass
-    try:
+
+    if atc is None:
+        atc = getattr(cp, "frequency", None)
+    if tacan is None:
         tacan = getattr(cp, "tacan", None)
-        if tacan is not None:
-            parts.append(f"TCN {tacan}")
-    except Exception:
-        pass
-    try:
+        tacan_cs = getattr(cp, "tcn_name", None)
+    if icls is None:
         icls = getattr(cp, "icls_channel", None)
-        if icls is not None:
-            parts.append(f"ICLS {icls}")
-    except Exception:
-        pass
+
+    if atc is not None:
+        parts.append(f"ATC {atc}")
+    if tacan is not None:
+        cs_suffix = f" ({tacan_cs})" if tacan_cs else ""
+        parts.append(f"TCN {tacan}{cs_suffix}")
+    if ils is not None:
+        parts.append(f"ILS {ils}")
+    if icls is not None:
+        parts.append(f"ICLS {icls}")
+    if len(parts) == 1 and getattr(cp, "is_fleet", False):
+        parts.append("ATC/TCN/ICLS AUTO")
     return f"  {label:<10} " + " | ".join(parts)
 
 
@@ -67,11 +89,11 @@ def build_comm_plan_preview(flight: Flight, game: Game) -> str:
     )
 
     lines.append("Airfields:")
-    lines.append(_format_airfield_line("Departure:", flight.departure))
+    lines.append(_format_airfield_line("Departure:", flight.departure, game))
     if flight.arrival is not None and flight.arrival != flight.departure:
-        lines.append(_format_airfield_line("Arrival:", flight.arrival))
+        lines.append(_format_airfield_line("Arrival:", flight.arrival, game))
     if flight.divert is not None:
-        lines.append(_format_airfield_line("Divert:", flight.divert))
+        lines.append(_format_airfield_line("Divert:", flight.divert, game))
 
     coalition = flight.coalition
     awacs_flights: list[Flight] = []

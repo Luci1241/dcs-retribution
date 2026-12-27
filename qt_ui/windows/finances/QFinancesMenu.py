@@ -142,7 +142,11 @@ class FinancesLayout(QGridLayout):
         net_label = (
             f"-{pending.total_pending_spend:.1f}M"
             if pending.total_pending_spend > 0
-            else f"+{abs(pending.total_pending_spend):.1f}M"
+            else (
+                f"+{abs(pending.total_pending_spend):.1f}M"
+                if pending.total_pending_spend < 0
+                else "0.0M"
+            )
         )
         self.add_row(middle="<b>Net committed</b>", right=f"<b>{net_label}</b>")
 

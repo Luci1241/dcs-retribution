@@ -155,9 +155,9 @@ class QNotesWindow(QDialog):
         if not template:
             return
         cursor = self.textbox.textCursor()
-        existing = self.textbox.toPlainText()
-        prefix = "\n\n" if existing and not existing.endswith("\n\n") else ""
-        if existing.endswith("\n") and prefix == "\n\n":
+        text_before = self.textbox.toPlainText()[: cursor.position()]
+        prefix = "\n\n" if text_before and not text_before.endswith("\n\n") else ""
+        if text_before.endswith("\n") and prefix == "\n\n":
             prefix = "\n"
         cursor.insertText(prefix + template)
         self.textbox.setTextCursor(cursor)

@@ -485,10 +485,13 @@ class Flight(
 
             src_plan = flight.flight_plan
             if src_plan is not None and getattr(src_plan, "layout", None) is not None:
-                cloned_plan = type(src_plan)(clone, deepcopy(src_plan.layout))
+                cloned_layout = deepcopy(src_plan.layout)
+                cloned_plan = type(src_plan)(clone, cloned_layout)
                 cloned_plan.tot_offset = src_plan.tot_offset
                 if isinstance(flight._flight_plan_builder, CustomBuilder):
-                    clone._flight_plan_builder = CustomBuilder(clone)
+                    clone._flight_plan_builder = CustomBuilder(
+                        clone, list(cloned_layout.custom_waypoints)
+                    )
                 clone._flight_plan_builder._flight_plan = cloned_plan
         except Exception:
             clone.return_pilots_and_aircraft()

@@ -487,6 +487,7 @@ def test_clone_custom_flight_and_player_slot_isolation(loaded_game: Any) -> None
 
     flight.degrade_to_custom_flight_plan()
     assert isinstance(flight._flight_plan_builder, CustomBuilder)
+    orig_wpt_count = len(flight.flight_plan.waypoints)
 
     clone = Flight.clone_flight(flight)
     try:
@@ -495,10 +496,61 @@ def test_clone_custom_flight_and_player_slot_isolation(loaded_game: Any) -> None
         assert clone.roster.members[0].pilot is not src_pilot
         if src_pilot is not None and clone.roster.members[0].pilot is not None:
             assert not clone.roster.members[0].pilot.player
+        # Recreating the cloned custom plan must preserve all copied waypoints
+        clone.recreate_flight_plan()
+        assert len(clone.flight_plan.waypoints) == orig_wpt_count
     finally:
         clone.return_pilots_and_aircraft()
         if src_pilot is not None:
             src_pilot.player = False
+
+
+def test_comm_plan_includes_airfield_atc_and_clone_add_failure_rollback(
+    loaded_game: Any,
+) -> None:
+    # Verify real airfield ATC/TACAN data surfaces in comm plan preview
+    found_atc = False
+    for coalition in (loaded_game.blue, loaded_game.red):
+        for pkg in coalition.ato.packages:
+            for fl in pkg.flights:
+                if getattr(fl.departure, "airport", None) is not None:
+                    preview = build_comm_plan_preview(fl, loaded_game)
+                    if "ATC " in preview:
+                        found_atc = True
+                        break
+            if found_atc:
+                break
+        if found_atc:
+            break
+    assert found_atc
+
+    # Verify _build_cloned_package rolls back cf if add_flight raises
+    pkg, flight = _find_any_flight(loaded_game)
+    sq = flight.squadron
+    sq.untasked_aircraft = max(sq.untasked_aircraft, flight.count * 2)
+    before = sq.untasked_aircraft
+    with patch.object(Package, "add_flight", side_effect=RuntimeError("boom")):
+        with pytest.raises(RuntimeError, match="boom"):
+            Package._build_cloned_package(pkg, [flight])
+    assert sq.untasked_aircraft == before
+
+
+def test_notes_insert_template_respects_cursor_context(
+    qapp: QApplication, loaded_game: Any
+) -> None:
+    notes_win = QNotesWindow(loaded_game)
+    notes_win.textbox.setPlainText("Header\n\nFooter")
+    cursor = notes_win.textbox.textCursor()
+    cursor.setPosition(len("Header\n\n"))
+    notes_win.textbox.setTextCursor(cursor)
+    notes_win.insert_template("Turn Plan")
+    text = notes_win.textbox.toPlainText()
+    assert "Header\n\n=== TURN PLAN ===" in text
+    assert text.endswith("Footer")
+    with patch.object(
+        QMessageBox, "question", return_value=QMessageBox.StandardButton.Discard
+    ):
+        notes_win.close()
 
 
 def test_payload_overweight_warning(qapp: QApplication, loaded_game: Any) -> None:

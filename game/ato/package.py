@@ -315,7 +315,11 @@ class Package(RadioFrequencyContainer):
         try:
             for f in flights:
                 cf = Flight.clone_flight(f, target_package=clone)
-                clone.add_flight(cf)
+                try:
+                    clone.add_flight(cf)
+                except Exception:
+                    cf.return_pilots_and_aircraft()
+                    raise
                 added.append(cf)
         except Exception:
             for cf in list(added):
