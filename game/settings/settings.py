@@ -480,15 +480,49 @@ class Settings:
     )
 
     player_startup_time: int = bounded_int_option(
-        "Player startup time",
+        "Player cold startup time (minutes)",
         page=CAMPAIGN_DOCTRINE_PAGE,
         section=GENERAL_SECTION,
         default=10,
         min=0,
         max=100,
         detail=(
-            "The startup time allocated to player flights (default : 10 minutes, AI is 2 minutes). "
-            "Packages have to be planned again for this to take effect. "
+            "Cold-start engine/INS startup lead allocated to player flights (default: 10 min; "
+            "combined with airfield ground ops = 18 min total cold-start takeoff lead). "
+            "Re-plan or rebuild packages for changes to take effect."
+        ),
+    )
+    ai_startup_time: int = bounded_int_option(
+        "AI cold startup time (minutes)",
+        page=CAMPAIGN_DOCTRINE_PAGE,
+        section=GENERAL_SECTION,
+        default=2,
+        min=0,
+        max=30,
+        detail="Cold-start startup lead allocated to AI flights (default: 2 min).",
+    )
+    airfield_ground_ops_time: int = bounded_int_option(
+        "Airfield taxi / ground ops time (minutes)",
+        page=CAMPAIGN_DOCTRINE_PAGE,
+        section=GENERAL_SECTION,
+        default=8,
+        min=0,
+        max=30,
+        detail=(
+            "Taxi and ground operations lead added before takeoff for cold/warm flights "
+            "departing normal airfields (default: 8 min; 10 + 8 = 18 min total player cold lead)."
+        ),
+    )
+    fleet_fob_ground_ops_time: int = bounded_int_option(
+        "Carrier / FOB ground ops time (minutes)",
+        page=CAMPAIGN_DOCTRINE_PAGE,
+        section=GENERAL_SECTION,
+        default=2,
+        min=0,
+        max=30,
+        detail=(
+            "Deck/pad ground operations lead added before takeoff for cold/warm flights "
+            "departing carriers, LHAs, FOBs, or FARPs (default: 2 min)."
         ),
     )
 
