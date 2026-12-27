@@ -52,7 +52,8 @@ class CommonRadioChannelAllocator(RadioChannelAllocator):
             is_vhf_fm_frequency,
         )
 
-        if not aircraft_has_radio_panel(flight.aircraft_type):
+        aircraft_type = getattr(flight, "aircraft_type", None)
+        if aircraft_type is not None and not aircraft_has_radio_panel(aircraft_type):
             return
 
         effective_presets: dict[Any, list[Any]] = {}
@@ -68,14 +69,16 @@ class CommonRadioChannelAllocator(RadioChannelAllocator):
                     effective_presets.pop(k, None)
 
         claimed: dict[int, set[int]] = {}
-        if flight.client_units and effective_presets:
+        if flight.client_units and effective_presets and aircraft_type is not None:
             claimed = self.assign_from_custom_presets(flight, effective_presets)
 
         # Resolve target radio for intra-flight channel: route VHF FM frequencies
         # (e.g. AH-64D FM1) to the aircraft's FM radio if present.
         intra_radio_id = self.intra_flight_radio_index
-        if is_vhf_fm_frequency(flight.intra_flight_channel):
-            fm_id = aircraft_fm_radio_id(flight.aircraft_type)
+        if aircraft_type is not None and is_vhf_fm_frequency(
+            flight.intra_flight_channel
+        ):
+            fm_id = aircraft_fm_radio_id(aircraft_type)
             if fm_id is not None:
                 intra_radio_id = fm_id
 
@@ -126,13 +129,15 @@ class CommonRadioChannelAllocator(RadioChannelAllocator):
             if flight.arrival != flight.departure and flight.arrival.atc is not None:
                 flight.assign_channel(radio_id, next(channel_alloc), flight.arrival.atc)
 
-            compatible_tankers = mission_data.compatible_tankers_for(
-                flight.aircraft_type, flight.friendly
-            )
+            if aircraft_type is not None and hasattr(flight, "friendly"):
+                compatible_tankers = mission_data.compatible_tankers_for(
+                    aircraft_type, flight.friendly
+                )
+            else:
+                compatible_tankers = list(mission_data.tankers)
+            group_name = getattr(flight, "group_name", "")
             bound_tanker = (
-                mission_data.tanker_for_group(flight.group_name)
-                if flight.group_name
-                else None
+                mission_data.tanker_for_group(group_name) if group_name else None
             )
             ordered_tankers = []
             if bound_tanker is not None and bound_tanker in compatible_tankers:
