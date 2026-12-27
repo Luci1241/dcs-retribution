@@ -281,6 +281,14 @@ class PendingTransfersDialog(QDialog):
         )
 
     def _update_squadron_button(self, *_args) -> None:
+        if (
+            not self.squadron_transfer_list.currentIndex().isValid()
+            and self.squadron_transfer_model.rowCount() > 0
+        ):
+            self.squadron_transfer_list.selectionModel().setCurrentIndex(
+                self.squadron_transfer_model.index(0, 0, QModelIndex()),
+                QItemSelectionModel.SelectionFlag.Select,
+            )
         self.cancel_squadron_button.setEnabled(
             self.can_cancel_squadron(self.squadron_transfer_list.currentIndex())
         )

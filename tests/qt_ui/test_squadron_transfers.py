@@ -78,9 +78,11 @@ class _FakeWaypoint:
         self,
         waypoint_type: FlightWaypointType,
         control_point: Optional[_FakeCp] = None,
+        name: str = "LANDING",
     ) -> None:
         self.waypoint_type = waypoint_type
         self.control_point = control_point
+        self.name = name
         self.position = (
             _FakePoint(control_point.position.x, control_point.position.y)
             if control_point is not None
@@ -585,3 +587,149 @@ def test_squadron_transfer_model_visibility_and_dialog(
     err_out = capsys.readouterr().err
     assert "AttributeError" not in err_out
     assert "RuntimeError" not in err_out
+
+
+class _SharedOriginCp(_FakeCp):
+    """Control point whose unclaimed parking reflects live squadron destinations."""
+
+    def __init__(self, name: str, total_parking: int) -> None:
+        super().__init__(name, 0.0, 0.0, Player.BLUE, parking=total_parking)
+        self.total_parking = total_parking
+        self.squadrons: list[_FakeSquadron] = []
+
+    def unclaimed_parking(self, _parking_type: Any) -> int:
+        used = sum(sq.owned_aircraft for sq in self.squadrons if sq.destination is None)
+        return self.total_parking - used
+
+
+def test_shared_origin_parking_contention_never_orphans_relocation() -> None:
+    origin = _SharedOriginCp("Shared Base", total_parking=6)
+    game, gm, _home, dest, blue_ato, _red_ato = _make_world(home_parking=20)
+    sq1 = _FakeSquadron("Sq1", origin, dest, blue_ato, owned=4)
+    sq2 = _FakeSquadron("Sq2", origin, dest, blue_ato, owned=4)
+    origin.squadrons.extend([sq1, sq2])
+    game.blue_squadrons.extend([sq1, sq2])
+
+    # Scenario A: two separate pure-FERRY packages sharing origin (6 slots, 4+4 needed)
+    pkg1 = _FakePackage(dest)
+    pkg1.add_flight(_FakeFlight(sq1, FlightType.FERRY, pkg1))
+    pkg2 = _FakePackage(dest)
+    pkg2.add_flight(_FakeFlight(sq2, FlightType.FERRY, pkg2))
+    blue_ato.add_package(cast(Any, pkg1))
+    blue_ato.add_package(cast(Any, pkg2))
+
+    errors: list[str] = []
+    gm.ato_model.relocation_cancel_failed.connect(errors.append)
+
+    gm.ato_model.cancel_or_abort_packages(
+        [cast(Any, pkg1), cast(Any, pkg2)], cancel_pending_relocations=True
+    )
+    # Exactly one cancels; the other keeps BOTH its destination and its FERRY package.
+    assert sq1.destination is None
+    assert pkg1 not in blue_ato.packages
+    assert sq2.destination is dest
+    assert pkg2 in blue_ato.packages
+    assert len(errors) == 1
+
+    # Scenario B: single multi-squadron pure-FERRY package sharing origin
+    sq1.destination = dest
+    blue_ato.clear()
+    errors.clear()
+    multi = _FakePackage(dest)
+    multi.add_flight(_FakeFlight(sq1, FlightType.FERRY, multi))
+    multi.add_flight(_FakeFlight(sq2, FlightType.FERRY, multi))
+    blue_ato.add_package(cast(Any, multi))
+
+    gm.ato_model.cancel_or_abort_package(cast(Any, multi))
+    assert multi in blue_ato.packages
+    assert sq1.destination is dest
+    assert sq2.destination is dest
+    assert len(errors) == 1
+
+
+def test_mixed_ferry_package_never_orphans_relocation() -> None:
+    game, gm, home, dest, blue_ato, _red_ato = _make_world(home_parking=0)
+    sq = _FakeSquadron("77th FS", home, dest, blue_ato, owned=4)
+    game.blue_squadrons.append(sq)
+
+    mixed = _FakePackage(dest)
+    ferry = _FakeFlight(sq, FlightType.FERRY, mixed, cancelable=True)
+    aewc = _FakeFlight(sq, FlightType.AEWC, mixed, cancelable=True)
+    mixed.add_flight(ferry)
+    mixed.add_flight(aewc)
+    blue_ato.add_package(cast(Any, mixed))
+
+    errors: list[str] = []
+    gm.ato_model.relocation_cancel_failed.connect(errors.append)
+
+    gm.ato_model.cancel_or_abort_package(cast(Any, mixed))
+    assert sq.destination is dest
+    assert ferry in mixed.flights
+    assert aewc not in mixed.flights
+    assert mixed in blue_ato.packages
+    assert len(errors) == 1
+
+    # Same invariant via bulk cancel_or_abort_packages
+    errors.clear()
+    aewc2 = _FakeFlight(sq, FlightType.AEWC, mixed, cancelable=True)
+    mixed.add_flight(aewc2)
+    gm.ato_model.cancel_or_abort_packages([cast(Any, mixed)])
+    assert sq.destination is dest
+    assert ferry in mixed.flights
+    assert aewc2 not in mixed.flights
+    assert mixed in blue_ato.packages
+    assert len(errors) == 1
+
+
+def test_plan_relocation_blocked_by_non_cancelable_flight() -> None:
+    game, _gm, home, dest, blue_ato, _red_ato = _make_world(home_parking=20)
+    new_dest = _FakeCp("Bandar Abbas", 200.0, 200.0, Player.BLUE, parking=20)
+    sq = _FakeSquadron("77th FS", home, dest, blue_ato, owned=4)
+    ferry_pkg = _FakePackage(dest)
+    airborne = _FakeFlight(sq, FlightType.FERRY, ferry_pkg, cancelable=False)
+    ferry_pkg.add_flight(airborne)
+    blue_ato.add_package(cast(Any, ferry_pkg))
+
+    with pytest.raises(RuntimeError, match="already airborne"):
+        Squadron.plan_relocation(cast(Any, sq), cast(Any, new_dest), datetime.now())
+
+    # cancel_ferry_flights also refuses to remove non-cancelable flights
+    sq.cancel_ferry_flights()
+    assert airborne in ferry_pkg.flights
+
+
+def test_squadron_transfer_model_comms_release_blue_only() -> None:
+    game, gm, home, dest, blue_ato, red_ato = _make_world(enemy_buy_sell=True)
+    blue_sq = _FakeSquadron("77th FS", home, dest, blue_ato, Player.BLUE)
+    red_sq = _FakeSquadron("Red 1", home, dest, red_ato, Player.RED)
+    game.blue_squadrons.append(blue_sq)
+    game.red_squadrons.append(red_sq)
+
+    b_pkg = _FakePackage(dest)
+    b_pkg.frequency = cast(Any, "B_PKG_FREQ")
+    b_fl = _FakeFlight(blue_sq, FlightType.FERRY, b_pkg)
+    b_fl.frequency = cast(Any, "B_FL_FREQ")
+    b_fl.tacan = cast(Any, "B_TCN")
+    b_pkg.add_flight(b_fl)
+    blue_ato.add_package(cast(Any, b_pkg))
+
+    r_pkg = _FakePackage(dest)
+    r_pkg.frequency = cast(Any, "R_PKG_FREQ")
+    r_fl = _FakeFlight(red_sq, FlightType.FERRY, r_pkg)
+    r_fl.frequency = cast(Any, "R_FL_FREQ")
+    r_fl.tacan = cast(Any, "R_TCN")
+    r_pkg.add_flight(r_fl)
+    red_ato.add_package(cast(Any, r_pkg))
+
+    gm.squadron_transfer_model.sync_game_and_visibility()
+
+    assert gm.squadron_transfer_model.cancel_transfer(cast(Any, blue_sq)) is True
+    gm.release_freq.assert_any_call("B_FL_FREQ")
+    gm.release_freq.assert_any_call("B_PKG_FREQ")
+    gm.release_tacan.assert_any_call("B_TCN")
+
+    gm.release_freq.reset_mock()
+    gm.release_tacan.reset_mock()
+    assert gm.squadron_transfer_model.cancel_transfer(cast(Any, red_sq)) is True
+    gm.release_freq.assert_not_called()
+    gm.release_tacan.assert_not_called()

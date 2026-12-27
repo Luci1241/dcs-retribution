@@ -530,6 +530,7 @@ class Squadron:
     def replan_active_flights(self) -> list[Flight]:
         from game.ato.flightplans.custom import CustomFlightPlan
         from game.ato.flightplans.planningerror import PlanningError
+        from game.ato.flightplans.waypointbuilder import WaypointBuilder
         from game.ato.flightwaypointtype import FlightWaypointType
         from game.theater import OffMapSpawn
 
@@ -542,29 +543,50 @@ class Squadron:
                     or not flight.state.cancelable
                 ):
                     continue
-                saved_wpts: list[tuple[Any, Any, Any, Any]] = []
-                if isinstance(flight.flight_plan, CustomFlightPlan) and not isinstance(
-                    self.arrival, OffMapSpawn
-                ):
+                saved_wpts: list[tuple[Any, Any, Any, Any, Any]] = []
+                if isinstance(flight.flight_plan, CustomFlightPlan):
+                    is_offmap = isinstance(self.arrival, OffMapSpawn)
+                    new_land = (
+                        WaypointBuilder(flight).land(self.arrival)
+                        if is_offmap
+                        else None
+                    )
                     for wpt in flight.flight_plan.waypoints:
-                        if wpt.waypoint_type == FlightWaypointType.LANDING_POINT:
+                        is_exit = (
+                            wpt.waypoint_type == FlightWaypointType.NAV
+                            and wpt.name == "Exit theater"
+                        )
+                        if wpt.waypoint_type == FlightWaypointType.LANDING_POINT or (
+                            is_exit and not is_offmap
+                        ):
                             saved_wpts.append(
                                 (
                                     wpt,
                                     wpt.control_point,
                                     wpt.position,
                                     wpt.waypoint_type,
+                                    wpt.name,
                                 )
                             )
-                            wpt.control_point = self.arrival
-                            wpt.position = self.arrival.position
+                            if new_land is not None:
+                                wpt.control_point = new_land.control_point
+                                wpt.position = new_land.position
+                                wpt.waypoint_type = new_land.waypoint_type
+                                wpt.name = new_land.name
+                            else:
+                                wpt.control_point = self.arrival
+                                wpt.position = self.arrival.position
+                                wpt.waypoint_type = FlightWaypointType.LANDING_POINT
+                                if is_exit:
+                                    wpt.name = "LANDING"
                 try:
                     flight.recreate_flight_plan()
                 except PlanningError:
-                    for wpt, cp, pos, wtype in saved_wpts:
+                    for wpt, cp, pos, wtype, wname in saved_wpts:
                         wpt.control_point = cp
                         wpt.position = pos
                         wpt.waypoint_type = wtype
+                        wpt.name = wname
                     logging.warning(
                         "Could not replan %s after relocation update for %s",
                         flight,
@@ -594,6 +616,11 @@ class Squadron:
                 f"{destination}. Ignoring."
             )
             return
+        if self.has_non_cancelable_flights():
+            raise RuntimeError(
+                f"Cannot relocate {self}: one or more flights are already "
+                f"airborne or cannot be cancelled."
+            )
 
         parking_type = ParkingType().from_squadron(self)
         if self.expected_size_next_turn > destination.unclaimed_parking(parking_type):
@@ -627,7 +654,11 @@ class Squadron:
             removed_any = False
             # Copy the list so our iterator remains consistent throughout the removal.
             for flight in list(package.flights):
-                if flight.squadron == self and flight.flight_type is FlightType.FERRY:
+                if (
+                    flight.squadron == self
+                    and flight.flight_type is FlightType.FERRY
+                    and flight.state.cancelable
+                ):
                     package.remove_flight(flight)
                     removed_any = True
             if removed_any and not package.flights:

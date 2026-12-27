@@ -901,18 +901,27 @@ class QPackagePanel(QGroupBox):
             and f.state.cancelable
             and f.squadron.destination is not None
         }
-        cancelled_reloc_count = sum(
-            1
+        candidates_to_cancel = [
+            sq
             for sq in affected_squadrons
-            if sq.can_cancel_relocation() is None
-            and not any(
+            if not any(
                 other.squadron == sq
                 and other.flight_type is FlightType.FERRY
                 and (other_pkg not in target_set or not other.state.cancelable)
                 for other_pkg in self.ato_model.ato.packages
                 for other in other_pkg.flights
             )
-        )
+        ]
+        cancelled_reloc_count = 0
+        saved_dests = [(sq, sq.destination) for sq in candidates_to_cancel]
+        try:
+            for sq in candidates_to_cancel:
+                if sq.destination is not None and sq.can_cancel_relocation() is None:
+                    sq.destination = None
+                    cancelled_reloc_count += 1
+        finally:
+            for sq, dest in saved_dests:
+                sq.destination = dest
         msg = f"Cancel/abort {len(targets)} AI-only package(s) with no player slots?"
         if cancelled_reloc_count > 0:
             msg += (
