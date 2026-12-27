@@ -203,7 +203,7 @@ if _G.EWJam and _G.EWJam.eventHandler then
 end
 
 EWJam = {}
-EWJam.version = "3.7.1-retribution"
+EWJam.version = "3.7.2-retribution"
 _G.JammedLaunchers = _G.JammedLaunchers or {}
 
 -- ============ SETTINGS ============
@@ -655,6 +655,7 @@ EWJam.samDifficulty = {
     { match = "HQ_2",                 multiplier = 1.35 },
     { match = "SNR_75V",              multiplier = 1.40 },
     { match = "S_75M_Volhov",         multiplier = 1.40 },
+    { match = "SON_9",                multiplier = 1.40 },
     { match = "FuMG-401",             multiplier = 1.40 },
     { match = "FuSe-65",              multiplier = 1.40 },
 }
@@ -668,7 +669,7 @@ EWJam.shoradMatches = {
     "Gepard", "Roland", "Rapier", "Avenger", "Linebacker", "Chaparral", "HQ-7",
     "HQ17A", "PGL_625", "CH_PGZ09", "CH_PGZ95", "CH_LD3000",
     "CH_Centurion_C_RAM", "HEMTT_C-RAM", "CH_BoxerSkyranger", "CH_FlaRakRad",
-    "CH_Skynex", "CH_Skyshield", "Vulcan", "RBS-70", "RBS-90", "RBS-98",
+    "CH_Skynex", "CH_Skyshield", "Vulcan", "SON_9", "RBS-70", "RBS-90", "RBS-98",
     "CH_Type022", "IranFAC", "MOLNIYA",
 }
 
@@ -1809,6 +1810,12 @@ end
 -- ============ OFFENSIVE JAMMING (group based) ============
 -- suppressedGroups is declared above jamEventHandler so S_EVENT_DEAD can prune it.
 
+local function isSkynetDarkGroup(gName)
+    return gName ~= nil
+        and type(_G.SkynetDarkGroups) == "table"
+        and _G.SkynetDarkGroups[gName] == true
+end
+
 local function setGroupROE(grp, hold)
     if not alive(grp) then return false end
     local ctrl = grp:getController()
@@ -1856,7 +1863,7 @@ local function collectThreatGroups(jammerUnit, out)
 
     for gName, grec in pairs(cachedGroups) do
         local grp = grec.group
-        if alive(grp) then
+        if alive(grp) and not isSkynetDarkGroup(gName) then
             local nearestUnit, nearestSq, hardest
             local allShorad = true
             for _, urec in ipairs(grec.units) do
@@ -2011,25 +2018,27 @@ local function collectMaldThreats(out)
                 local seen = {}
                 for _, sdef in ipairs(list) do
                     if alive(sdef.unit) and sdef.unit:getLife() > 0 then
-                        local dsq = dist3DSq(wp, sdef.unit:getPoint())
-                        if dsq <= radSq then
-                            local d = math.sqrt(dsq)
-                            local gName = sdef.groupName or sdef.group:getName()
-                            local tn = sdef.typeName or sdef.unit:getTypeName()
-                            local rec = perGroup[gName]
-                            if not rec then
-                                rec = { group = sdef.group, side = enemySide,
-                                        attackerSide = e.shooterCoalition,
-                                        dist = d, count = 0, tn = tn }
-                                perGroup[gName] = rec
-                            end
-                            if d < rec.dist then
-                                rec.dist, rec.tn = d, tn
-                            end
-                            if not seen[gName] then
-                                seen[gName] = true
-                                rec.count = rec.count + 1
-                                forceBySide[e.shooterCoalition] = (forceBySide[e.shooterCoalition] or 0) + 1
+                        local gName = sdef.groupName or (alive(sdef.group) and sdef.group:getName() or nil)
+                        if gName and not isSkynetDarkGroup(gName) then
+                            local dsq = dist3DSq(wp, sdef.unit:getPoint())
+                            if dsq <= radSq then
+                                local d = math.sqrt(dsq)
+                                local tn = sdef.typeName or sdef.unit:getTypeName()
+                                local rec = perGroup[gName]
+                                if not rec then
+                                    rec = { group = sdef.group, side = enemySide,
+                                            attackerSide = e.shooterCoalition,
+                                            dist = d, count = 0, tn = tn }
+                                    perGroup[gName] = rec
+                                end
+                                if d < rec.dist then
+                                    rec.dist, rec.tn = d, tn
+                                end
+                                if not seen[gName] then
+                                    seen[gName] = true
+                                    rec.count = rec.count + 1
+                                    forceBySide[e.shooterCoalition] = (forceBySide[e.shooterCoalition] or 0) + 1
+                                end
                             end
                         end
                     end
@@ -2107,7 +2116,15 @@ local function runOffensiveTick()
             for gName in pairs(mine) do keys[#keys + 1] = gName end
             if limit > 0 and #keys > limit then
                 table.sort(keys, function(a, b)
-                    return mine[a].chance > mine[b].chance
+                    local sa = (mine[a].isShorad == true)
+                    local sb = (mine[b].isShorad == true)
+                    if sa ~= sb then
+                        return not sa
+                    end
+                    if mine[a].chance ~= mine[b].chance then
+                        return mine[a].chance > mine[b].chance
+                    end
+                    return a < b
                 end)
                 for i = limit + 1, #keys do keys[i] = nil end
             end
@@ -2172,16 +2189,26 @@ local function runOffensiveTick()
             toReleaseSafe[#toReleaseSafe + 1] = gName
         end
         for _, gName in ipairs(toReleaseSafe) do
-            local grp = Group.getByName(gName)
-            if alive(grp) then
-                setGroupROE(grp, false)
+            if not isSkynetDarkGroup(gName) then
+                local grp = Group.getByName(gName)
+                if alive(grp) then
+                    setGroupROE(grp, false)
+                end
             end
             suppressedGroups[gName] = nil
-            if _G.JammedLaunchers then _G.JammedLaunchers[gName] = nil end
+            if type(_G.JammedLaunchers) == "table" then _G.JammedLaunchers[gName] = nil end
+        end
+        if type(_G.JammedLaunchers) == "table" then
+            for gName, entry in pairs(_G.JammedLaunchers) do
+                if type(entry) == "table" and entry.by == "SomonEW" and isSkynetDarkGroup(gName) then
+                    _G.JammedLaunchers[gName] = nil
+                end
+            end
         end
         return
     end
 
+    _G.JammedLaunchers = _G.JammedLaunchers or {}
     local untilT = now + (S.checkInterval or 5) + 2
     for gName, d in pairs(inRange) do
         local chance = d.chance
@@ -2226,25 +2253,44 @@ local function runOffensiveTick()
         end
     end
 
-    -- RELEASE groups that fell out of range or lost their jammer
+    -- RELEASE groups that fell out of range, went dark in Skynet, or lost their jammer
     local toRelease = {}
     for gName in pairs(suppressedGroups) do
         if not inRange[gName] then toRelease[#toRelease + 1] = gName end
     end
     for _, gName in ipairs(toRelease) do
-        local grp = Group.getByName(gName)
-        if alive(grp) then
-            setGroupROE(grp, false)
-            debugMsg(gName .. " out of jamming -> OPEN FIRE", 5)
+        if isSkynetDarkGroup(gName) then
+            -- Do NOT write OPEN_FIRE while Skynet has the site dark (e.g. HARM shutdown or
+            -- mobile relocation WEAPON_HOLD). Clearing _G.JammedLaunchers[gName] lets Skynet's
+            -- goLive() / evaluateMobilePhase() restore OPEN_FIRE cleanly on wake-up with zero deadlock.
+            debugMsg(gName .. " dark in Skynet -> jam lease cleared", 5)
+        else
+            local grp = Group.getByName(gName)
+            if alive(grp) then
+                setGroupROE(grp, false)
+                debugMsg(gName .. " out of jamming -> OPEN FIRE", 5)
+            end
         end
         suppressedGroups[gName] = nil
-        _G.JammedLaunchers[gName] = nil
+        if type(_G.JammedLaunchers) == "table" then _G.JammedLaunchers[gName] = nil end
+    end
+
+    -- Sweep any stale SomonEW lease entries for groups that Skynet turned dark
+    -- (e.g. across a mid-mission script reload where local suppressedGroups was reset).
+    if type(_G.JammedLaunchers) == "table" then
+        for gName, entry in pairs(_G.JammedLaunchers) do
+            if type(entry) == "table" and entry.by == "SomonEW" and isSkynetDarkGroup(gName) then
+                _G.JammedLaunchers[gName] = nil
+            end
+        end
     end
 end
 EWJam.getJammers = getJammers
 EWJam.runOffensiveTick = runOffensiveTick
 EWJam.runDefensiveTick = runDefensiveTick
 EWJam.collectThreatGroups = collectThreatGroups
+EWJam.isSkynetDarkGroup = isSkynetDarkGroup
+EWJam.suppressedGroups = suppressedGroups
 EWJam.isOffensiveMunition = isOffensiveMunition
 EWJam.isForcedOffensiveMunition = isForcedOffensiveMunition
 EWJam.eventHandler = jamEventHandler

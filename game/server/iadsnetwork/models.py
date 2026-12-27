@@ -5,8 +5,10 @@ from uuid import UUID
 from pydantic import BaseModel
 
 from game.server.leaflet import LeafletPoint
-from game.theater.player import Player
 from game.theater.iadsnetwork.iadsnetwork import IadsNetworkNode, IadsNetwork
+from game.theater.iadsnetwork.iadsrole import IadsRole
+from game.theater.player import Player
+from game.theater.theatergroundobject import SamGroundObject
 
 
 class IadsConnectionJs(BaseModel):
@@ -87,6 +89,11 @@ class IadsNetworkJs(BaseModel):
         for connection in network.nodes:
             if not connection.group.iads_role.participate:
                 continue  # Skip
+            if (
+                isinstance(connection.group.ground_object, SamGroundObject)
+                and connection.group.iads_role == IadsRole.EWR
+            ):
+                continue
             iads_connections.extend(IadsConnectionJs.connections_for_node(connection))
         return IadsNetworkJs(
             advanced=network.advanced_iads, connections=iads_connections
