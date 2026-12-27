@@ -3,12 +3,13 @@ tasks:
   - AAA
 groups:
   - AAA:
-    - name: Cold War Flak Site Radar 
-      optional: true # Only available to Late Cold War
+    - name: Cold War Flak Site Radar
+      optional: true # Only available when a matched AAA radar is bundled
+      fill: false
       unit_count:
         - 1
       unit_classes:
-        - SearchRadar
+        - AAARadar
     - name: Cold War Flak Site Flak
       unit_count:
         - 4
