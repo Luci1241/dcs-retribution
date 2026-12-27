@@ -717,4 +717,5 @@ class QEditPackageDialog(QPackageDialog):
         """Removes the viewed package from the ATO."""
         # The ATO model returns inventory for us when deleting a package.
         self.ato_model.cancel_or_abort_package(self.package_model.package)
-        self.close()
+        if self.package_model.package not in self.ato_model.ato.packages:
+            self.close()

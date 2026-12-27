@@ -498,6 +498,87 @@ class Squadron:
     def arrival(self) -> ControlPoint:
         return self.location if self.destination is None else self.destination
 
+    def can_cancel_relocation(self) -> Optional[str]:
+        from game.theater import ParkingType
+
+        if self.destination is None:
+            return None
+        if self.has_non_cancelable_flights():
+            return (
+                f"Cannot cancel transfer for {self}: one or more flights are "
+                f"already airborne or cannot be cancelled."
+            )
+        parking_type = ParkingType().from_squadron(self)
+        if self.expected_size_next_turn > self.location.unclaimed_parking(parking_type):
+            return f"Not enough parking for {self} at {self.location}."
+        return None
+
+    def has_ferry_flights(self) -> bool:
+        return any(
+            flight.squadron == self and flight.flight_type is FlightType.FERRY
+            for package in self.coalition.ato.packages
+            for flight in package.flights
+        )
+
+    def has_non_cancelable_flights(self) -> bool:
+        return any(
+            flight.squadron == self and not flight.state.cancelable
+            for package in self.coalition.ato.packages
+            for flight in package.flights
+        )
+
+    def replan_active_flights(self) -> list[Flight]:
+        from game.ato.flightplans.custom import CustomFlightPlan
+        from game.ato.flightplans.planningerror import PlanningError
+        from game.ato.flightwaypointtype import FlightWaypointType
+        from game.theater import OffMapSpawn
+
+        updated: list[Flight] = []
+        for package in list(self.coalition.ato.packages):
+            for flight in list(package.flights):
+                if (
+                    flight.squadron != self
+                    or flight.flight_type is FlightType.FERRY
+                    or not flight.state.cancelable
+                ):
+                    continue
+                saved_wpts: list[tuple[Any, Any, Any, Any]] = []
+                if isinstance(flight.flight_plan, CustomFlightPlan) and not isinstance(
+                    self.arrival, OffMapSpawn
+                ):
+                    for wpt in flight.flight_plan.waypoints:
+                        if wpt.waypoint_type == FlightWaypointType.LANDING_POINT:
+                            saved_wpts.append(
+                                (
+                                    wpt,
+                                    wpt.control_point,
+                                    wpt.position,
+                                    wpt.waypoint_type,
+                                )
+                            )
+                            wpt.control_point = self.arrival
+                            wpt.position = self.arrival.position
+                try:
+                    flight.recreate_flight_plan()
+                except PlanningError:
+                    for wpt, cp, pos, wtype in saved_wpts:
+                        wpt.control_point = cp
+                        wpt.position = pos
+                        wpt.waypoint_type = wtype
+                    logging.warning(
+                        "Could not replan %s after relocation update for %s",
+                        flight,
+                        self,
+                        exc_info=True,
+                    )
+                    continue
+                if flight.state.is_waiting_for_start and hasattr(
+                    flight.state, "start_time"
+                ):
+                    flight.state.start_time = flight.flight_plan.startup_time()
+                updated.append(flight)
+        return updated
+
     def plan_relocation(self, destination: ControlPoint, now: datetime) -> None:
         from game.theater import ParkingType
 
@@ -521,10 +602,9 @@ class Squadron:
             raise RuntimeError(f"{self} cannot operate at {destination}.")
         self.destination = destination
         self.replan_ferry_flights(now)
+        self.replan_active_flights()
 
     def cancel_relocation(self) -> None:
-        from game.theater import ParkingType
-
         if self.destination is None:
             logging.warning(
                 f"Attempted to cancel relocation of squadron with no transfer order. "
@@ -532,23 +612,25 @@ class Squadron:
             )
             return
 
-        parking_type = ParkingType().from_squadron(self)
-        if self.expected_size_next_turn > self.location.unclaimed_parking(parking_type):
-            raise RuntimeError(f"Not enough parking for {self} at {self.location}.")
+        if (reason := self.can_cancel_relocation()) is not None:
+            raise RuntimeError(reason)
         self.destination = None
         self.cancel_ferry_flights()
+        self.replan_active_flights()
 
     def replan_ferry_flights(self, now: datetime) -> None:
         self.cancel_ferry_flights()
         self.plan_ferry_flights(now)
 
     def cancel_ferry_flights(self) -> None:
-        for package in self.coalition.ato.packages:
+        for package in list(self.coalition.ato.packages):
+            removed_any = False
             # Copy the list so our iterator remains consistent throughout the removal.
             for flight in list(package.flights):
                 if flight.squadron == self and flight.flight_type is FlightType.FERRY:
                     package.remove_flight(flight)
-            if not package.flights:
+                    removed_any = True
+            if removed_any and not package.flights:
                 self.coalition.ato.remove_package(package)
 
     def plan_ferry_flights(self, now: datetime) -> None:

@@ -181,13 +181,51 @@ class PackageModel(QAbstractListModel):
         self.cancel_or_abort_flight(self.flight_at_index(index))
 
     def cancel_or_abort_flight(self, flight: Flight) -> None:
+        error: Optional[str] = None
         with self.game_model.sim_controller.paused_sim():
             if flight.state.cancelable:
-                self.delete_flight(flight)
-                EventStream.put_nowait(GameUpdateEvents().delete_flight(flight))
+                cancelled_squadron: Optional[Squadron] = None
+                if (
+                    flight.flight_type is FlightType.FERRY
+                    and flight.squadron.destination is not None
+                ):
+                    has_other_ferry = any(
+                        other is not flight
+                        and other.squadron == flight.squadron
+                        and other.flight_type is FlightType.FERRY
+                        for pkg in flight.squadron.coalition.ato.packages
+                        for other in pkg.flights
+                    )
+                    if not has_other_ferry:
+                        error = flight.squadron.can_cancel_relocation()
+                        if error is None:
+                            cancelled_squadron = flight.squadron
+                if error is None:
+                    self.delete_flight(flight)
+                    events = GameUpdateEvents().delete_flight(flight)
+                    if (
+                        cancelled_squadron is not None
+                        and cancelled_squadron.destination is not None
+                        and not cancelled_squadron.has_ferry_flights()
+                    ):
+                        cancelled_squadron.cancel_relocation()
+                        ato_model_for = getattr(self.game_model, "ato_model_for", None)
+                        if callable(ato_model_for):
+                            ato_model_for(
+                                cancelled_squadron.player
+                            )._finalize_cancelled_relocations(
+                                [cancelled_squadron], events
+                            )
+                    EventStream.put_nowait(events)
             else:
                 flight.abort()
                 EventStream.put_nowait(GameUpdateEvents().update_flight(flight))
+        if error is not None:
+            ato_model_for = getattr(self.game_model, "ato_model_for", None)
+            if callable(ato_model_for):
+                ato_model_for(flight.squadron.player).relocation_cancel_failed.emit(
+                    error
+                )
 
     def delete_flight(self, flight: Flight) -> None:
         """Removes the given flight from the package."""
@@ -256,6 +294,7 @@ class AtoModel(QAbstractListModel):
 
     client_slots_changed = Signal()
     packages_changed = Signal()
+    relocation_cancel_failed = Signal(str)
 
     def __init__(self, game_model: GameModel, ato: AirTaskingOrder) -> None:
         super().__init__()
@@ -269,6 +308,32 @@ class AtoModel(QAbstractListModel):
     @property
     def game(self) -> Optional[Game]:
         return self.game_model.game
+
+    @property
+    def player(self) -> Player:
+        return (
+            Player.RED
+            if self is getattr(self.game_model, "red_ato_model", None)
+            else Player.BLUE
+        )
+
+    def _finalize_cancelled_relocations(
+        self, squadrons: list[Squadron], events: GameUpdateEvents
+    ) -> None:
+        for sq in squadrons:
+            for pkg in list(self.ato.packages):
+                pkg_touched = False
+                for fl in pkg.flights:
+                    if fl.squadron == sq and fl.state.cancelable:
+                        events.update_flight(fl)
+                        pkg_touched = True
+                if pkg_touched and pkg in self.package_models.models:
+                    pkg_model = self.package_models.models[pkg]
+                    pkg_model.tot_changed.emit()
+                    pkg_model.layoutChanged.emit()
+        sq_tm = getattr(self.game_model, "squadron_transfer_model", None)
+        if sq_tm is not None:
+            sq_tm.refresh()
 
     def rowCount(self, parent: QModelIndex = QModelIndex()) -> int:
         return len(self.ato.packages)
@@ -324,22 +389,72 @@ class AtoModel(QAbstractListModel):
         """Removes the package at the given index from the ATO."""
         self.cancel_or_abort_package(self.package_at_index(index))
 
-    def cancel_or_abort_package(self, package: Package) -> None:
-        with self.game_model.sim_controller.paused_sim():
-            with EventStream.event_context() as events:
-                if all(f.state.cancelable for f in package.flights):
-                    events.delete_flights_in_package(package)
-                    self._delete_package(package)
-                    return
+    def _squadrons_losing_last_ferry_in(self, package: Package) -> list[Squadron]:
+        affected: list[Squadron] = []
+        seen: set[Squadron] = set()
+        for flight in package.flights:
+            sq = flight.squadron
+            if (
+                flight.flight_type is FlightType.FERRY
+                and flight.state.cancelable
+                and sq.destination is not None
+                and sq not in seen
+            ):
+                seen.add(sq)
+                has_other = any(
+                    other_pkg is not package
+                    and other.squadron == sq
+                    and other.flight_type is FlightType.FERRY
+                    for other_pkg in self.ato.packages
+                    for other in other_pkg.flights
+                )
+                if not has_other:
+                    affected.append(sq)
+        return affected
 
-                package_model = self.find_matching_package_model(package)
-                for flight in package.flights:
-                    if flight.state.cancelable:
-                        package_model.delete_flight(flight)
-                        events.delete_flight(flight)
+    def cancel_or_abort_package(self, package: Package) -> None:
+        errors: list[str] = []
+        cancelled_squadrons: list[Squadron] = []
+        with self.game_model.sim_controller.paused_sim():
+            affected_squadrons = self._squadrons_losing_last_ferry_in(package)
+            is_pure_ferry = bool(package.flights) and all(
+                f.flight_type is FlightType.FERRY and f.state.cancelable
+                for f in package.flights
+            )
+            if is_pure_ferry:
+                for sq in affected_squadrons:
+                    if (reason := sq.can_cancel_relocation()) is not None:
+                        errors.append(reason)
+            if not errors:
+                with EventStream.event_context() as events:
+                    if all(f.state.cancelable for f in package.flights):
+                        events.delete_flights_in_package(package)
+                        self._delete_package(package)
                     else:
-                        flight.abort()
-                        events.update_flight(flight)
+                        package_model = self.find_matching_package_model(package)
+                        if package_model is not None:
+                            for flight in list(package.flights):
+                                if flight.state.cancelable:
+                                    package_model.delete_flight(flight)
+                                    events.delete_flight(flight)
+                                else:
+                                    flight.abort()
+                                    events.update_flight(flight)
+
+                    for sq in affected_squadrons:
+                        if sq.destination is not None and not sq.has_ferry_flights():
+                            if (reason := sq.can_cancel_relocation()) is not None:
+                                errors.append(reason)
+                            else:
+                                sq.cancel_relocation()
+                                cancelled_squadrons.append(sq)
+
+                    if cancelled_squadrons:
+                        self._finalize_cancelled_relocations(
+                            cancelled_squadrons, events
+                        )
+        if errors:
+            self.relocation_cancel_failed.emit("\n".join(errors))
 
     def _delete_package(self, package: Package) -> None:
         """Removes the given package from the ATO."""
@@ -397,23 +512,54 @@ class AtoModel(QAbstractListModel):
         for package in self.ato.packages:
             yield self.package_models.acquire(package)
 
-    def cancel_or_abort_packages(self, packages: list[Package]) -> None:
-        if not packages:
+    def _delete_package_rows(self, package: Package, events: GameUpdateEvents) -> None:
+        events.delete_flights_in_package(package)
+        self.package_models.release(package)
+        index = self.ato.packages.index(package)
+        self.beginRemoveRows(QModelIndex(), index, index)
+        self.ato.remove_package(package)
+        self.endRemoveRows()
+        self.release_comms_for_package(package)
+
+    def cancel_or_abort_packages(
+        self,
+        packages: list[Package],
+        *,
+        cancel_pending_relocations: bool = False,
+    ) -> None:
+        if not packages and not cancel_pending_relocations:
             return
         removed_any = False
+        errors: list[str] = []
+        cancelled_squadrons: list[Squadron] = []
         with self.game_model.sim_controller.paused_sim():
             with EventStream.event_context() as events:
+                pure_ferry_packages: list[Package] = []
+                other_packages: list[Package] = []
+                selected_set = set(packages)
                 for package in list(packages):
                     if package not in self.ato.packages:
                         continue
+                    if package.flights and all(
+                        f.flight_type is FlightType.FERRY and f.state.cancelable
+                        for f in package.flights
+                    ):
+                        pure_ferry_packages.append(package)
+                    else:
+                        other_packages.append(package)
+
+                mixed_ferry_squadrons: set[Squadron] = set()
+                for package in other_packages:
+                    if package not in self.ato.packages:
+                        continue
                     if all(f.state.cancelable for f in package.flights):
-                        events.delete_flights_in_package(package)
-                        self.package_models.release(package)
-                        index = self.ato.packages.index(package)
-                        self.beginRemoveRows(QModelIndex(), index, index)
-                        self.ato.remove_package(package)
-                        self.endRemoveRows()
-                        self.release_comms_for_package(package)
+                        for f in package.flights:
+                            if (
+                                f.flight_type is FlightType.FERRY
+                                and f.squadron.destination is not None
+                            ):
+                                mixed_ferry_squadrons.add(f.squadron)
+                        self._delete_package_rows(package, events)
                         removed_any = True
                     else:
                         package_model = self.find_matching_package_model(package)
@@ -421,17 +567,119 @@ class AtoModel(QAbstractListModel):
                             continue
                         for flight in list(package.flights):
                             if flight.state.cancelable:
+                                if (
+                                    flight.flight_type is FlightType.FERRY
+                                    and flight.squadron.destination is not None
+                                ):
+                                    mixed_ferry_squadrons.add(flight.squadron)
                                 package_model.delete_flight(flight)
                                 events.delete_flight(flight)
                                 removed_any = True
                             else:
                                 flight.abort()
                                 events.update_flight(flight)
-                if removed_any and self.game is not None:
+
+                def _has_remaining_ferry(sq: Squadron) -> bool:
+                    return any(
+                        other.squadron == sq
+                        and other.flight_type is FlightType.FERRY
+                        and (
+                            other_pkg not in selected_set or not other.state.cancelable
+                        )
+                        for other_pkg in self.ato.packages
+                        for other in other_pkg.flights
+                    )
+
+                pure_pkg_squadrons: dict[Package, list[Squadron]] = {}
+                for pkg in list(pure_ferry_packages):
+                    if pkg not in self.ato.packages:
+                        continue
+                    losing_sqs: list[Squadron] = []
+                    seen_in_pkg: set[Squadron] = set()
+                    for f in pkg.flights:
+                        sq = f.squadron
+                        if (
+                            sq.destination is not None
+                            and sq not in seen_in_pkg
+                            and not _has_remaining_ferry(sq)
+                        ):
+                            seen_in_pkg.add(sq)
+                            losing_sqs.append(sq)
+                    if not losing_sqs:
+                        # No squadron loses its last ferry flight; delete immediately.
+                        self._delete_package_rows(pkg, events)
+                        removed_any = True
+                    else:
+                        pure_pkg_squadrons[pkg] = losing_sqs
+
+                candidates: list[Squadron] = []
+                seen_candidates: set[Squadron] = set()
+
+                def _add_candidate(sq: Squadron) -> None:
+                    if sq not in seen_candidates:
+                        seen_candidates.add(sq)
+                        candidates.append(sq)
+
+                for sqs in pure_pkg_squadrons.values():
+                    for sq in sqs:
+                        _add_candidate(sq)
+
+                for sq in mixed_ferry_squadrons:
+                    if sq.destination is not None and not sq.has_ferry_flights():
+                        _add_candidate(sq)
+
+                if cancel_pending_relocations and self.game is not None:
+                    coalition = self.game.coalition_for(self.player)
+                    for sq in coalition.air_wing.iter_squadrons():
+                        if (
+                            sq.destination is not None
+                            and not sq.has_non_cancelable_flights()
+                            and not _has_remaining_ferry(sq)
+                        ):
+                            _add_candidate(sq)
+
+                made_progress = True
+                while made_progress and (candidates or pure_pkg_squadrons):
+                    made_progress = False
+                    # Delete any pure-ferry package where every losing squadron can cancel.
+                    for pkg in list(pure_pkg_squadrons.keys()):
+                        if pkg not in self.ato.packages:
+                            del pure_pkg_squadrons[pkg]
+                            continue
+                        sqs = pure_pkg_squadrons[pkg]
+                        if all(sq.can_cancel_relocation() is None for sq in sqs):
+                            self._delete_package_rows(pkg, events)
+                            removed_any = True
+                            del pure_pkg_squadrons[pkg]
+                            made_progress = True
+                    # Cancel any candidate squadron whose remaining ferry flights are gone.
+                    for sq in list(candidates):
+                        if sq.destination is None:
+                            candidates.remove(sq)
+                            continue
+                        if (
+                            not sq.has_ferry_flights()
+                            and sq.can_cancel_relocation() is None
+                        ):
+                            sq.cancel_relocation()
+                            cancelled_squadrons.append(sq)
+                            candidates.remove(sq)
+                            made_progress = True
+
+                for sq in candidates:
+                    if sq.destination is not None:
+                        if (reason := sq.can_cancel_relocation()) is not None:
+                            errors.append(reason)
+
+                if cancelled_squadrons:
+                    self._finalize_cancelled_relocations(cancelled_squadrons, events)
+                if (removed_any or cancelled_squadrons) and self.game is not None:
                     self.game.compute_unculled_zones(events)
         if removed_any:
             # noinspection PyUnresolvedReferences
             self.client_slots_changed.emit()
+        if errors:
+            self.relocation_cancel_failed.emit("\n".join(errors))
 
     def on_sim_update(self, _events: GameUpdateEvents) -> None:
         count = self.rowCount()
@@ -650,6 +898,167 @@ class TransferModel(QAbstractListModel):
         return self._all_transfers()[index.row()]
 
 
+class SquadronTransferModel(QAbstractListModel):
+    """The model for pending squadron relocations."""
+
+    SquadronRole = Qt.ItemDataRole.UserRole
+    transfers_changed = Signal()
+    authorization_failed = Signal(str)
+    cancel_failed = Signal(str)
+
+    def __init__(self, game_model: GameModel) -> None:
+        super().__init__()
+        self.game_model = game_model
+        self._red_visible: bool = self._compute_red_visible()
+        sim_controller = getattr(self.game_model, "sim_controller", None)
+        if sim_controller is not None:
+            sim_controller.sim_update.connect(self.on_sim_update)
+
+    def _compute_red_visible(self) -> bool:
+        game = self.game_model.game
+        if game is None:
+            return False
+        return bool(getattr(game.settings, "enable_enemy_buy_sell", False))
+
+    def is_squadron_authorized(self, squadron: Squadron) -> bool:
+        return squadron.player.is_blue or (squadron.player.is_red and self._red_visible)
+
+    def _all_relocations(self) -> list[Squadron]:
+        game = self.game_model.game
+        if game is None or not hasattr(game, "air_wing_for"):
+            return []
+        relocations = [
+            sq
+            for sq in game.air_wing_for(Player.BLUE).iter_squadrons()
+            if sq.destination is not None
+        ]
+        if self._red_visible:
+            relocations.extend(
+                sq
+                for sq in game.air_wing_for(Player.RED).iter_squadrons()
+                if sq.destination is not None
+            )
+        return relocations
+
+    def rowCount(self, parent: QModelIndex = QModelIndex()) -> int:
+        return len(self._all_relocations())
+
+    def data(self, index: QModelIndex, role: int = Qt.ItemDataRole.DisplayRole) -> Any:
+        if not index.isValid():
+            return None
+        squadron = self.squadron_at_index(index)
+        if role == Qt.ItemDataRole.DisplayRole:
+            return str(squadron)
+        if role == Qt.ItemDataRole.DecorationRole:
+            return AirWingModel.icon_for_squadron(squadron)
+        if role == SquadronTransferModel.SquadronRole:
+            return squadron
+        return None
+
+    def squadron_at_index(self, index: QModelIndex) -> Squadron:
+        return self._all_relocations()[index.row()]
+
+    def refresh(self) -> None:
+        self.beginResetModel()
+        self.endResetModel()
+        self.transfers_changed.emit()
+
+    def sync_game_and_visibility(self) -> None:
+        new_red_visible = self._compute_red_visible()
+        self.beginResetModel()
+        self._red_visible = new_red_visible
+        self.endResetModel()
+        self.transfers_changed.emit()
+
+    def on_sim_update(self, events: GameUpdateEvents) -> None:
+        if events.simulation_complete or events.updated_control_points:
+            self.refresh()
+
+    def cancel_transfer_at_index(self, index: QModelIndex) -> bool:
+        if not index.isValid():
+            return False
+        return self.cancel_transfer(self.squadron_at_index(index))
+
+    def cancel_transfer(self, squadron: Squadron) -> bool:
+        if not self.is_squadron_authorized(squadron):
+            reason = (
+                "neutral bases cannot be managed."
+                if squadron.player.is_neutral
+                else "enemy inventory management is disabled."
+            )
+            self.authorization_failed.emit(
+                f"Cannot cancel the transfer for {squadron}: {reason}"
+            )
+            return False
+
+        game = self.game_model.game
+        sim_controller = getattr(self.game_model, "sim_controller", None)
+        from contextlib import nullcontext
+
+        pause_ctx = (
+            sim_controller.paused_sim()
+            if (
+                sim_controller is not None
+                and getattr(sim_controller, "game_loop", None) is not None
+            )
+            else nullcontext()
+        )
+        cancel_error: Optional[str] = None
+        cancelled = False
+        with pause_ctx:
+            if squadron in self._all_relocations() and squadron.destination is not None:
+                cancel_error = squadron.can_cancel_relocation()
+                if cancel_error is None:
+                    ferry_flights = [
+                        flight
+                        for pkg in list(squadron.coalition.ato.packages)
+                        for flight in list(pkg.flights)
+                        if flight.squadron == squadron
+                        and flight.flight_type is FlightType.FERRY
+                    ]
+                    pure_ferry_packages = [
+                        pkg
+                        for pkg in list(squadron.coalition.ato.packages)
+                        if pkg.flights
+                        and all(
+                            flight.squadron == squadron
+                            and flight.flight_type is FlightType.FERRY
+                            for flight in pkg.flights
+                        )
+                    ]
+                    with EventStream.event_context() as events:
+                        squadron.cancel_relocation()
+                        for flight in ferry_flights:
+                            events.delete_flight(flight)
+                            if squadron.player.is_blue:
+                                self.game_model.release_freq(flight.frequency)
+                                self.game_model.release_tacan(flight.tacan)
+                        if squadron.player.is_blue:
+                            for pkg in pure_ferry_packages:
+                                self.game_model.release_freq(pkg.frequency)
+                        for pkg in squadron.coalition.ato.packages:
+                            for flight in pkg.flights:
+                                if (
+                                    flight.squadron == squadron
+                                    and flight.state.cancelable
+                                ):
+                                    events.update_flight(flight)
+                        if game is not None:
+                            game.compute_unculled_zones(events)
+                    cancelled = True
+
+        if cancel_error is not None:
+            self.cancel_failed.emit(cancel_error)
+            return False
+        if not cancelled:
+            return False
+        self.game_model.ato_model_for(squadron.player).replace_from_game(
+            player=squadron.player.is_blue
+        )
+        self.refresh()
+        return True
+
+
 class AirWingModel(QAbstractListModel):
     """The model for an air wing."""
 
@@ -785,6 +1194,7 @@ class GameModel:
         self.game: Optional[Game] = game
         self.sim_controller = sim_controller
         self.transfer_model = TransferModel(self)
+        self.squadron_transfer_model = SquadronTransferModel(self)
         self.blue_air_wing_model = AirWingModel(self, player=Player.BLUE)
         self.red_air_wing_model = AirWingModel(self, player=Player.RED)
         if self.game is None:
@@ -842,6 +1252,7 @@ class GameModel:
         # The transfer model snapshots RED-visibility; re-sync after the game
         # object is replaced so its visible rows match the new game's settings.
         self.transfer_model.sync_game_and_visibility()
+        self.squadron_transfer_model.sync_game_and_visibility()
         self.set_packages_recalc_dirty(False)
 
     def get(self) -> Game:

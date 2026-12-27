@@ -489,6 +489,19 @@ class SquadronDialog(QDialog):
     def on_destination_changed(self, index: int) -> None:
         with report_errors("Could not change squadron destination", self):
             destination = self.transfer_destination.itemData(index)
+            coalition = getattr(self.squadron, "coalition", None)
+            ato = getattr(coalition, "ato", None) if coalition is not None else None
+            old_ferry = (
+                [
+                    fl
+                    for pkg in ato.packages
+                    for fl in pkg.flights
+                    if fl.squadron == self.squadron
+                    and fl.flight_type is FlightType.FERRY
+                ]
+                if ato is not None
+                else []
+            )
             if destination is self.squadron.location:
                 self.squadron.cancel_relocation()
             elif self.ato_model.game.settings.enable_transfer_cheat:
@@ -497,7 +510,44 @@ class SquadronDialog(QDialog):
                 self.squadron.plan_relocation(
                     destination, self.sim_controller.current_time_in_sim
                 )
+            game_model = getattr(self.ato_model, "game_model", None)
+            if ato is not None:
+                new_ferry = [
+                    fl
+                    for pkg in ato.packages
+                    for fl in pkg.flights
+                    if fl.squadron == self.squadron
+                    and fl.flight_type is FlightType.FERRY
+                ]
+                old_ids = {f.id for f in old_ferry if hasattr(f, "id")}
+                new_ids = {f.id for f in new_ferry if hasattr(f, "id")}
+                events = GameUpdateEvents()
+                for fl in old_ferry:
+                    if hasattr(fl, "id") and fl.id not in new_ids:
+                        events.delete_flight(fl)
+                        if game_model is not None and self.squadron.player.is_blue:
+                            game_model.release_freq(fl.frequency)
+                            game_model.release_tacan(fl.tacan)
+                for fl in new_ferry:
+                    if hasattr(fl, "id") and fl.id not in old_ids:
+                        events.new_flight(fl)
+                for pkg in ato.packages:
+                    for fl in pkg.flights:
+                        if (
+                            fl.squadron == self.squadron
+                            and fl.flight_type is not FlightType.FERRY
+                            and fl.state.cancelable
+                        ):
+                            events.update_flight(fl)
+                game = getattr(self.ato_model, "game", None)
+                if game is not None and hasattr(game, "compute_unculled_zones"):
+                    game.compute_unculled_zones(events)
+                if not events.empty:
+                    EventStream.put_nowait(events)
             self.ato_model.replace_from_game(player=self.squadron.player.is_blue)
+            sq_tm = getattr(game_model, "squadron_transfer_model", None)
+            if sq_tm is not None:
+                sq_tm.refresh()
             if hasattr(self, "purchase_adapter"):
                 self._refresh_aircraft_controls()
             self.squadron_changed.emit(self.squadron)

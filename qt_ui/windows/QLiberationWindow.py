@@ -629,6 +629,9 @@ class QLiberationWindow(QMainWindow):
             self.game_model.transfer_model.sync_game_and_visibility
         )
         self.dialog.settings_applied.connect(
+            self.game_model.squadron_transfer_model.sync_game_and_visibility
+        )
+        self.dialog.settings_applied.connect(
             GameUpdateSignal.get_instance().notifySettingsChanged
         )
         self.dialog.show()
