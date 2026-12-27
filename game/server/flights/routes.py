@@ -1,15 +1,25 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from shapely.geometry import LineString, Point as ShapelyPoint
 
 from game import Game
+from game.ato import Flight
 from game.ato.flightplans.uizonedisplay import UiZoneDisplay
 from game.server import GameContext
 from game.server.flights.models import FlightJs
 from game.server.leaflet import LeafletPoly, ShapelyUtil
 
 router: APIRouter = APIRouter(prefix="/flights")
+
+
+def _get_flight_or_404(game: Game, flight_id: UUID) -> Flight:
+    try:
+        return game.db.flights.get(flight_id)
+    except KeyError as ex:
+        raise HTTPException(
+            status_code=404, detail=f"Flight {flight_id} not found"
+        ) from ex
 
 
 @router.get("/", operation_id="list_flights", response_model=list[FlightJs])
@@ -25,7 +35,7 @@ def get_flight(
     with_waypoints: bool = False,
     game: Game = Depends(GameContext.require),
 ) -> FlightJs:
-    flight = game.db.flights.get(flight_id)
+    flight = _get_flight_or_404(game, flight_id)
     return FlightJs.for_flight(flight, with_waypoints)
 
 
@@ -37,7 +47,7 @@ def get_flight(
 def commit_boundary(
     flight_id: UUID, game: Game = Depends(GameContext.require)
 ) -> LeafletPoly:
-    flight = game.db.flights.get(flight_id)
+    flight = _get_flight_or_404(game, flight_id)
     if not isinstance(flight.flight_plan, UiZoneDisplay):
         return []
     zone = flight.flight_plan.ui_zone()

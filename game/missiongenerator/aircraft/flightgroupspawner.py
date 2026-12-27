@@ -149,11 +149,18 @@ class FlightGroupSpawner:
     def create_idle_aircraft(self) -> Optional[FlyingGroup[Any]]:
         group = None
         cp = self.flight.squadron.location
-        if self.flight.is_helo or self.flight.is_lha and isinstance(cp, Fob):
+        if cp.has_helipads and (
+            self.flight.is_helo or (self.flight.is_lha and isinstance(cp, Fob))
+        ):
             group = self._generate_at_cp_helipad(
                 name=namegen.next_aircraft_name(self.country, self.flight),
                 cp=self.flight.squadron.location,
             )
+            if group is None and isinstance(cp, Fob) and cp.has_ground_spawns:
+                group = self._generate_at_cp_ground_spawn(
+                    name=namegen.next_aircraft_name(self.country, self.flight),
+                    cp=self.flight.squadron.location,
+                )
         elif isinstance(cp, Fob):
             group = self._generate_at_cp_ground_spawn(
                 name=namegen.next_aircraft_name(self.country, self.flight),
@@ -527,16 +534,21 @@ class FlightGroupSpawner:
     def _generate_at_cp_helipad(
         self, name: str, cp: ControlPoint
     ) -> Optional[FlyingGroup[Any]]:
-        try:
-            helipad = self.helipads[cp].pop()
-        except IndexError as ex:
-            logging.warning("Not enough helipads available at " + str(ex))
+        available_pads = self.helipads[cp]
+        if len(available_pads) < self.flight.count:
+            logging.warning(
+                "Not enough helipads available at %s (need %d, have %d)",
+                cp,
+                self.flight.count,
+                len(available_pads),
+            )
             if isinstance(cp, Airfield):
-                return self._generate_at_airfield(name, cp)
-            else:
-                return None
-            # raise RuntimeError(f"Not enough helipads available at {cp}") from ex
+                return self._generate_at_airfield(
+                    name, cp, parking_slots=self._restricted_parking_slots(cp)
+                )
+            return None
 
+        helipad = available_pads.pop()
         group = self._generate_at_group(name, helipad)
 
         # Note : A bit dirty, need better support in pydcs
@@ -554,24 +566,11 @@ class FlightGroupSpawner:
             wpt.link_unit = hpad.units[0].id
             self.helipads[self.flight.arrival].append(hpad)
 
-        for i in range(self.flight.count - 1):
-            try:
-                helipad = self.helipads[cp].pop()
-                terrain = cp.coalition.game.theater.terrain
-                group.units[1 + i].position = Point(
-                    helipad.x, helipad.y, terrain=terrain
-                )
-                group.units[1 + i].heading = helipad.units[0].heading
-            except IndexError as ex:
-                logging.warning("Not enough helipads available at " + str(ex))
-                if isinstance(cp, Airfield):
-                    return self._generate_at_airfield(name, cp)
-                else:
-                    if isinstance(group, HelicopterGroup):
-                        self.country.helicopter_group.remove(group)
-                    elif isinstance(group, PlaneGroup):
-                        self.country.plane_group.remove(group)
-                    return None
+        terrain = cp.coalition.game.theater.terrain
+        for unit in group.units[1:]:
+            helipad = available_pads.pop()
+            unit.position = Point(helipad.x, helipad.y, terrain=terrain)
+            unit.heading = helipad.units[0].heading
         return group
 
     def _generate_at_cp_ground_spawn(
