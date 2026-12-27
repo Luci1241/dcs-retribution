@@ -132,14 +132,19 @@ def build_comm_plan_preview(flight: Flight, game: Game) -> str:
     if coalition.faction.has_jtac and conflicts:
         from game.missiongenerator.flotgenerator import (
             JTACS_PER_FRONTLINE_OPTION,
+            is_moose_autolase_enabled,
             jtacs_per_frontline,
         )
 
         plugins = getattr(game.settings, "plugins", {})
         fc3 = bool(plugins.get("ctld.fc3LaserCode"))
+        moose_autolase_enabled = is_moose_autolase_enabled(plugins)
         n_requested = (
-            1 if fc3 else jtacs_per_frontline(plugins.get(JTACS_PER_FRONTLINE_OPTION))
+            1
+            if (fc3 or not moose_autolase_enabled)
+            else jtacs_per_frontline(plugins.get(JTACS_PER_FRONTLINE_OPTION))
         )
+        freq_label = "UHF/VHF AUTO" if moose_autolase_enabled else "AUTO"
         for fl in conflicts:
             if fc3:
                 fc3_code = getattr(
@@ -162,7 +167,7 @@ def build_comm_plan_preview(flight: Flight, game: Game) -> str:
             fl_label = getattr(
                 fl, "name", f"Frontline {fl.blue_cp.name}/{fl.red_cp.name}"
             )
-            lines.append(f"  {fl_label} | Laser: {code_txt} | Freq: UHF/VHF AUTO")
+            lines.append(f"  {fl_label} | Laser: {code_txt} | Freq: {freq_label}")
     else:
         lines.append("  None")
 

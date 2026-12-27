@@ -21,6 +21,7 @@ from game.missiongenerator.environmentgenerator import EnvironmentGenerator
 from game.missiongenerator.forcedoptionsgenerator import ForcedOptionsGenerator
 from game.missiongenerator.flotgenerator import (
     JTACS_PER_FRONTLINE_OPTION,
+    is_moose_autolase_enabled,
     jtac_count_and_codes,
     jtacs_per_frontline,
 )
@@ -218,8 +219,15 @@ class PretenseMissionGenerator(MissionGenerator):
             # Add JTAC
             if self.game.blue.faction.has_jtac:
                 fc3 = self.game.settings.plugins.get("ctld.fc3LaserCode")
-                n_requested = jtacs_per_frontline(
-                    self.game.settings.plugins.get(JTACS_PER_FRONTLINE_OPTION)
+                moose_autolase_enabled = is_moose_autolase_enabled(
+                    self.game.settings.plugins
+                )
+                n_requested = (
+                    jtacs_per_frontline(
+                        self.game.settings.plugins.get(JTACS_PER_FRONTLINE_OPTION)
+                    )
+                    if moose_autolase_enabled
+                    else 1
                 )
                 n, codes = jtac_count_and_codes(
                     fc3=bool(fc3),
@@ -240,7 +248,11 @@ class PretenseMissionGenerator(MissionGenerator):
 
                 for i in range(n):
                     freq = self.radio_registry.alloc_uhf()
-                    freq_vhf = self.radio_registry.alloc_vhf()
+                    freq_vhf = (
+                        self.radio_registry.alloc_vhf()
+                        if moose_autolase_enabled
+                        else None
+                    )
                     jtac = self.mission.flight_group(
                         country=country,
                         name=namegen.next_jtac_name(),

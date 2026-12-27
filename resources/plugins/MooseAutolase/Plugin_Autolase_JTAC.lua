@@ -437,7 +437,10 @@ local function ScanDangerClose(tgtCoord, jtacGroup)
     if nearestCoord and nearestDist then
         nearestCoord:Smoke(SMOKECOLOR.Green, AutolaseSmokeDurationSec)
 
-        local brtxt    = tgtCoord:ToStringBR(nearestCoord) or ""
+        -- COORDINATE:ToStringBR(FromCoordinate) returns bearing FROM FromCoordinate
+        -- TO self, so nearestCoord:ToStringBR(tgtCoord) yields bearing from target
+        -- toward the nearest friendly unit (e.g. friendlies north of target -> "north").
+        local brtxt    = nearestCoord:ToStringBR(tgtCoord) or ""
         local bearing  = tonumber(brtxt:match("(%d+)")) or 0
         local dirs     = { "north", "northeast", "east", "southeast", "south", "southwest", "west",
             "northwest" }

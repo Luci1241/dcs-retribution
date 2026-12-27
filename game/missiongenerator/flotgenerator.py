@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 import random
 from datetime import timedelta
-from typing import List, Optional, TYPE_CHECKING, Tuple
+from typing import List, Mapping, Optional, TYPE_CHECKING, Tuple
 
 from dcs import Mission
 from dcs.action import AITaskPush
@@ -77,11 +77,18 @@ def frontline_segment_from_bounds(bounds: FrontLineBounds) -> tuple[Point, Point
     return (bounds.left_position, bounds.right_position)
 
 
-# Settings key for the JtacsPerFrontline plugin option. MUST match the casing of
-# the MooseAutolase plugin folder / plugins.json entry: option identifiers are
-# registered as f"{folder_name}.{mnemonic}", so a lowercased key silently misses
-# (.get() -> None) and every front line falls back to a single JTAC.
+# Settings keys for the MooseAutolase plugin and its JtacsPerFrontline option.
+# MUST match the casing of the MooseAutolase plugin folder / plugins.json entry:
+# option identifiers are registered as f"{folder_name}.{mnemonic}", so a
+# lowercased key silently misses (.get() -> None) and every front line falls
+# back to a single JTAC.
+MOOSE_AUTOLASE_PLUGIN = "MooseAutolase"
 JTACS_PER_FRONTLINE_OPTION = "MooseAutolase.JtacsPerFrontline"
+
+
+def is_moose_autolase_enabled(plugins: Mapping[str, object]) -> bool:
+    """Return True iff the MooseAutolase plugin is explicitly enabled."""
+    return plugins.get(MOOSE_AUTOLASE_PLUGIN) is True
 
 
 def jtacs_per_frontline(raw: Optional[object]) -> int:
@@ -186,10 +193,19 @@ class FlotGenerator:
                 self.conflict.front_line, self.game.theater
             )
             fc3 = self.game.settings.plugins.get("ctld.fc3LaserCode")
+            moose_autolase_enabled = is_moose_autolase_enabled(
+                self.game.settings.plugins
+            )
             # fc3 jets only lase 1113, so N drones could not be code-deconflicted;
-            # force a single JTAC in fc3 mode.
-            n_requested = jtacs_per_frontline(
-                self.game.settings.plugins.get(JTACS_PER_FRONTLINE_OPTION)
+            # force a single JTAC in fc3 mode. Multi-JTAC drones and dual-band VHF
+            # comms are MooseAutolase features; when MooseAutolase is off, spawn 1
+            # native DCS FAC drone on UHF only.
+            n_requested = (
+                jtacs_per_frontline(
+                    self.game.settings.plugins.get(JTACS_PER_FRONTLINE_OPTION)
+                )
+                if moose_autolase_enabled
+                else 1
             )
             n, codes = jtac_count_and_codes(
                 fc3=bool(fc3),
@@ -209,7 +225,9 @@ class FlotGenerator:
 
             for i in range(n):
                 freq = self.radio_registry.alloc_uhf()
-                freq_vhf = self.radio_registry.alloc_vhf()
+                freq_vhf = (
+                    self.radio_registry.alloc_vhf() if moose_autolase_enabled else None
+                )
                 jtac = self.mission.flight_group(
                     country=country,
                     name=namegen.next_jtac_name(),

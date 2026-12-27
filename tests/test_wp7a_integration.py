@@ -86,6 +86,9 @@ def test_comm_plan_preview_multi_jtac_and_fc3_without_mutating_registry() -> Non
     assert len(reg.available_codes) == before_avail - 2
 
     settings = Settings()
+    # Even when JtacsPerFrontline=3 is left set from earlier, disabling
+    # MooseAutolase must show only 1 JTAC (primary code) and UHF-only AUTO.
+    settings.set_plugin_option("MooseAutolase", False)
     settings.set_plugin_option("MooseAutolase.JtacsPerFrontline", 3)
     settings.set_plugin_option("ctld.fc3LaserCode", False)
 
@@ -113,9 +116,16 @@ def test_comm_plan_preview_multi_jtac_and_fc3_without_mutating_registry() -> Non
         coalition=coalition,
     )
 
+    disabled_preview = build_comm_plan_preview(flight, game)  # type: ignore[arg-type]
+    assert f"{fl_name} | Laser: 1688 | Freq: AUTO" in disabled_preview
+    assert "1687" not in disabled_preview
+    assert "UHF/VHF" not in disabled_preview
+    assert len(reg.available_codes) == before_avail - 2
+
+    # Enabling MooseAutolase activates multi-JTAC codes and UHF/VHF AUTO.
+    settings.set_plugin_option("MooseAutolase", True)
     preview = build_comm_plan_preview(flight, game)  # type: ignore[arg-type]
-    assert fl_name in preview
-    assert "1688, 1687 (+1 AUTO)" in preview
+    assert f"{fl_name} | Laser: 1688, 1687 (+1 AUTO) | Freq: UHF/VHF AUTO" in preview
     # Preview MUST NOT allocate codes from the registry
     assert len(reg.available_codes) == before_avail - 2
 
@@ -696,3 +706,663 @@ def test_settings_window_done_propagates_qra_and_notifies_dirty_signal() -> None
     assert reprop_calls == [(0, 0)]
     assert len(dirty_hits) == 1
     assert win._qra_reserve_baseline == (4, 0)
+
+
+def _run_flot_generator_jtacs(
+    *, moose_enabled: bool, jtacs_per_fl: int
+) -> tuple[list[JtacInfo], int, int]:
+    from unittest.mock import patch
+
+    from dcs.mapping import Point
+    from dcs.planes import MQ_9_Reaper
+
+    from game.ground_forces.combat_stance import CombatStance
+    from game.missiongenerator.flotgenerator import FlotGenerator
+    from game.radio.radios import RadioRegistry
+    from game.utils import Heading
+
+    reg = LaserCodeRegistry()
+    fl = FrontLine.__new__(FrontLine)
+    fl.laser_code = reg.alloc_laser_code()
+    fl.extra_laser_codes = []
+    fl.blue_cp = SimpleNamespace(name="Alpha")  # type: ignore[assignment]
+    fl.red_cp = SimpleNamespace(name="Bravo")  # type: ignore[assignment]
+
+    settings = Settings()
+    settings.set_plugin_option("MooseAutolase", moose_enabled)
+    settings.set_plugin_option("MooseAutolase.JtacsPerFrontline", jtacs_per_fl)
+    settings.set_plugin_option("ctld.fc3LaserCode", False)
+
+    fake_unit_type = SimpleNamespace(
+        dcs_unit_type=MQ_9_Reaper,
+        livery_set=lambda _faction: None,
+    )
+    blue_coalition = SimpleNamespace(
+        faction=SimpleNamespace(
+            has_jtac=True,
+            jtac_unit=fake_unit_type,
+            country=SimpleNamespace(name="USA"),
+        )
+    )
+    game = SimpleNamespace(
+        settings=settings,
+        theater=SimpleNamespace(),
+        laser_code_registry=reg,
+        blue=blue_coalition,
+        coalition_for=lambda _player: blue_coalition,
+    )
+
+    spawned_counter = 0
+
+    def fake_flight_group(**kwargs: Any) -> Any:
+        nonlocal spawned_counter
+        spawned_counter += 1
+        return SimpleNamespace(
+            name=kwargs["name"],
+            units=[
+                SimpleNamespace(
+                    name=f"{kwargs['name']} #1",
+                    callsign_dict={1: 1, 2: spawned_counter, 3: 1},
+                )
+            ],
+            points=[SimpleNamespace(tasks=[])],
+        )
+
+    mission = SimpleNamespace(
+        country=lambda _name: SimpleNamespace(name="USA"),
+        flight_group=fake_flight_group,
+    )
+    radio_reg = RadioRegistry()
+    uhf_used = 0
+    vhf_used = 0
+    orig_alloc_uhf = radio_reg.alloc_uhf
+    orig_alloc_vhf = radio_reg.alloc_vhf
+
+    def spy_uhf() -> Any:
+        nonlocal uhf_used
+        uhf_used += 1
+        return orig_alloc_uhf()
+
+    def spy_vhf() -> Any:
+        nonlocal vhf_used
+        vhf_used += 1
+        return orig_alloc_vhf()
+
+    radio_reg.alloc_uhf = spy_uhf  # type: ignore[method-assign]
+    radio_reg.alloc_vhf = spy_vhf  # type: ignore[method-assign]
+    mission_data = MissionData()
+
+    pt = Point(0.0, 0.0, None)  # type: ignore[arg-type]
+    bounds = SimpleNamespace(
+        left_position=Point(-1000.0, 0.0, None),  # type: ignore[arg-type]
+        right_position=Point(1000.0, 0.0, None),  # type: ignore[arg-type]
+    )
+    conflict = SimpleNamespace(
+        front_line=fl,
+        heading=Heading.from_degrees(0),
+        blue_cp=fl.blue_cp,
+        red_cp=fl.red_cp,
+    )
+
+    gen = FlotGenerator(
+        mission=mission,  # type: ignore[arg-type]
+        conflict=conflict,  # type: ignore[arg-type]
+        game=game,  # type: ignore[arg-type]
+        player_planned_combat_groups=[],
+        enemy_planned_combat_groups=[],
+        player_stance=CombatStance.DEFENSIVE,
+        enemy_stance=CombatStance.DEFENSIVE,
+        unit_map=SimpleNamespace(),  # type: ignore[arg-type]
+        radio_registry=radio_reg,
+        mission_data=mission_data,
+    )
+
+    with (
+        patch(
+            "game.missiongenerator.flotgenerator.FrontLineConflictDescription.frontline_position",
+            return_value=(pt, Heading.from_degrees(0)),
+        ),
+        patch(
+            "game.missiongenerator.flotgenerator.FrontLineConflictDescription.frontline_bounds",
+            return_value=bounds,
+        ),
+        patch(
+            "game.missiongenerator.flotgenerator.AircraftPainterJtac.apply_livery",
+        ),
+        patch(
+            "game.missiongenerator.flotgenerator.callsign_for_support_unit",
+            side_effect=lambda grp: f"Axeman {grp.name}",
+        ),
+    ):
+        gen.generate()
+
+    return mission_data.jtacs, uhf_used, vhf_used
+
+
+def test_flot_generator_gates_multi_jtac_and_vhf_on_moose_autolase() -> None:
+    # Disabled (even with JtacsPerFrontline=3): 1 JTAC, UHF only, 0 VHF consumed.
+    jtacs_off, uhf_off, vhf_off = _run_flot_generator_jtacs(
+        moose_enabled=False, jtacs_per_fl=3
+    )
+    assert len(jtacs_off) == 1
+    assert jtacs_off[0].freq_vhf is None
+    assert uhf_off == 1
+    assert vhf_off == 0
+
+    # Enabled with JtacsPerFrontline=3: 3 JTACs, distinct UHF + VHF + laser codes.
+    jtacs_on, uhf_on, vhf_on = _run_flot_generator_jtacs(
+        moose_enabled=True, jtacs_per_fl=3
+    )
+    assert len(jtacs_on) == 3
+    assert all(j.freq_vhf is not None for j in jtacs_on)
+    assert len({j.code for j in jtacs_on}) == 3
+    assert len({j.freq for j in jtacs_on}) == 3
+    assert len({j.freq_vhf for j in jtacs_on}) == 3
+    assert uhf_on == 3
+    assert vhf_on == 3
+
+
+def _run_pretense_jtacs(
+    *, moose_enabled: bool, jtacs_per_fl: int
+) -> tuple[list[JtacInfo], int, int]:
+    from unittest.mock import patch
+
+    from dcs.mapping import Point
+    from dcs.planes import MQ_9_Reaper
+
+    from game.pretense.pretensemissiongenerator import PretenseMissionGenerator
+    from game.radio.radios import RadioRegistry
+    from game.utils import Heading
+
+    reg = LaserCodeRegistry()
+    fl = FrontLine.__new__(FrontLine)
+    fl.laser_code = reg.alloc_laser_code()
+    fl.extra_laser_codes = []
+    fl.blue_cp = SimpleNamespace(name="Alpha")  # type: ignore[assignment]
+    fl.red_cp = SimpleNamespace(name="Bravo")  # type: ignore[assignment]
+
+    settings = Settings()
+    settings.set_plugin_option("MooseAutolase", moose_enabled)
+    settings.set_plugin_option("MooseAutolase.JtacsPerFrontline", jtacs_per_fl)
+    settings.set_plugin_option("ctld.fc3LaserCode", False)
+
+    fake_unit_type = SimpleNamespace(dcs_unit_type=MQ_9_Reaper)
+    game = SimpleNamespace(
+        settings=settings,
+        theater=SimpleNamespace(conflicts=lambda: [fl]),
+        laser_code_registry=reg,
+        blue=SimpleNamespace(
+            faction=SimpleNamespace(
+                has_jtac=True,
+                jtac_unit=fake_unit_type,
+                country=SimpleNamespace(name="USA"),
+            )
+        ),
+    )
+
+    def fake_flight_group(**kwargs: Any) -> Any:
+        return SimpleNamespace(
+            name=kwargs["name"],
+            units=[SimpleNamespace(name=f"{kwargs['name']} #1")],
+            points=[SimpleNamespace(tasks=[])],
+        )
+
+    radio_reg = RadioRegistry()
+    uhf_used = 0
+    vhf_used = 0
+    orig_alloc_uhf = radio_reg.alloc_uhf
+    orig_alloc_vhf = radio_reg.alloc_vhf
+
+    def spy_uhf() -> Any:
+        nonlocal uhf_used
+        uhf_used += 1
+        return orig_alloc_uhf()
+
+    def spy_vhf() -> Any:
+        nonlocal vhf_used
+        vhf_used += 1
+        return orig_alloc_vhf()
+
+    radio_reg.alloc_uhf = spy_uhf  # type: ignore[method-assign]
+    radio_reg.alloc_vhf = spy_vhf  # type: ignore[method-assign]
+
+    gen = PretenseMissionGenerator.__new__(PretenseMissionGenerator)
+    gen.game = game  # type: ignore[assignment]
+    gen.mission = SimpleNamespace(
+        country=lambda _name: SimpleNamespace(name="USA"),
+        flight_group=fake_flight_group,
+    )  # type: ignore[assignment]
+    gen.radio_registry = radio_reg
+    gen.mission_data = MissionData()
+
+    pt = Point(0.0, 0.0, None)  # type: ignore[arg-type]
+    with (
+        patch(
+            "game.pretense.pretensemissiongenerator.FrontLineConflictDescription.frontline_position",
+            return_value=(pt, Heading.from_degrees(0)),
+        ),
+        patch(
+            "game.pretense.pretensemissiongenerator.callsign_for_support_unit",
+            side_effect=lambda grp: f"Axeman {grp.name}",
+        ),
+    ):
+        gen.generate_ground_conflicts()
+
+    return gen.mission_data.jtacs, uhf_used, vhf_used
+
+
+def test_pretense_generator_gates_multi_jtac_and_vhf_on_moose_autolase() -> None:
+    jtacs_off, uhf_off, vhf_off = _run_pretense_jtacs(
+        moose_enabled=False, jtacs_per_fl=3
+    )
+    assert len(jtacs_off) == 1
+    assert jtacs_off[0].freq_vhf is None
+    assert uhf_off == 1
+    assert vhf_off == 0
+
+    jtacs_on, uhf_on, vhf_on = _run_pretense_jtacs(moose_enabled=True, jtacs_per_fl=3)
+    assert len(jtacs_on) == 3
+    assert all(j.freq_vhf is not None for j in jtacs_on)
+    assert uhf_on == 3
+    assert vhf_on == 3
+
+
+def test_support_page_kneeboard_omits_vhf_when_none_and_shows_when_present(
+    tmp_path: Path,
+) -> None:
+    import datetime
+    from unittest.mock import patch
+
+    from game.missiongenerator.kneeboard import SupportPage
+
+    captured_tables: list[tuple[list[str], list[list[str]]]] = []
+
+    class RecordingWriter:
+        table_font = None
+
+        def __init__(self, dark_theme: bool = False) -> None:
+            pass
+
+        def title(self, _text: str) -> None:
+            pass
+
+        def heading(self, _text: str) -> None:
+            pass
+
+        def text(self, _text: str, font: Any = None) -> None:
+            pass
+
+        def table(
+            self, cells: list[list[str]], headers: list[str] | None = None
+        ) -> None:
+            captured_tables.append((list(headers or []), [list(r) for r in cells]))
+
+        def write(self, _path: Path) -> None:
+            pass
+
+        @staticmethod
+        def wrap_line(text: str, _max_len: int) -> str:
+            return text
+
+    flight = SimpleNamespace(
+        callsign="Viper 1",
+        custom_name=None,
+        intra_flight_channel=MHz(225),
+        flight_type="CAS",
+        aircraft_type=SimpleNamespace(__str__=lambda self: "F-16CM"),
+        units=[object()],
+        package=SimpleNamespace(
+            package_description="CAS",
+            custom_name=None,
+            frequency=MHz(252),
+            time_over_target=datetime.datetime(2025, 1, 1, 8, 30, 0),
+        ),
+        channel_for=lambda _freq: None,
+    )
+
+    jtac_uhf_only = JtacInfo(
+        group_name="JTAC 1",
+        unit_name="JTAC 1 #1",
+        callsign="Axeman 1",
+        region="Frontline A/B",
+        code="1688",
+        blue=Player.BLUE,
+        freq=MHz(251),
+        freq_vhf=None,
+    )
+    jtac_dual_band = JtacInfo(
+        group_name="JTAC 2",
+        unit_name="JTAC 2 #1",
+        callsign="Axeman 2",
+        region="Frontline A/B",
+        code="1687",
+        blue=Player.BLUE,
+        freq=MHz(252),
+        freq_vhf=MHz(118),
+    )
+
+    page = SupportPage(
+        flight=flight,  # type: ignore[arg-type]
+        package_flights=[],
+        comms=[],
+        awacs=[],
+        tankers=[],
+        jtacs=[jtac_uhf_only, jtac_dual_band],
+        start_time=datetime.datetime(2025, 1, 1, 8, 0, 0),
+        dark_kneeboard=False,
+    )
+
+    with patch(
+        "game.missiongenerator.kneeboard.KneeboardPageWriter",
+        RecordingWriter,
+    ):
+        page.write(tmp_path / "support.png")
+
+    jtac_tables = [
+        rows
+        for headers, rows in captured_tables
+        if headers == ["Callsign", "Region", "Laser Code", "FREQ"]
+    ]
+    assert len(jtac_tables) == 1
+    rows = jtac_tables[0]
+    # MooseAutolase disabled -> freq_vhf=None -> UHF only (no dead-air VHF line)
+    assert rows[0][3] == str(MHz(251))
+    assert "\n" not in rows[0][3]
+    # MooseAutolase enabled -> freq_vhf set -> UHF + VHF
+    assert rows[1][3] == f"{MHz(252)}\n{MHz(118)}"
+
+
+def test_moose_autolase_scan_danger_close_reports_correct_cardinal_direction() -> None:
+    """Verify Plugin_Autolase_JTAC.lua ScanDangerClose bearing FROM target TO friendlies.
+
+    Uses faithful vendored Moose.lua COORDINATE:GetDirectionVec3 / GetAngleRadians /
+    ToStringBR semantics (DCS axes: +x = North, +z = East).
+    """
+    repo_root = Path(__file__).resolve().parents[1]
+    script = (
+        repo_root / "resources/plugins/MooseAutolase/Plugin_Autolase_JTAC.lua"
+    ).read_text(encoding="utf-8")
+
+    lua = LuaRuntime(unpack_returned_tuples=True)
+    lua.execute("""
+        env = { info = function() end }
+        coalition = { side = { RED = 1, BLUE = 2, NEUTRAL = 0 } }
+        radio = { modulation = { AM = 0 } }
+        SMOKECOLOR = { Green = 0, Red = 1 }
+
+        -- Faithful replica of vendored Moose.lua COORDINATE:ToStringBR(FromCoordinate)
+        -- (+x = North, +z = East; direction = self - FromCoordinate)
+        function make_coord(x, z)
+            local c = { x = x, y = 0, z = z, smoked = false }
+            function c:GetDirectionVec3(target)
+                return { x = target.x - self.x, y = 0, z = target.z - self.z }
+            end
+            function c:GetAngleRadians(vec)
+                local rad = math.atan2(vec.z, vec.x)
+                if rad < 0 then rad = rad + 2 * math.pi end
+                return rad
+            end
+            function c:Get2DDistance(other)
+                local dx = self.x - other.x
+                local dz = self.z - other.z
+                return math.sqrt(dx * dx + dz * dz)
+            end
+            function c:ToStringBR(FromCoordinate)
+                local dir = FromCoordinate:GetDirectionVec3(self)
+                local deg = math.floor(math.deg(self:GetAngleRadians(dir)) + 0.5) % 360
+                local nm = math.floor((self:Get2DDistance(FromCoordinate) / 1852) + 0.5)
+                return string.format("BR, %03d for %d", deg, nm)
+            end
+            function c:ToStringMGRS()
+                return "38T KM 12345 67890"
+            end
+            function c:Smoke()
+                self.smoked = true
+            end
+            return c
+        end
+
+        transmitted = {}
+        local fake_radio = {}
+        function fake_radio:SetFrequency() end
+        function fake_radio:SetModulation() end
+        function fake_radio:SetPower() end
+        function fake_radio:SetFileName() end
+        function fake_radio:SetSubtitle(sub)
+            transmitted[#transmitted + 1] = sub
+        end
+        function fake_radio:Broadcast() end
+
+        local jtac_unit = {
+            GetName = function() return "JTAC 1 #1" end,
+            GetRadio = function() return fake_radio end,
+        }
+        local jtac_group = {
+            GetCoordinate = function() return make_coord(0, 0) end,
+            GetCoalition = function() return coalition.side.BLUE end,
+            GetUnits = function() return { jtac_unit } end,
+            GetUnit = function() return jtac_unit end,
+        }
+
+        GROUP = {
+            FindByName = function(_self, name)
+                if name == "JTAC 1" then return jtac_group end
+                return nil
+            end,
+        }
+        FLIGHTGROUP = {
+            New = function()
+                local fg = {}
+                function fg:SetDefaultInvisible() end
+                function fg:SetDefaultImmortal() end
+                function fg:AddMission() end
+                return fg
+            end,
+        }
+        AUFTRAG = {
+            NewORBIT_CIRCLE = function()
+                local a = {}
+                function a:SetPriority() end
+                function a:Cancel() end
+                return a
+            end,
+        }
+        ZONE_GROUP = { New = function() return {} end }
+        TIMER = {
+            New = function()
+                return { Start = function() end }
+            end,
+        }
+        MESSAGE = {
+            New = function()
+                local m = {}
+                function m:ToAll() return self end
+                function m:ToLog() return self end
+                return m
+            end,
+        }
+
+        friendly_groups = {}
+        SET_GROUP = {
+            New = function()
+                local s = {}
+                function s:FilterPrefixes() return self end
+                function s:FilterCoalitions() return self end
+                function s:FilterActive() return self end
+                function s:FilterOnce() return self end
+                function s:AddGroup() return self end
+                function s:ForEachGroup(fn)
+                    for _, g in ipairs(friendly_groups) do
+                        fn(g)
+                    end
+                end
+                return s
+            end,
+        }
+
+        local fake_client = {
+            IsAlive = function() return true end,
+            GetCoordinate = function() return make_coord(-5000, 0) end,
+        }
+        SET_CLIENT = {
+            New = function()
+                local s = {}
+                function s:FilterCoalitions() return self end
+                function s:FilterZones() return self end
+                function s:FilterActive() return self end
+                function s:FilterStart() return self end
+                function s:ForEachClient(fn) fn(fake_client) end
+                return s
+            end,
+        }
+
+        created_inst = nil
+        AUTOLASE = {
+            New = function()
+                local inst = { smoketargets = false }
+                function inst:SetMaxLasingTargets() return self end
+                function inst:SetLasingParameters() return self end
+                function inst:SetNotifyPilots() return self end
+                function inst:DisableThreatLevelMenu() return self end
+                function inst:SetSmokeTargets() return self end
+                function inst:EnableSmokeMenu() return self end
+                function inst:SetLaserCodes() return self end
+                function inst:SetRecceLaserCode() return self end
+                function inst:SetRecceSmokeColor() return self end
+                created_inst = inst
+                return inst
+            end,
+        }
+
+        dcsRetribution = {
+            plugins = {
+                MooseAutolase = {
+                    DangerCloseNM = 1.0,
+                    AutolaseSmokeDurationSec = 180,
+                    MooseAutolaseDebug = false,
+                    JtacSmoke = false,
+                    JtacRadiusNM = 50,
+                    JTACs = {
+                        {
+                            frontline = "Frontline A/B",
+                            callsign = "Axeman 1",
+                            groupName = "JTAC 1",
+                            laserCode = 1688,
+                            uhf = 251,
+                            vhf = 118,
+                            orbitAlt = 15000,
+                            maxLasing = 1,
+                        },
+                    },
+                },
+            },
+        }
+        """)
+    lua.execute(script)
+    lua.execute("""
+        assert(created_inst ~= nil, "expected AUTOLASE instance from Plugin_Autolase_JTAC.lua")
+        local tgt = make_coord(0, 0)
+
+        -- Case 1: Friendlies 305 m (~1,001 ft) NORTH of target (+x)
+        friendly_groups = {
+            {
+                IsGround = function() return true end,
+                GetCoordinate = function() return make_coord(305, 0) end,
+            },
+        }
+        transmitted = {}
+        created_inst:OnAfterLasing(nil, nil, nil, {
+            reccename = "Axeman 1",
+            unittype = "T-72B",
+            lasercode = 1688,
+            coordinate = tgt,
+        })
+        assert(#transmitted == 1, "expected 1 UHF transmission")
+        assert(
+            transmitted[1]:find("1,001 feet north of target", 1, true),
+            "expected '1,001 feet north of target', got: " .. tostring(transmitted[1])
+        )
+
+        -- Case 2: Friendlies 305 m EAST of target (+z)
+        friendly_groups = {
+            {
+                IsGround = function() return true end,
+                GetCoordinate = function() return make_coord(0, 305) end,
+            },
+        }
+        transmitted = {}
+        created_inst:OnAfterLasing(nil, nil, nil, {
+            reccename = "Axeman 1",
+            unittype = "T-72B",
+            lasercode = 1688,
+            coordinate = tgt,
+        })
+        assert(
+            transmitted[1]:find("1,001 feet east of target", 1, true),
+            "expected '1,001 feet east of target', got: " .. tostring(transmitted[1])
+        )
+
+        -- Case 3: Friendlies SOUTHWEST of target (-x, -z)
+        friendly_groups = {
+            {
+                IsGround = function() return true end,
+                GetCoordinate = function() return make_coord(-216, -216) end,
+            },
+        }
+        transmitted = {}
+        created_inst:OnAfterLasing(nil, nil, nil, {
+            reccename = "Axeman 1",
+            unittype = "T-72B",
+            lasercode = 1688,
+            coordinate = tgt,
+        })
+        assert(
+            transmitted[1]:find("southwest of target", 1, true),
+            "expected 'southwest of target', got: " .. tostring(transmitted[1])
+        )
+        """)
+
+
+def test_squadron_dialog_refreshes_qra_enabled_and_tooltip_on_relocation() -> None:
+    from PySide6.QtWidgets import QApplication, QSpinBox
+
+    from game.theater.controlpoint import Airfield, Carrier
+    from qt_ui.windows.SquadronDialog import SquadronDialog
+
+    app = QApplication.instance() or QApplication([])
+    assert app is not None
+
+    carrier = Carrier.__new__(Carrier)
+    airfield = Airfield.__new__(Airfield)
+    sq = Squadron.__new__(Squadron)
+    sq.location = carrier
+    sq.owned_aircraft = 8
+    sq.untasked_aircraft = 8
+    sq.max_size = 12
+    sq.intercept_reserve = 0
+    sq.settings = Settings()
+    sq.aircraft = MagicMock()
+    sq.aircraft.capable_of.side_effect = lambda task: task is FlightType.BARCAP
+
+    dlg = SquadronDialog.__new__(SquadronDialog)
+    dlg.squadron_model = SimpleNamespace(squadron=sq)  # type: ignore[assignment]
+    dlg.qra_reserve_selector = QSpinBox()
+
+    # Initially on Carrier -> disabled with airfield-only tooltip.
+    dlg._refresh_qra_controls()
+    assert not dlg.qra_reserve_selector.isEnabled()
+    assert "based at an airfield" in dlg.qra_reserve_selector.toolTip()
+
+    # Instant relocate to Airfield -> enabled immediately with QRA tooltip.
+    sq.location = airfield
+    dlg._refresh_qra_controls()
+    assert dlg.qra_reserve_selector.isEnabled()
+    assert "quick-reaction alert" in dlg.qra_reserve_selector.toolTip()
+    assert dlg.qra_reserve_selector.maximum() == 8
+
+    # Relocate back to Carrier -> disabled again and tooltip reverts.
+    sq.location = carrier
+    sq.intercept_reserve = 0
+    dlg._refresh_qra_controls()
+    assert not dlg.qra_reserve_selector.isEnabled()
+    assert "based at an airfield" in dlg.qra_reserve_selector.toolTip()

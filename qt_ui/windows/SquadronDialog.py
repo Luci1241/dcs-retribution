@@ -350,26 +350,8 @@ class SquadronDialog(QDialog):
         left_column.addWidget(QLabel("QRA reserve"))
         self.qra_reserve_selector = QSpinBox()
         self.qra_reserve_selector.lineEdit().setEnabled(False)
-        self.qra_reserve_selector.setToolTip(
-            "Aircraft held on quick-reaction alert; scramble airborne to intercept. "
-            "Capped at the airframes not already tasked to flights this turn."
-        )
         self.qra_reserve_selector.setMinimum(0)
-        # Aircraft already tasked to flights cannot be pulled onto QRA, so cap the
-        # reserve at the unplanned airframes (owned - tasked = untasked + reserve).
-        self.qra_reserve_selector.setMaximum(
-            max_intercept_reserve(
-                self.squadron.untasked_aircraft,
-                self.squadron.intercept_reserve,
-                self.squadron.max_size,
-            )
-        )
-        self.qra_reserve_selector.setValue(self.squadron.intercept_reserve)
-        if not self.squadron.qra_capable:
-            self.qra_reserve_selector.setEnabled(False)
-            self.qra_reserve_selector.setToolTip(
-                "QRA is only available for BARCAP-capable squadrons based at an airfield."
-            )
+        self._refresh_qra_controls()
         self.qra_reserve_selector.valueChanged.connect(self.on_qra_reserve_changed)
         left_column.addWidget(self.qra_reserve_selector)
 
@@ -495,16 +477,30 @@ class SquadronDialog(QDialog):
             if can_sell
             else sell_reason
         )
-        if hasattr(self, "qra_reserve_selector"):
-            with block_signals(self.qra_reserve_selector):
-                self.qra_reserve_selector.setMaximum(
-                    max_intercept_reserve(
-                        self.squadron.untasked_aircraft,
-                        self.squadron.intercept_reserve,
-                        self.squadron.max_size,
-                    )
+        self._refresh_qra_controls()
+
+    def _refresh_qra_controls(self) -> None:
+        if not hasattr(self, "qra_reserve_selector"):
+            return
+        qra_capable = self.squadron.qra_capable
+        with block_signals(self.qra_reserve_selector):
+            # Aircraft already tasked to flights cannot be pulled onto QRA, so cap the
+            # reserve at the unplanned airframes (owned - tasked = untasked + reserve).
+            self.qra_reserve_selector.setMaximum(
+                max_intercept_reserve(
+                    self.squadron.untasked_aircraft,
+                    self.squadron.intercept_reserve,
+                    self.squadron.max_size,
                 )
-                self.qra_reserve_selector.setValue(self.squadron.intercept_reserve)
+            )
+            self.qra_reserve_selector.setValue(self.squadron.intercept_reserve)
+            self.qra_reserve_selector.setEnabled(qra_capable)
+            self.qra_reserve_selector.setToolTip(
+                "Aircraft held on quick-reaction alert; scramble airborne to intercept. "
+                "Capped at the airframes not already tasked to flights this turn."
+                if qra_capable
+                else "QRA is only available for BARCAP-capable squadrons based at an airfield."
+            )
 
     @staticmethod
     def _count_increased(before: object, after: object) -> bool:
@@ -675,6 +671,8 @@ class SquadronDialog(QDialog):
                 sq_tm.refresh()
             if hasattr(self, "purchase_adapter"):
                 self._refresh_aircraft_controls()
+            elif hasattr(self, "qra_reserve_selector"):
+                self._refresh_qra_controls()
             if (
                 SquadronDialog._count_increased(
                     before_untasked, getattr(self.squadron, "untasked_aircraft", None)
