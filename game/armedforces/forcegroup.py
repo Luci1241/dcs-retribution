@@ -297,8 +297,9 @@ class ForceGroup:
                 else:
                     # Use the primary task of the ForceGroup
                     iads_task = self.tasks[0]
-                # Set the iads_role according the the task for the group
+                # Set the iads_role according to the task for the group
                 ground_group.iads_role = IadsRole.for_task(iads_task)
+                ground_group.is_lorad = iads_task == GroupTask.LORAD
 
             ground_object.groups.append(ground_group)
 

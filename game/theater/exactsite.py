@@ -485,6 +485,7 @@ def generate_exact_site(
             )
         )
         group.iads_role = role
+        group.is_lorad = role != IadsRole.POINT_DEFENSE and task == GroupTask.LORAD
         go.groups.append(group)
 
     if force_group is not None:

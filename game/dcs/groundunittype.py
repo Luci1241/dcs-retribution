@@ -12,38 +12,118 @@ from dcs.vehicles import vehicle_map
 from game.data.units import UnitClass
 from game.dcs.unittype import UnitType
 
+SkynetPropertyValue = bool | int | str
+
+_SKYNET_ENUM_PREFIX = "SkynetIADSAbstractRadarElement."
+
+
+def _parse_skynet_bool(value: Any) -> Optional[bool]:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        lowered = value.strip().lower()
+        if lowered == "true":
+            return True
+        if lowered == "false":
+            return False
+    return None
+
+
+def _parse_skynet_int(value: Any) -> Optional[int]:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return int(value)
+    if isinstance(value, str):
+        try:
+            return int(float(value.strip()))
+        except ValueError:
+            return None
+    return None
+
+
+def _normalize_skynet_enum_token(value: Any) -> Optional[str]:
+    if value is None:
+        return None
+    token = str(value).strip()
+    if token.startswith(_SKYNET_ENUM_PREFIX):
+        token = token[len(_SKYNET_ENUM_PREFIX) :]
+    return token or None
+
 
 @dataclass
 class SkynetProperties:
-    can_engage_harm: Optional[str] = None
-    can_engage_air_weapon: Optional[str] = None
-    go_live_range_in_percent: Optional[str] = None
+    can_engage_harm: Optional[bool] = None
+    can_engage_air_weapon: Optional[bool] = None
+    go_live_range_in_percent: Optional[int] = None
     engagement_zone: Optional[str] = None
     autonomous_behaviour: Optional[str] = None
-    harm_detection_chance: Optional[str] = None
+    harm_detection_chance: Optional[int] = None
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        self.can_engage_harm = _parse_skynet_bool(state.get("can_engage_harm"))
+        self.can_engage_air_weapon = _parse_skynet_bool(
+            state.get("can_engage_air_weapon")
+        )
+        self.go_live_range_in_percent = _parse_skynet_int(
+            state.get("go_live_range_in_percent")
+        )
+        self.engagement_zone = _normalize_skynet_enum_token(
+            state.get("engagement_zone")
+        )
+        self.autonomous_behaviour = _normalize_skynet_enum_token(
+            state.get("autonomous_behaviour")
+        )
+        self.harm_detection_chance = _parse_skynet_int(
+            state.get("harm_detection_chance")
+        )
 
     @classmethod
     def from_data(cls, data: dict[str, Any]) -> SkynetProperties:
         props = SkynetProperties()
         if "can_engage_harm" in data:
-            props.can_engage_harm = str(data["can_engage_harm"]).lower()
+            props.can_engage_harm = _parse_skynet_bool(data["can_engage_harm"])
         if "can_engage_air_weapon" in data:
-            props.can_engage_air_weapon = str(data["can_engage_air_weapon"]).lower()
+            props.can_engage_air_weapon = _parse_skynet_bool(
+                data["can_engage_air_weapon"]
+            )
         if "go_live_range_in_percent" in data:
-            props.go_live_range_in_percent = str(data["go_live_range_in_percent"])
+            props.go_live_range_in_percent = _parse_skynet_int(
+                data["go_live_range_in_percent"]
+            )
         if "engagement_zone" in data:
-            props.engagement_zone = str(data["engagement_zone"])
+            props.engagement_zone = _normalize_skynet_enum_token(
+                data["engagement_zone"]
+            )
         if "autonomous_behaviour" in data:
-            props.autonomous_behaviour = str(data["autonomous_behaviour"])
+            props.autonomous_behaviour = _normalize_skynet_enum_token(
+                data["autonomous_behaviour"]
+            )
         if "harm_detection_chance" in data:
-            props.harm_detection_chance = str(data["harm_detection_chance"])
+            props.harm_detection_chance = _parse_skynet_int(
+                data["harm_detection_chance"]
+            )
         return props
 
-    def to_dict(self) -> dict[str, str]:
-        properties: dict[str, str] = {}
-        for key, value in self.__dict__.items():
-            if value is not None:
-                properties[key] = value
+    def to_dict(self) -> dict[str, SkynetPropertyValue]:
+        properties: dict[str, SkynetPropertyValue] = {}
+        bool_fields = ("can_engage_harm", "can_engage_air_weapon")
+        int_fields = ("go_live_range_in_percent", "harm_detection_chance")
+        enum_fields = ("engagement_zone", "autonomous_behaviour")
+        for key in bool_fields:
+            parsed_bool = _parse_skynet_bool(getattr(self, key, None))
+            if parsed_bool is not None:
+                properties[key] = parsed_bool
+        for key in int_fields:
+            parsed_int = _parse_skynet_int(getattr(self, key, None))
+            if parsed_int is not None:
+                properties[key] = parsed_int
+        for key in enum_fields:
+            parsed_token = _normalize_skynet_enum_token(getattr(self, key, None))
+            if parsed_token is not None:
+                properties[key] = parsed_token
         return properties
 
     def __hash__(self) -> int:

@@ -15,8 +15,11 @@ from game.ato.flightplans.waypointbuilder import WaypointBuilder
 from game.ato.packagewaypoints import PackageWaypoints
 from game.data.doctrine import MODERN_DOCTRINE, COLDWAR_DOCTRINE, WWII_DOCTRINE
 from game.theater import ParkingType, SeasonalConditions, Airfield
+from game.theater.iadsnetwork.iadsnetwork import IadsNetwork
+from game.theater.iadsnetwork.iadsrole import IadsRole
 from game.theater.player import Player
 from game.theater.theatergroundobject import ShipGroundObject
+from game.theater.theatergroup import IadsGroundGroup
 
 if TYPE_CHECKING:
     from game import Game
@@ -46,6 +49,7 @@ class Migrator:
         self._release_untasked_flights()
         self._update_weather()
         self._update_tgos()
+        self._update_iads()
         try_set_attr(self.game.settings, "motorpool_enabled", True)
         try_set_attr(self.game.settings, "motorpool_spawn_cap", 10)
         self._ensure_motorpool_tgos()
@@ -425,6 +429,43 @@ class Migrator:
             # raises AttributeError on pre-feature saves.
             if isinstance(go, ShipGroundObject):
                 try_set_attr(go, "target_position", None)
+
+    def _update_iads(self) -> None:
+        # Clean up legacy AAA EWR assignments and sync LORAD pop-up ambush roles
+        # so pre-WP-8C saves benefit immediately on load.
+        theater = getattr(self.game, "theater", None)
+        if theater is None:
+            return
+        for go in theater.ground_objects:
+            for group in go.groups:
+                if not isinstance(group, IadsGroundGroup):
+                    continue
+                if IadsNetwork.is_legacy_aaa_ewr_group(group):
+                    group.iads_role = IadsRole.NO_BEHAVIOR
+                if (
+                    getattr(group, "is_lorad", None) is None
+                    and group.iads_role == IadsRole.SAM_AS_EWR
+                ):
+                    group.is_lorad = True
+
+        iads_network = getattr(theater, "iads_network", None)
+        if iads_network is None:
+            return
+        iads_network.nodes = [
+            node
+            for node in iads_network.nodes
+            if node.group.iads_role.participate
+            and not IadsNetwork.is_legacy_aaa_ewr_group(node.group)
+        ]
+        for node in iads_network.nodes:
+            stale_ids = [
+                cid
+                for cid, conn in node.connections.items()
+                if conn.iads_role == IadsRole.NO_BEHAVIOR
+            ]
+            for cid in stale_ids:
+                del node.connections[cid]
+        iads_network.recalculate_lorad_roles()
 
     def _ensure_motorpool_tgos(self) -> None:
         from game.data.groups import GroupTask

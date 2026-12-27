@@ -40,7 +40,9 @@ class IadsRole(Enum):
         elif task == GroupTask.POINT_DEFENSE:
             return cls.POINT_DEFENSE
         elif task == GroupTask.LORAD:
-            return cls.SAM_AS_EWR
+            # LORADs default to dark SAM ambush mode; IadsNetwork promotes them
+            # to SAM_AS_EWR only when no friendly EWR covers their position.
+            return cls.SAM
         elif task == GroupTask.MERAD:
             return cls.SAM
         elif task == GroupTask.SHORAD:

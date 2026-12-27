@@ -7,12 +7,14 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Iterator, Optional
 from uuid import UUID
 
-from game.dcs.groundunittype import GroundUnitType
+from game.data.units import UnitClass
+from game.dcs.groundunittype import GroundUnitType, SkynetPropertyValue
 from game.theater.iadsnetwork.iadsrole import IadsRole
 from game.theater.theatergroundobject import (
     IadsBuildingGroundObject,
     IadsGroundObject,
     NavalGroundObject,
+    SamGroundObject,
     TheaterGroundObject,
 )
 from game.theater.theatergroup import IadsGroundGroup
@@ -21,6 +23,24 @@ from game.theater.player import Player
 if TYPE_CHECKING:
     from game.game import Game
     from game.sim import GameUpdateEvents
+
+
+_REAL_EWR_UNIT_CLASSES = frozenset(
+    {
+        UnitClass.EARLY_WARNING_RADAR,
+        UnitClass.SEARCH_RADAR,
+        UnitClass.SEARCH_TRACK_RADAR,
+        UnitClass.SPECIALIZED_RADAR,
+    }
+)
+_AAA_UNIT_CLASSES = frozenset(
+    {
+        UnitClass.AAA,
+        UnitClass.AAA_RADAR,
+        UnitClass.OPTICAL_TRACKER,
+        UnitClass.SEARCH_LIGHT,
+    }
+)
 
 
 class IadsNetworkException(Exception):
@@ -34,8 +54,29 @@ class SkynetNode:
     dcs_name: str
     player: Player
     iads_role: IadsRole
-    properties: dict[str, str] = field(default_factory=dict)
+    properties: dict[str, SkynetPropertyValue] = field(default_factory=dict)
     connections: dict[str, list[str]] = field(default_factory=lambda: defaultdict(list))
+    dcs_unit_names: list[str] = field(default_factory=list)
+
+    @staticmethod
+    def naval_ewr_unit_names(tgo: NavalGroundObject) -> list[str]:
+        """Collect all alive radar-equipped ship unit names in a naval TGO."""
+        unit_names: list[str] = []
+        seen: set[str] = set()
+        for grp in tgo.groups:
+            if not isinstance(grp, IadsGroundGroup):
+                continue
+            if grp.iads_role != IadsRole.EWR:
+                continue
+            for unit in grp.units:
+                if not unit.alive or not unit.is_ship:
+                    continue
+                if unit.detection_range.meters <= 0:
+                    continue
+                if unit.unit_name not in seen:
+                    seen.add(unit.unit_name)
+                    unit_names.append(unit.unit_name)
+        return unit_names
 
     @staticmethod
     def dcs_name_for_group(group: IadsGroundGroup) -> str:
@@ -60,15 +101,22 @@ class SkynetNode:
             return group.group_name
 
     @classmethod
-    def from_group(cls, group: IadsGroundGroup) -> SkynetNode:
+    def from_group(
+        cls, group: IadsGroundGroup, role_override: Optional[IadsRole] = None
+    ) -> SkynetNode:
+        role = role_override if role_override is not None else group.iads_role
         node = cls(
             cls.dcs_name_for_group(group),
             group.ground_object.coalition.player,
-            group.iads_role,
+            role,
         )
-        unit_type = group.units[0].unit_type
-        if unit_type is not None and isinstance(unit_type, GroundUnitType):
-            node.properties = unit_type.skynet_properties.to_dict()
+        for unit in group.units:
+            unit_type = unit.unit_type
+            if unit_type is not None and isinstance(unit_type, GroundUnitType):
+                props = unit_type.skynet_properties.to_dict()
+                if props:
+                    node.properties = props
+                    break
         return node
 
 
@@ -114,24 +162,144 @@ class IadsNetwork:
             else:
                 raise RuntimeError("Invalid iads_config in campaign")
 
+    @staticmethod
+    def is_legacy_aaa_ewr_group(group: IadsGroundGroup) -> bool:
+        """True if a SamGroundObject group has EWR role from legacy GroupTask.AAA.
+
+        Preserves genuine player-bought EWRs placed on a SamGroundObject slot
+        (EarlyWarningRadar / SearchRadar / SearchTrackRadar with no AAA units),
+        while catching both pure AAA/SON-9 sites and pre-WP-7B AAA sites that
+        auto-filled an unrelated SearchRadar alongside AAA guns.
+        """
+        if (
+            not isinstance(group.ground_object, SamGroundObject)
+            or group.iads_role != IadsRole.EWR
+        ):
+            return False
+        classes = {
+            u.unit_type.unit_class for u in group.units if u.unit_type is not None
+        }
+        if classes & _AAA_UNIT_CLASSES:
+            return True
+        return not bool(classes & _REAL_EWR_UNIT_CLASSES)
+
+    @staticmethod
+    def _is_lorad_group(group: IadsGroundGroup) -> bool:
+        is_lorad = getattr(group, "is_lorad", None)
+        if is_lorad is not None:
+            return bool(is_lorad)
+        return group.iads_role == IadsRole.SAM_AS_EWR
+
+    def _ewr_coverage_sources(
+        self, player: Player, game: Optional[Game] = None
+    ) -> list[tuple[TheaterGroundObject, float]]:
+        """Return (tgo, detection_range_meters) for alive friendly EWR nodes."""
+        if player.is_neutral:
+            return []
+        sources: list[tuple[TheaterGroundObject, float]] = []
+        for node in self.nodes:
+            if node.group.iads_role != IadsRole.EWR:
+                continue
+            if self.is_legacy_aaa_ewr_group(node.group):
+                continue
+            tgo = node.group.ground_object
+            if not tgo.is_friendly(player):
+                continue
+            if game is not None and game.iads_considerate_culling(tgo):
+                continue
+            if isinstance(tgo, NavalGroundObject):
+                if not SkynetNode.naval_ewr_unit_names(tgo):
+                    continue
+            elif not any(u.alive for u in node.group.units):
+                continue
+            det_range = tgo.max_detection_range().meters
+            if det_range > 0:
+                sources.append((tgo, det_range))
+        return sources
+
+    def _is_covered_by_friendly_ewr(
+        self,
+        tgo: TheaterGroundObject,
+        player: Player,
+        game: Optional[Game] = None,
+    ) -> bool:
+        for ewr_tgo, det_range in self._ewr_coverage_sources(player, game=game):
+            if ewr_tgo == tgo:
+                continue
+            if tgo.position.distance_to_point(ewr_tgo.position) <= det_range:
+                return True
+        return False
+
+    def effective_role_for_group(
+        self, group: IadsGroundGroup, game: Optional[Game] = None
+    ) -> IadsRole:
+        """Compute effective Skynet role, keeping covered LORADs dark as SAM."""
+        if self._is_lorad_group(group):
+            tgo = group.ground_object
+            player = tgo.coalition.player
+            if self._is_covered_by_friendly_ewr(tgo, player, game=game):
+                return IadsRole.SAM
+            return IadsRole.SAM_AS_EWR
+        return group.iads_role
+
+    def recalculate_lorad_roles(
+        self, events: Optional[GameUpdateEvents] = None
+    ) -> None:
+        """Sync LORAD iads_role between SAM (covered) and SAM_AS_EWR (uncovered)."""
+        for node in self.nodes:
+            if not self._is_lorad_group(node.group):
+                continue
+            node.group.is_lorad = True
+            if not any(u.alive for u in node.group.units):
+                continue
+            new_role = self.effective_role_for_group(node.group)
+            if node.group.iads_role != new_role:
+                node.group.iads_role = new_role
+                if events is not None:
+                    events.update_iads_node(node)
+
     def skynet_nodes(self, game: Game) -> list[SkynetNode]:
         """Get all skynet nodes from the IADS Network"""
         skynet_nodes: list[SkynetNode] = []
         for node in self.nodes:
-            if game.iads_considerate_culling(node.group.ground_object):
+            tgo = node.group.ground_object
+            if game.iads_considerate_culling(tgo):
                 # Skip culled ground objects
                 continue
-
-            all_dead = not any([x.alive for x in node.group.units])
-            if all_dead:
+            if not node.group.iads_role.participate:
+                continue
+            if self.is_legacy_aaa_ewr_group(node.group):
+                # Legacy AAA groups are never theater EWRs
                 continue
 
-            # SkynetNode.from_group(node.group) may raise an exception
-            #  (originating from SkynetNode.dcs_name_for_group)
-            # but if it does, we want to know because it's supposed to be impossible afaict
-            skynet_node = SkynetNode.from_group(node.group)
+            if (
+                isinstance(tgo, NavalGroundObject)
+                and node.group.iads_role == IadsRole.EWR
+            ):
+                naval_units = SkynetNode.naval_ewr_unit_names(tgo)
+                if not naval_units:
+                    continue
+                skynet_node = SkynetNode(
+                    naval_units[0],
+                    tgo.coalition.player,
+                    IadsRole.EWR,
+                    dcs_unit_names=naval_units,
+                )
+            else:
+                all_dead = not any(x.alive for x in node.group.units)
+                if all_dead:
+                    continue
+                effective_role = self.effective_role_for_group(node.group, game=game)
+                skynet_node = SkynetNode.from_group(
+                    node.group, role_override=effective_role
+                )
+
             for connection in node.connections.values():
-                if not any([x.alive for x in connection.units]):
+                if not any(x.alive for x in connection.units):
+                    continue
+                if connection.iads_role == IadsRole.NO_BEHAVIOR:
+                    continue
+                if self.is_legacy_aaa_ewr_group(connection):
                     continue
                 if connection.ground_object.is_friendly(
                     skynet_node.player
@@ -190,22 +358,22 @@ class IadsNetwork:
         if self.advanced_iads and IadsRole.for_category(tgo.category).is_comms_or_power:
             return self._update_iads_comms_and_power(tgo, events)
         # Remove existing nodes for the given tgo
-        for cn in self.nodes:
+        for cn in list(self.nodes):
             if cn.group.ground_object == tgo:
                 self.nodes.remove(cn)
                 for cID in cn.connections:
                     events.delete_iads_connection(cID)
 
         node = self.node_for_tgo(tgo)
-        if node is None:
-            # Not participating
-            return
-        events.update_iads_node(node)
-        if self.advanced_iads:
-            if self.iads_config:
-                self._add_connections_from_config(node)
-            else:
-                self._make_advanced_connections_by_range(node)
+        if node is not None:
+            events.update_iads_node(node)
+            if self.advanced_iads:
+                if self.iads_config:
+                    self._add_connections_from_config(node)
+                else:
+                    self._make_advanced_connections_by_range(node)
+
+        self.recalculate_lorad_roles(events)
 
     def node_for_group(self, group: IadsGroundGroup) -> IadsNetworkNode:
         """Get existing node from the iads network or create a new node"""
@@ -256,6 +424,7 @@ class IadsNetwork:
         # basic mode if no advanced iads support or network init created no connections
         if not self.nodes:
             self.initialize_basic_iads()
+        self.recalculate_lorad_roles()
 
     def refresh(
         self,
@@ -275,7 +444,7 @@ class IadsNetwork:
     def initialize_basic_iads(self) -> None:
         """Initialize the IADS Network in basic mode (SAM & EWR only)"""
         for go in self.ground_objects.values():
-            if isinstance(go, IadsGroundObject):
+            if isinstance(go, (IadsGroundObject, NavalGroundObject)):
                 self.node_for_tgo(go)
 
     def initialize_network_from_config(self) -> None:

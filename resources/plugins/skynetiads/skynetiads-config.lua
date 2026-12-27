@@ -68,29 +68,141 @@ if dcsRetribution and SkynetIADS then
     env.info(string.format("DCSRetribution|Skynet-IADS plugin - debugRED=%s", tostring(debugRED)))
     env.info(string.format("DCSRetribution|Skynet-IADS plugin - debugBLUE=%s", tostring(debugBLUE)))
 
+    -- helpers for resolving typed properties & NATO family names
+    local function parseBoolean(val)
+        if type(val) == "boolean" then
+            return val
+        elseif type(val) == "string" then
+            local lower = string.lower(val)
+            if lower == "true" then
+                return true
+            elseif lower == "false" then
+                return false
+            end
+        end
+        return nil
+    end
+
+    local function parseEngagementZone(val)
+        if type(val) == "number" then
+            if val == SkynetIADSAbstractRadarElement.GO_LIVE_WHEN_IN_KILL_ZONE
+                or val == SkynetIADSAbstractRadarElement.GO_LIVE_WHEN_IN_SEARCH_RANGE then
+                return val
+            end
+        elseif type(val) == "string" then
+            local token = string.gsub(val, "^%s*SkynetIADSAbstractRadarElement%.", "")
+            token = string.gsub(token, "^%s*(.-)%s*$", "%1")
+            if token == "GO_LIVE_WHEN_IN_KILL_ZONE" then
+                return SkynetIADSAbstractRadarElement.GO_LIVE_WHEN_IN_KILL_ZONE
+            elseif token == "GO_LIVE_WHEN_IN_SEARCH_RANGE" then
+                return SkynetIADSAbstractRadarElement.GO_LIVE_WHEN_IN_SEARCH_RANGE
+            else
+                local num = tonumber(token)
+                if num ~= nil then
+                    return parseEngagementZone(num)
+                end
+            end
+        end
+        return nil
+    end
+
+    local function parseAutonomousBehaviour(val)
+        if type(val) == "number" then
+            if val == SkynetIADSAbstractRadarElement.AUTONOMOUS_STATE_DCS_AI
+                or val == SkynetIADSAbstractRadarElement.AUTONOMOUS_STATE_DARK then
+                return val
+            end
+        elseif type(val) == "string" then
+            local token = string.gsub(val, "^%s*SkynetIADSAbstractRadarElement%.", "")
+            token = string.gsub(token, "^%s*(.-)%s*$", "%1")
+            if token == "AUTONOMOUS_STATE_DCS_AI" then
+                return SkynetIADSAbstractRadarElement.AUTONOMOUS_STATE_DCS_AI
+            elseif token == "AUTONOMOUS_STATE_DARK" then
+                return SkynetIADSAbstractRadarElement.AUTONOMOUS_STATE_DARK
+            else
+                local num = tonumber(token)
+                if num ~= nil then
+                    return parseAutonomousBehaviour(num)
+                end
+            end
+        end
+        return nil
+    end
+
+    local function natoMatchesFamily(nato, family)
+        if nato == family then
+            return true
+        end
+        if string.sub(nato, 1, #family) == family then
+            local nextChar = string.sub(nato, #family + 1, #family + 1)
+            if nextChar ~= "" and not string.match(nextChar, "%d") then
+                return true
+            end
+        end
+        return false
+    end
+
+    local function getSAMSitesByNatoFamilies(iads, families)
+        local matched = {}
+        local seen = {}
+        local allSams = iads:getSAMSites()
+        for i = 1, #allSams do
+            local samSite = allSams[i]
+            local nato = samSite and samSite.getNatoName and samSite:getNatoName() or nil
+            if nato and not seen[samSite] then
+                for _, family in ipairs(families) do
+                    if natoMatchesFamily(nato, family) then
+                        seen[samSite] = true
+                        table.insert(matched, samSite)
+                        break
+                    end
+                end
+            end
+        end
+        return matched
+    end
+
     -- actual configuration code
     local function initializeIADSElement(iads, iads_unit, element)
         if iads_unit == nil then
             -- skip processing of units which can not be handled by skynet
             return
         end
-        if element.engagement_zone then
-            iads_unit:setEngagementZone(element.engagement_zone)
+        if element.engagement_zone ~= nil then
+            local zone = parseEngagementZone(element.engagement_zone)
+            if zone ~= nil then
+                iads_unit:setEngagementZone(zone)
+            end
         end
-        if element.can_engage_harm then
-            iads_unit:setCanEngageHARM(element.can_engage_harm)
+        if element.can_engage_air_weapon ~= nil then
+            local canEngageAir = parseBoolean(element.can_engage_air_weapon)
+            if canEngageAir ~= nil then
+                iads_unit:setCanEngageAirWeapons(canEngageAir)
+            end
         end
-        if element.harm_detection_chance then
-            iads_unit:setHARMDetectionChance(tonumber(element.harm_detection_chance))
+        if element.can_engage_harm ~= nil then
+            local canEngageHarm = parseBoolean(element.can_engage_harm)
+            if canEngageHarm ~= nil then
+                iads_unit:setCanEngageHARM(canEngageHarm)
+            end
         end
-        if element.can_engage_air_weapon then
-            iads_unit:setCanEngageAirWeapons(element.can_engage_air_weapon)
+        if element.harm_detection_chance ~= nil then
+            local chance = tonumber(element.harm_detection_chance)
+            if chance ~= nil then
+                iads_unit:setHARMDetectionChance(chance)
+            end
         end
-        if element.go_live_range_in_percent then
-            iads_unit:setGoLiveRangeInPercent(tonumber(element.go_live_range_in_percent))
+        if element.go_live_range_in_percent ~= nil then
+            local pct = tonumber(element.go_live_range_in_percent)
+            if pct ~= nil then
+                iads_unit:setGoLiveRangeInPercent(pct)
+            end
         end
-        if element.autonomous_behaviour then
-            iads_unit:setAutonomousBehaviour(element.autonomous_behaviour)
+        if element.autonomous_behaviour ~= nil then
+            local behaviour = parseAutonomousBehaviour(element.autonomous_behaviour)
+            if behaviour ~= nil then
+                iads_unit:setAutonomousBehaviour(behaviour)
+            end
         end
         if element.ConnectionNode then
             for i, cn in pairs(element.ConnectionNode) do
@@ -169,38 +281,57 @@ if dcsRetribution and SkynetIADS then
         -- add the IADS Elements: SAM, EWR, and Command Centers
         if dcsRetribution.IADS then
             local coalition_iads = dcsRetribution.IADS[coalitionPrefix]
-            if coalition_iads.Ewr then
-                for _, unit in pairs(coalition_iads.Ewr) do
-                    env.info(string.format("DCSRetribution|Skynet-IADS plugin - processing IADS EWR %s", unit.dcsGroupName))
-                    local iads_unit = iads:addEarlyWarningRadar(unit.dcsGroupName)
-                    initializeIADSElement(iads, iads_unit, unit)
+            if coalition_iads then
+                if coalition_iads.Ewr then
+                    local addedEwrUnits = {}
+                    for _, unit in pairs(coalition_iads.Ewr) do
+                        local unitNames = unit.dcsUnitNames
+                        if type(unitNames) == "table" and #unitNames > 0 then
+                            for _, unitName in ipairs(unitNames) do
+                                if not addedEwrUnits[unitName] then
+                                    local dcsUnit = Unit and Unit.getByName and Unit.getByName(unitName) or nil
+                                    if dcsUnit and (not dcsUnit.isExist or dcsUnit:isExist()) then
+                                        addedEwrUnits[unitName] = true
+                                        env.info(string.format("DCSRetribution|Skynet-IADS plugin - processing IADS EWR unit %s", unitName))
+                                        local iads_unit = iads:addEarlyWarningRadar(unitName)
+                                        initializeIADSElement(iads, iads_unit, unit)
+                                    end
+                                end
+                            end
+                        elseif unit.dcsGroupName and not addedEwrUnits[unit.dcsGroupName] then
+                            addedEwrUnits[unit.dcsGroupName] = true
+                            env.info(string.format("DCSRetribution|Skynet-IADS plugin - processing IADS EWR %s", unit.dcsGroupName))
+                            local iads_unit = iads:addEarlyWarningRadar(unit.dcsGroupName)
+                            initializeIADSElement(iads, iads_unit, unit)
+                        end
+                    end
                 end
-            end
-            if coalition_iads.Sam then
-                for _, unit in pairs(coalition_iads.Sam) do
-                    env.info(string.format("DCSRetribution|Skynet-IADS plugin - processing IADS SAM %s", unit.dcsGroupName))
-                    local iads_unit = iads:addSAMSite(unit.dcsGroupName)
-                    initializeIADSElement(iads, iads_unit, unit)
-                end
-            end
-            if coalition_iads.SamAsEwr then
-                for _, unit in pairs(coalition_iads.SamAsEwr) do
-                    env.info(string.format("DCSRetribution|Skynet-IADS plugin - processing IADS SAM as EWR %s", unit.dcsGroupName))
-                    local iads_unit = iads:addSAMSite(unit.dcsGroupName)
-                    if iads_unit ~= nil then
-                        -- only process if its a valid skynet group
-                        iads_unit:setActAsEW(true)
+                if coalition_iads.Sam then
+                    for _, unit in pairs(coalition_iads.Sam) do
+                        env.info(string.format("DCSRetribution|Skynet-IADS plugin - processing IADS SAM %s", unit.dcsGroupName))
+                        local iads_unit = iads:addSAMSite(unit.dcsGroupName)
                         initializeIADSElement(iads, iads_unit, unit)
                     end
                 end
-            end
-            if coalition_iads.CommandCenter then
-                for _, unit in pairs(coalition_iads.CommandCenter) do
-                    env.info(string.format("DCSRetribution|Skynet-IADS plugin - processing IADS Command Center %s", unit.dcsGroupName))
-                    local commandCenter = StaticObject.getByName(unit.dcsGroupName .. " object") -- pydcs adds ' object' to the unit name for static elements
-                    if commandCenter then
-                        local iads_unit = iads:addCommandCenter(commandCenter)
-                        initializeIADSElement(iads, iads_unit, unit)
+                if coalition_iads.SamAsEwr then
+                    for _, unit in pairs(coalition_iads.SamAsEwr) do
+                        env.info(string.format("DCSRetribution|Skynet-IADS plugin - processing IADS SAM as EWR %s", unit.dcsGroupName))
+                        local iads_unit = iads:addSAMSite(unit.dcsGroupName)
+                        if iads_unit ~= nil then
+                            -- only process if its a valid skynet group
+                            iads_unit:setActAsEW(true)
+                            initializeIADSElement(iads, iads_unit, unit)
+                        end
+                    end
+                end
+                if coalition_iads.CommandCenter then
+                    for _, unit in pairs(coalition_iads.CommandCenter) do
+                        env.info(string.format("DCSRetribution|Skynet-IADS plugin - processing IADS Command Center %s", unit.dcsGroupName))
+                        local commandCenter = StaticObject.getByName(unit.dcsGroupName .. " object") -- pydcs adds ' object' to the unit name for static elements
+                        if commandCenter then
+                            local iads_unit = iads:addCommandCenter(commandCenter)
+                            initializeIADSElement(iads, iads_unit, unit)
+                        end
                     end
                 end
             end
@@ -217,28 +348,43 @@ if dcsRetribution and SkynetIADS then
     end
 
     local function initializeMobileSams_shorad(iads)
-        local sams = {"SA-8", "SA-9", "SA-13", "SA-15", "SA-19"}
-        if actMobile_exclude_SA15 then
-            local sams = {"SA-8", "SA-9", "SA-13", "SA-19"}
+        local sams = {
+            "SA-8", "SA-9", "SA-13", "SA-19", "SA-22",
+            "HQ-17A", "CSA-4", "FlaRakRad", "Roland ADS",
+            "Boxer SPAAGM", "Skynex SPAAGM", "PGL=625 SPAAGM",
+            "PGZ-09", "PGZ-95", "2S38", "LAV-AD", "Ozelot", "Stormer HVM",
+        }
+        if not actMobile_exclude_SA15 then
+            table.insert(sams, "SA-15")
         end
-        for _, sam in ipairs(sams) do
-            iads:getSAMSitesByNatoName(sam):setActMobile(true,actMobileMaxEmissionTime,actMobileMinimumScootDistance,actMobileMaximumScootDistance,nil)    --ActMobile SHORAD
+        for _, samSite in ipairs(getSAMSitesByNatoFamilies(iads, sams)) do
+            samSite:setActMobile(true, actMobileMaxEmissionTime, actMobileMinimumScootDistance, actMobileMaximumScootDistance, nil) -- ActMobile SHORAD
         end
     end
 
     local function initializeMobileSams_merad(iads)
-        local sams = {"SA-6", "SA-11", "SA-17"}
-        for _, sam in ipairs(sams) do
-            iads:getSAMSitesByNatoName(sam):setActMobile(true,actMobileMaxEmissionTime_merad,actMobileMinimumScootDistance_merad,actMobileMaximumScootDistance_merad,nil)    --ActMobile MERAD
+        local sams = {"SA-6", "SA-11", "SA-17", "SA-27"}
+        for _, samSite in ipairs(getSAMSitesByNatoFamilies(iads, sams)) do
+            samSite:setActMobile(true, actMobileMaxEmissionTime_merad, actMobileMinimumScootDistance_merad, actMobileMaximumScootDistance_merad, nil) -- ActMobile MERAD
         end
     end
 
     local function setGoLiveRange(iads)
-        iads:getSAMSitesByNatoName('SA-5'):setGoLiveRangeInPercent(adjustGoLiveRange_SA5)
-        iads:getSAMSitesByNatoName('SA-10'):setGoLiveRangeInPercent(adjustGoLiveRange_SA10)
-        iads:getSAMSitesByNatoName('SA-17'):setGoLiveRangeInPercent(adjustGoLiveRange_SA17)
-        iads:getSAMSitesByNatoName('SA-20'):setGoLiveRangeInPercent(adjustGoLiveRange_SA20)
-        iads:getSAMSitesByNatoName('SA-23'):setGoLiveRangeInPercent(adjustGoLiveRange_SA23)
+        local mappings = {
+            { families = {"SA-5"}, range = adjustGoLiveRange_SA5 },
+            { families = {"SA-10", "Patriot", "SAM-10", "HQ-22", "SAMP/T"}, range = adjustGoLiveRange_SA10 },
+            { families = {"SA-17", "SA-27"}, range = adjustGoLiveRange_SA17 },
+            { families = {"SA-20", "SA-21"}, range = adjustGoLiveRange_SA20 },
+            { families = {"SA-12", "SA-23"}, range = adjustGoLiveRange_SA23 },
+        }
+        for _, entry in ipairs(mappings) do
+            local pct = tonumber(entry.range)
+            if pct ~= nil then
+                for _, samSite in ipairs(getSAMSitesByNatoFamilies(iads, entry.families)) do
+                    samSite:setGoLiveRangeInPercent(pct)
+                end
+            end
+        end
     end
 
 

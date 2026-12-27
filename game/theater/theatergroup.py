@@ -280,6 +280,10 @@ class TheaterGroup:
 class IadsGroundGroup(TheaterGroup):
     # IADS GroundObject Groups have a specific Role for the system
     iads_role: IadsRole = IadsRole.NO_BEHAVIOR
+    # Tracks whether this group was generated as a LORAD so IadsNetwork can
+    # promote/demote it cleanly between SAM and SAM_AS_EWR as friendly EWR
+    # coverage changes. None indicates a pre-WP-8C save (infer from SAM_AS_EWR).
+    is_lorad: Optional[bool] = None
 
     @staticmethod
     def from_group(group: TheaterGroup) -> IadsGroundGroup:

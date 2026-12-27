@@ -260,6 +260,8 @@ class LuaGenerator:
             iads_type = coalition.get_or_create_item(node.iads_role.value)
             iads_element = iads_type.add_item()
             iads_element.add_key_value("dcsGroupName", node.dcs_name)
+            if node.dcs_unit_names:
+                iads_element.add_data_array("dcsUnitNames", node.dcs_unit_names)
             if node.iads_role in [IadsRole.SAM, IadsRole.SAM_AS_EWR]:
                 # add additional SkynetProperties to SAM Sites
                 for property, value in node.properties.items():
@@ -384,17 +386,24 @@ class LuaGenerator:
                 plugin.inject_other_resource_files(self)
 
 
+LuaScalar = str | bool | int | float
+
+
 class LuaValue:
     key: Optional[str]
-    value: str | list[str]
+    value: LuaScalar | list[str]
 
-    def __init__(self, key: Optional[str], value: str | list[str]):
+    def __init__(self, key: Optional[str], value: LuaScalar | list[str]):
         self.key = key
         self.value = value
 
     def serialize(self) -> str:
         serialized_value = self.key + " = " if self.key else ""
-        if isinstance(self.value, str):
+        if isinstance(self.value, bool):
+            serialized_value += "true" if self.value else "false"
+        elif isinstance(self.value, (int, float)):
+            serialized_value += str(self.value)
+        elif isinstance(self.value, str):
             serialized_value += f'"{escape_string_for_lua(self.value)}"'
         else:
             escaped_values = [f'"{escape_string_for_lua(v)}"' for v in self.value]
@@ -410,7 +419,7 @@ class LuaItem(ABC):
         self.value = []
         self.name = name
 
-    def set_value(self, value: str) -> None:
+    def set_value(self, value: LuaScalar) -> None:
         self.value = LuaValue(None, value)
 
     def set_data_array(self, values: list[str]) -> None:
@@ -419,7 +428,7 @@ class LuaItem(ABC):
     def add_data_array(self, key: str, values: list[str]) -> None:
         self._add_value(LuaValue(key, values))
 
-    def add_key_value(self, key: str, value: str) -> None:
+    def add_key_value(self, key: str, value: LuaScalar) -> None:
         self._add_value(LuaValue(key, value))
 
     def _add_value(self, value: LuaValue) -> None:
