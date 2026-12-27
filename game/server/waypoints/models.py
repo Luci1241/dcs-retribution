@@ -4,6 +4,7 @@ from pydantic import BaseModel
 
 from game.ato import Flight, FlightWaypoint
 from game.ato.flightwaypointtype import FlightWaypointType
+from game.coords import leg_distance_nm_and_bearing
 from game.server.leaflet import LeafletPoint
 
 
@@ -31,13 +32,18 @@ class FlightWaypointJs(BaseModel):
     should_mark: bool
     include_in_path: bool
     timing: str
+    leg_distance_nm: float | None = None
+    leg_bearing_deg: int | None = None
 
     class Config:
         title = "Waypoint"
 
     @staticmethod
     def for_waypoint(
-        waypoint: FlightWaypoint, flight: Flight, waypoint_idx: int
+        waypoint: FlightWaypoint,
+        flight: Flight,
+        waypoint_idx: int,
+        prev_waypoint: FlightWaypoint | None = None,
     ) -> FlightWaypointJs:
         # Target *points* are the exact location of a unit, whereas the target area is
         # only the center of the objective. Allow moving the latter since its exact
@@ -80,6 +86,16 @@ class FlightWaypointJs(BaseModel):
             FlightWaypointType.DIVERT,
         }
 
+        leg_distance_nm: float | None = None
+        leg_bearing_deg: int | None = None
+        if include_in_path and prev_waypoint is not None:
+            dist_nm, brg_deg = leg_distance_nm_and_bearing(
+                prev_waypoint.position, waypoint.position
+            )
+            if dist_nm >= 0.01:
+                leg_distance_nm = dist_nm
+                leg_bearing_deg = brg_deg
+
         return FlightWaypointJs(
             name=waypoint.name,
             position=waypoint.position.latlng(),
@@ -89,4 +105,6 @@ class FlightWaypointJs(BaseModel):
             should_mark=should_mark,
             include_in_path=include_in_path,
             timing=timing_info(flight, waypoint_idx),
+            leg_distance_nm=leg_distance_nm,
+            leg_bearing_deg=leg_bearing_deg,
         )

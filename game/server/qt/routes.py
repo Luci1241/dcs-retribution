@@ -86,6 +86,52 @@ def select_flight(
 
 
 @router.post(
+    "/edit-flight/{flight_id}",
+    operation_id="edit_flight",
+    status_code=status.HTTP_200_OK,
+)
+def edit_flight(
+    flight_id: UUID,
+    game: Game = Depends(GameContext.require),
+    qt: QtCallbacks = Depends(QtContext.get),
+) -> None:
+    try:
+        flight = game.db.flights.get(flight_id)
+    except KeyError:
+        flight = None
+    if flight is None:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND,
+            detail=f"Game has no flight with ID {flight_id}",
+        )
+    if qt.edit_flight is not None:
+        qt.edit_flight(flight)
+
+
+@router.post(
+    "/edit-package/{flight_id}",
+    operation_id="edit_package",
+    status_code=status.HTTP_200_OK,
+)
+def edit_package(
+    flight_id: UUID,
+    game: Game = Depends(GameContext.require),
+    qt: QtCallbacks = Depends(QtContext.get),
+) -> None:
+    try:
+        flight = game.db.flights.get(flight_id)
+    except KeyError:
+        flight = None
+    if flight is None:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND,
+            detail=f"Game has no flight with ID {flight_id}",
+        )
+    if qt.edit_package is not None:
+        qt.edit_package(flight)
+
+
+@router.post(
     "/info/control-point/{cp_id}",
     operation_id="open_control_point_info_dialog",
     status_code=status.HTTP_200_OK,

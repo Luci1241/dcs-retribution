@@ -3,7 +3,8 @@ import {
   Waypoint,
   useSetWaypointPositionMutation,
 } from "../../api/liberationApi";
-import { Icon, LatLng, Marker as LMarker } from "leaflet";
+import { formatLegLabel, legDistanceNmAndBearing } from "../../utils/geo";
+import { Icon, LatLng, LatLngLiteral, Marker as LMarker } from "leaflet";
 import icon from "leaflet/dist/images/marker-icon.png";
 import iconShadow from "leaflet/dist/images/marker-shadow.png";
 import { MutableRefObject, useCallback, useEffect, useRef } from "react";
@@ -19,6 +20,12 @@ interface WaypointMarkerProps {
   number: number;
   waypoint: Waypoint;
   flight: Flight;
+  prevPosition?: LatLngLiteral | null;
+  nextPosition?: LatLngLiteral | null;
+  onLivePositionChange?: (
+    waypointIdx: number,
+    pos: LatLngLiteral | null
+  ) => void;
 }
 
 const WaypointMarker = (props: WaypointMarkerProps) => {
@@ -39,11 +46,30 @@ const WaypointMarker = (props: WaypointMarkerProps) => {
   const confirmedPositionRef = useRef<LatLng>(
     new LatLng(props.waypoint.position.lat, props.waypoint.position.lng)
   );
+  const preDragPositionRef = useRef<LatLng>(
+    new LatLng(props.waypoint.position.lat, props.waypoint.position.lng)
+  );
   const dragSeqRef = useRef(0);
   const positionVersionRef = useRef(0);
+  const isDraggingRef = useRef(false);
+  const dragCancelledRef = useRef(false);
+  const escapeListenerRef = useRef<((e: KeyboardEvent) => void) | null>(null);
   const formatTooltipContentRef = useRef<() => string>(() => "");
 
   const [putDestination] = useSetWaypointPositionMutation();
+
+  const detachEscapeListener = useCallback(() => {
+    if (escapeListenerRef.current != null) {
+      window.removeEventListener("keydown", escapeListenerRef.current);
+      escapeListenerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      detachEscapeListener();
+    };
+  }, [detachEscapeListener]);
 
   const formatTooltipContent = useCallback(() => {
     const waypoint = props.waypoint;
@@ -55,6 +81,25 @@ const WaypointMarker = (props: WaypointMarkerProps) => {
       waypoint.timing
     );
   }, [props.number, props.waypoint]);
+
+  const formatDragTooltip = useCallback(
+    (pos: LatLngLiteral) => {
+      const lines: string[] = [`${props.number - 1} ${props.waypoint.name}`];
+      if (props.prevPosition != null) {
+        const legIn = legDistanceNmAndBearing(props.prevPosition, pos);
+        lines.push(`In: ${formatLegLabel(legIn.distanceNm, legIn.bearingDeg)}`);
+      }
+      if (props.nextPosition != null) {
+        const legOut = legDistanceNmAndBearing(pos, props.nextPosition);
+        lines.push(
+          `Out: ${formatLegLabel(legOut.distanceNm, legOut.bearingDeg)}`
+        );
+      }
+      lines.push("(Esc to cancel)");
+      return lines.join("<br />");
+    },
+    [props.nextPosition, props.number, props.prevPosition, props.waypoint.name]
+  );
 
   const rebindTooltip = useCallback(() => {
     if (marker.current === undefined) {
@@ -95,14 +140,76 @@ const WaypointMarker = (props: WaypointMarkerProps) => {
       eventHandlers={{
         dragstart: (e) => {
           const m: LMarker = e.target;
+          dragCancelledRef.current = false;
+          isDraggingRef.current = true;
+          preDragPositionRef.current = new LatLng(
+            confirmedPositionRef.current.lat,
+            confirmedPositionRef.current.lng
+          );
           dragSeqRef.current += 1;
-          m.setTooltipContent("Waiting to recompute TOT...");
+
+          detachEscapeListener();
+          const onKeyDown = (keyEvent: KeyboardEvent) => {
+            if (keyEvent.key !== "Escape" || !isDraggingRef.current) {
+              return;
+            }
+            keyEvent.preventDefault();
+            keyEvent.stopPropagation();
+            dragCancelledRef.current = true;
+            isDraggingRef.current = false;
+            detachEscapeListener();
+            dragSeqRef.current += 1;
+
+            m.setLatLng(preDragPositionRef.current);
+            props.onLivePositionChange?.(props.number, null);
+            m.setTooltipContent(formatTooltipContentRef.current());
+
+            const draggable = (m.dragging as unknown as {
+              _draggable?: { finishDrag?: (noInertia?: boolean) => void };
+            })?._draggable;
+            if (draggable && typeof draggable.finishDrag === "function") {
+              draggable.finishDrag(true);
+            }
+          };
+          escapeListenerRef.current = onKeyDown;
+          window.addEventListener("keydown", onKeyDown);
+
+          const pos = m.getLatLng();
+          m.setTooltipContent(
+            formatDragTooltip({ lat: pos.lat, lng: pos.lng })
+          );
+        },
+        drag: (e) => {
+          if (dragCancelledRef.current) {
+            return;
+          }
+          const m: LMarker = e.target;
+          const pos = m.getLatLng();
+          props.onLivePositionChange?.(props.number, {
+            lat: pos.lat,
+            lng: pos.lng,
+          });
+          m.setTooltipContent(
+            formatDragTooltip({ lat: pos.lat, lng: pos.lng })
+          );
         },
         dragend: async (e) => {
           const m: LMarker = e.target;
+          detachEscapeListener();
+          isDraggingRef.current = false;
+
+          if (dragCancelledRef.current) {
+            dragCancelledRef.current = false;
+            m.setLatLng(preDragPositionRef.current);
+            props.onLivePositionChange?.(props.number, null);
+            m.setTooltipContent(formatTooltipContentRef.current());
+            return;
+          }
+
           const seq = dragSeqRef.current;
           const posVersion = positionVersionRef.current;
           const destination = m.getLatLng();
+          m.setTooltipContent("Waiting to recompute TOT...");
           try {
             await putDestination({
               flightId: props.flight.id,
@@ -119,6 +226,7 @@ const WaypointMarker = (props: WaypointMarkerProps) => {
             console.error("Failed to set waypoint position", error);
             if (seq === dragSeqRef.current) {
               m.setLatLng(confirmedPositionRef.current);
+              props.onLivePositionChange?.(props.number, null);
               m.setTooltipContent(formatTooltipContentRef.current());
             }
           }

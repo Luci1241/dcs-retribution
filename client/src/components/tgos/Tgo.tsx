@@ -1,16 +1,18 @@
 import {
-  useOpenNewTgoPackageDialogMutation,
+  Tgo as TgoModel,
   useOpenTgoInfoDialogMutation,
 } from "../../api/liberationApi";
-import { Tgo as TgoModel } from "../../api/liberationApi";
 import {
+  openContextMenu,
   selectHighlightEmitters,
   selectHoveredEmitter,
+  selectHoveredIadsConnection,
   setHoveredEmitter,
 } from "../../api/mapSlice";
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import MobileTgo from "./MobileTgo";
 import { TgoTooltip, iconForTgo } from "./shared";
+import L from "leaflet";
 import { memo } from "react";
 import { Marker } from "react-leaflet";
 
@@ -19,15 +21,20 @@ interface TgoProps {
 }
 
 function StaticTgo(props: TgoProps) {
-  const [openNewPackageDialog] = useOpenNewTgoPackageDialogMutation();
   const [openInfoDialog] = useOpenTgoInfoDialogMutation();
   const dispatch = useAppDispatch();
-  // Raised above other icons while this emitter (or its ring) is hovered.
-  const raised = useAppSelector(
-    (state) =>
-      selectHighlightEmitters(state) &&
-      selectHoveredEmitter(state) === props.tgo.id
-  );
+  // Raised above other icons while this emitter (or its ring / IADS link) is hovered.
+  const raised = useAppSelector((state) => {
+    if (!selectHighlightEmitters(state)) {
+      return false;
+    }
+    const conn = selectHoveredIadsConnection(state);
+    return (
+      selectHoveredEmitter(state) === props.tgo.id ||
+      conn?.node === props.tgo.id ||
+      conn?.connected === props.tgo.id
+    );
+  });
   return (
     <Marker
       position={props.tgo.position}
@@ -37,8 +44,24 @@ function StaticTgo(props: TgoProps) {
         click: () => {
           openInfoDialog({ tgoId: props.tgo.id });
         },
-        contextmenu: () => {
-          openNewPackageDialog({ tgoId: props.tgo.id });
+        contextmenu: (e) => {
+          e.originalEvent.preventDefault();
+          e.originalEvent.stopPropagation();
+          L.DomEvent.stop(e);
+          dispatch(
+            openContextMenu({
+              screenX: e.containerPoint.x,
+              screenY: e.containerPoint.y,
+              target: {
+                kind: "tgo",
+                id: props.tgo.id,
+                name: props.tgo.name,
+                subtitle: props.tgo.task?.[0] || props.tgo.category,
+                position: props.tgo.position,
+                canCancelTravel: false,
+              },
+            })
+          );
         },
         // Hovering the emitter highlights its ring (and vice versa).
         mouseover: () =>

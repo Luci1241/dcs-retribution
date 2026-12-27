@@ -4,16 +4,23 @@ import {
   selectHighlightEmitters,
   selectHoveredEmitter,
   selectHoveredEmitterSource,
+  selectSamAltitudeFilter,
   setHoveredEmitter,
 } from "../../api/mapSlice";
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
+import {
+  SamAltitudeFilter,
+  formatSamRingSummary,
+  matchesSamFilter,
+} from "../../utils/samFilter";
 import { Fragment, memo } from "react";
-import { Circle, CircleMarker, LayerGroup } from "react-leaflet";
+import { Circle, CircleMarker, LayerGroup, Tooltip } from "react-leaflet";
 
 interface TgoRangeCirclesProps {
   tgo: Tgo;
   blue: boolean;
   detection?: boolean;
+  altitudeFilter: SamAltitudeFilter;
 }
 
 export function colorFor(blue: boolean, detection: boolean) {
@@ -27,11 +34,15 @@ export function colorFor(blue: boolean, detection: boolean) {
 const HIGHLIGHT_COLOR = "#ffff00";
 
 const TgoRangeCircles = memo((props: TgoRangeCirclesProps) => {
-  const radii = props.detection
+  const isDetection = props.detection === true;
+  const rawRadii = isDetection
     ? props.tgo.detection_ranges
     : props.tgo.threat_ranges;
-  const color = colorFor(props.blue, props.detection === true);
-  const baseWeight = props.detection ? 1 : 2;
+  const radii = rawRadii.filter((radius) =>
+    matchesSamFilter(props.tgo, radius, props.altitudeFilter, isDetection)
+  );
+  const color = colorFor(props.blue, isDetection);
+  const baseWeight = isDetection ? 1 : 2;
   const dispatch = useAppDispatch();
 
   // Highlight when the feature is enabled and this emitter is the hovered one.
@@ -50,6 +61,10 @@ const TgoRangeCircles = memo((props: TgoRangeCirclesProps) => {
     (state) => highlighted && selectHoveredEmitterSource(state) === "ring"
   );
 
+  if (radii.length === 0) {
+    return null;
+  }
+
   const hover = {
     mouseover: () =>
       dispatch(setHoveredEmitter({ id: props.tgo.id, source: "ring" })),
@@ -58,39 +73,57 @@ const TgoRangeCircles = memo((props: TgoRangeCirclesProps) => {
 
   return (
     <>
-      {radii.map((radius, idx) => (
-        <Fragment key={idx}>
-          <Circle
-            center={props.tgo.position}
-            radius={radius}
-            // Style goes through pathOptions (not bare color/weight props):
-            // react-leaflet only re-applies setStyle when pathOptions changes,
-            // so bare props would be set once at creation and never update when
-            // the highlight toggles.
-            pathOptions={{
-              color: highlighted ? HIGHLIGHT_COLOR : color,
-              weight: highlighted ? baseWeight + 2 : baseWeight,
-              fill: false,
-            }}
-            interactive={false}
-          />
-          {/* Invisible wide ring that catches the hover. The visible stroke is
-              a fixed pixel width so it gets hard to hit when zoomed out; this
-              18px transparent band (pointer-events: stroke via the className,
-              so it works despite being invisible) gives a comfortable target
-              along the perimeter without filling the disc. */}
-          <Circle
-            center={props.tgo.position}
-            radius={radius}
-            color={color}
-            fill={false}
-            opacity={0}
-            weight={18}
-            className="air-defense-ring-hit"
-            eventHandlers={hover}
-          />
-        </Fragment>
-      ))}
+      {radii.map((radius, idx) => {
+        const summary = formatSamRingSummary(props.tgo, radius, isDetection);
+        return (
+          <Fragment key={`${idx}-${radius}`}>
+            <Circle
+              center={props.tgo.position}
+              radius={radius}
+              // Style goes through pathOptions (not bare color/weight props):
+              // react-leaflet only re-applies setStyle when pathOptions changes,
+              // so bare props would be set once at creation and never update when
+              // the highlight toggles.
+              pathOptions={{
+                color: highlighted ? HIGHLIGHT_COLOR : color,
+                weight: highlighted ? baseWeight + 2 : baseWeight,
+                fill: false,
+              }}
+              interactive={false}
+            />
+            {/* Invisible wide ring that catches the hover. The visible stroke is
+                a fixed pixel width so it gets hard to hit when zoomed out; this
+                18px transparent band (pointer-events: stroke via the className,
+                so it works despite being invisible) gives a comfortable target
+                along the perimeter without filling the disc. */}
+            <Circle
+              center={props.tgo.position}
+              radius={radius}
+              color={color}
+              fill={false}
+              opacity={0}
+              weight={18}
+              className="air-defense-ring-hit"
+              eventHandlers={hover}
+            >
+              <Tooltip
+                sticky
+                direction="top"
+                offset={[0, -10]}
+                className="tactical-tooltip sam-ring-tooltip"
+                interactive={false}
+              >
+                <div className="tactical-tooltip-title">{summary.header}</div>
+                {summary.unitsSummary && (
+                  <div className="tactical-tooltip-detail">
+                    {summary.unitsSummary}
+                  </div>
+                )}
+              </Tooltip>
+            </Circle>
+          </Fragment>
+        );
+      })}
       {markEmitter && (
         <CircleMarker
           center={props.tgo.position}
@@ -116,19 +149,28 @@ interface AirDefenseRangeLayerProps {
 
 export const AirDefenseRangeLayer = (props: AirDefenseRangeLayerProps) => {
   const tgos = Object.values(useAppSelector(selectTgos).tgos);
+  const altitudeFilter = useAppSelector(selectSamAltitudeFilter);
+  const isDetection = props.detection === true;
   const tgosForSide = tgos.filter((tgo) => {
     if (tgo.blue !== props.blue) {
       return false;
     }
-    const radii = props.detection ? tgo.detection_ranges : tgo.threat_ranges;
-    return radii.length > 0;
+    const radii = isDetection ? tgo.detection_ranges : tgo.threat_ranges;
+    return radii.some((radius) =>
+      matchesSamFilter(tgo, radius, altitudeFilter, isDetection)
+    );
   });
 
   return (
     <LayerGroup>
       {tgosForSide.map((tgo) => {
         return (
-          <TgoRangeCircles key={tgo.id} tgo={tgo} {...props}></TgoRangeCircles>
+          <TgoRangeCircles
+            key={tgo.id}
+            tgo={tgo}
+            altitudeFilter={altitudeFilter}
+            {...props}
+          ></TgoRangeCircles>
         );
       })}
     </LayerGroup>

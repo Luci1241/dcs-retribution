@@ -28,11 +28,18 @@ def waypoints_for_flight(flight: Flight) -> list[FlightWaypointJs]:
         ),
         flight,
         0,
+        prev_waypoint=None,
     )
-    return [departure] + [
-        FlightWaypointJs.for_waypoint(w, flight, i)
-        for i, w in enumerate(flight.flight_plan.waypoints, 1)
-    ]
+    result = [departure]
+    prev_path_wpt: FlightWaypoint | None = None
+    for i, w in enumerate(flight.flight_plan.waypoints, 1):
+        result.append(FlightWaypointJs.for_waypoint(w, flight, i, prev_path_wpt))
+        if w.waypoint_type not in {
+            FlightWaypointType.BULLSEYE,
+            FlightWaypointType.DIVERT,
+        }:
+            prev_path_wpt = w
+    return result
 
 
 @router.get(

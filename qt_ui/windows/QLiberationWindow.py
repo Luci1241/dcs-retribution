@@ -59,6 +59,8 @@ class QLiberationWindow(QMainWindow):
     tgo_info_signal = Signal(TheaterGroundObject)
     control_point_info_signal = Signal(ControlPoint)
     select_flight_signal = Signal(Flight)
+    edit_flight_signal = Signal(Flight)
+    edit_package_signal = Signal(Flight)
 
     def __init__(self, game: Game | None, ui_flags: UiFlags) -> None:
         super().__init__()
@@ -76,12 +78,16 @@ class QLiberationWindow(QMainWindow):
         self.tgo_info_signal.connect(self.open_tgo_info_dialog)
         self.control_point_info_signal.connect(self.open_control_point_info_dialog)
         self.select_flight_signal.connect(self.on_select_flight)
+        self.edit_flight_signal.connect(self.on_edit_flight)
+        self.edit_package_signal.connect(self.on_edit_package)
         QtContext.set_callbacks(
             QtCallbacks(
                 lambda target: self.new_package_signal.emit(target),
                 lambda tgo: self.tgo_info_signal.emit(tgo),
                 lambda cp: self.control_point_info_signal.emit(cp),
                 lambda flight: self.select_flight_signal.emit(flight),
+                lambda flight: self.edit_flight_signal.emit(flight),
+                lambda flight: self.edit_package_signal.emit(flight),
             )
         )
         Dialog.set_game(self.game_model)
@@ -657,6 +663,14 @@ class QLiberationWindow(QMainWindow):
 
     def on_select_flight(self, flight: Flight) -> None:
         self.ato_panel.select_flight_on_map(flight)
+
+    def on_edit_flight(self, flight: Flight) -> None:
+        if self.ato_panel.select_flight_on_map(flight):
+            self.ato_panel.flight_panel.on_edit()
+
+    def on_edit_package(self, flight: Flight) -> None:
+        if self.ato_panel.select_flight_on_map(flight):
+            self.ato_panel.package_panel.on_edit()
 
     def _qsettings(self) -> QSettings:
         return QSettings("DCS Retribution", "Qt UI")

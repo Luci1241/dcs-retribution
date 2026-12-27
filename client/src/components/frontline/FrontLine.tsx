@@ -16,7 +16,8 @@ function FrontLine(props: FrontLineProps) {
       weight={16}
       color={"#fe7d0a"}
       eventHandlers={{
-        contextmenu: () => {
+        contextmenu: (e) => {
+          e.originalEvent.preventDefault();
           openNewPackageDialog({ frontLineId: props.front.id });
         },
       }}

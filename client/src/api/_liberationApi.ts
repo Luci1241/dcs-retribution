@@ -171,6 +171,18 @@ const injectedRtkApi = api.injectEndpoints({
         method: "POST",
       }),
     }),
+    editFlight: build.mutation<EditFlightApiResponse, EditFlightApiArg>({
+      query: (queryArg) => ({
+        url: `/qt/edit-flight/${queryArg.flightId}`,
+        method: "POST",
+      }),
+    }),
+    editPackage: build.mutation<EditPackageApiResponse, EditPackageApiArg>({
+      query: (queryArg) => ({
+        url: `/qt/edit-package/${queryArg.flightId}`,
+        method: "POST",
+      }),
+    }),
     listSupplyRoutes: build.query<
       ListSupplyRoutesApiResponse,
       ListSupplyRoutesApiArg
@@ -350,6 +362,16 @@ export type SelectFlightApiResponse =
 export type SelectFlightApiArg = {
   flightId: string;
 };
+export type EditFlightApiResponse =
+  /** status 200 Successful Response */ any;
+export type EditFlightApiArg = {
+  flightId: string;
+};
+export type EditPackageApiResponse =
+  /** status 200 Successful Response */ any;
+export type EditPackageApiArg = {
+  flightId: string;
+};
 export type ListSupplyRoutesApiResponse =
   /** status 200 Successful Response */ SupplyRoute[];
 export type ListSupplyRoutesApiArg = void;
@@ -443,6 +465,8 @@ export type Waypoint = {
   should_mark: boolean;
   include_in_path: boolean;
   timing: string;
+  leg_distance_nm?: number | null;
+  leg_bearing_deg?: number | null;
 };
 export type Flight = {
   id: string;
@@ -450,6 +474,11 @@ export type Flight = {
   position?: LatLng;
   sidc: string;
   waypoints?: Waypoint[];
+  callsign?: string | null;
+  task?: string | null;
+  aircraft?: string | null;
+  tot?: string | null;
+  duration_minutes?: number | null;
 };
 export type FrontLine = {
   id: string;
@@ -497,6 +526,10 @@ export type IadsConnection = {
   active: boolean;
   blue: boolean;
   is_power: boolean;
+  node_name?: string | null;
+  connected_name?: string | null;
+  node_role?: string | null;
+  connected_role?: string | null;
 };
 export type IadsNetwork = {
   advanced: boolean;
@@ -569,6 +602,8 @@ export const {
   useOpenNewControlPointPackageDialogMutation,
   useOpenControlPointInfoDialogMutation,
   useSelectFlightMutation,
+  useEditFlightMutation,
+  useEditPackageMutation,
   useListSupplyRoutesQuery,
   useListTgosQuery,
   useGetTgoByIdQuery,

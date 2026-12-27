@@ -939,10 +939,11 @@ class QAirTaskingOrderPanel(QSplitter):
         self.flight_panel = QFlightPanel(game_model)
         self.addWidget(self.flight_panel)
 
-    def select_flight_on_map(self, flight: Flight) -> None:
+    def select_flight_on_map(self, flight: Flight) -> bool:
         """Selects the package and flight owning the given flight.
 
         Triggered when the player clicks a flight's route line on the web map.
+        Returns True if both the package and flight were found and selected.
         """
         # Make sure the panel is showing the ATO that owns this flight.
         show_opfor = not flight.blue.is_blue
@@ -951,7 +952,7 @@ class QAirTaskingOrderPanel(QSplitter):
 
         packages = list(self.ato_model.ato.packages)
         if flight.package not in packages:
-            return
+            return False
         package_row = packages.index(flight.package)
         source_index = self.ato_model.index(package_row, 0)
         proxy_model = self.package_panel.package_list.proxy_model
@@ -962,7 +963,7 @@ class QAirTaskingOrderPanel(QSplitter):
                 self.package_panel.players_only_checkbox.setChecked(False)
             proxy_index = proxy_model.mapFromSource(source_index)
         if not proxy_index.isValid():
-            return
+            return False
         self.package_panel.package_list.selectionModel().setCurrentIndex(
             proxy_index,
             QItemSelectionModel.SelectionFlag.ClearAndSelect,
@@ -971,12 +972,13 @@ class QAirTaskingOrderPanel(QSplitter):
         # Selecting the package synchronously triggers on_package_change, which
         # sets the flight panel's package model. Now select the flight row.
         if flight not in flight.package.flights:
-            return
+            return False
         flight_row = flight.package.flights.index(flight)
         self.flight_panel.flight_list.selectionModel().setCurrentIndex(
             self.flight_panel.flight_list.model().index(flight_row, 0),
             QItemSelectionModel.SelectionFlag.ClearAndSelect,
         )
+        return True
 
     def on_package_change(self) -> None:
         """Sets the newly selected flight for display in the bottom panel."""
