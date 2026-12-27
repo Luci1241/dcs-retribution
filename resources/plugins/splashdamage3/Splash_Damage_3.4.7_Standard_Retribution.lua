@@ -780,6 +780,7 @@ explTable = {
     ["GBU_31_V_4B"] = { explosive = 582 },
     ["GBU_32_V_2B"] = { explosive = 202 },
     ["GBU_38"] = { explosive = 100 },
+    ["GBU_39"] = { explosive = 23 },
     ["GBU_54_V_1B"] = { explosive = 100 },
   
     --*** GLIDE BOMBS (JSOW) ***
@@ -876,6 +877,10 @@ explTable = {
 	["KD_20"] = { explosive = 274 }, --H-6J Cruise Missile
 	["CH_Kh101"] = { explosive = 305 }, --Tu-95 Cruise Missile
 	["CH_Kh555"] = { explosive = 274 }, --Tu-95 Cruise Missile
+	["X_555"] = { explosive = 410 }, --CHAP Tu-95MS Kh-555 ALCM
+
+    --*** DECOYS (silently skipped) ***
+    ["ADM_141A"] = { explosive = 0, Skip_larger_explosions = true, Skip_damage_model = true }, --PPC ADM-160B MALD / TALD decoy
   
     --*** ROCKETS ***
     ["M8rocket"] = { explosive = 2 }, --US, 18 kg 4.5-inch-rocket, ca. 13 kg warhead, 2 kg explosives, fragmentation
@@ -953,12 +958,61 @@ explTable = {
     ["C_802AK"] = { explosive = 500 },
     ["CM_802AKG"] = { explosive = 240 },    
     
-    --*** JF39 Mod by Whisky.Actual as per Kurdes ***
-    ["Brimstone Laser Guided Missile x3"] = { explosive = 38, shaped_charge = true },    
-    ["MAR-1 High Speed Anti-Radiation Missile"] = { explosive = 75 },
-    ["GBU-39 SDB 285lb Guided Glide-Bomb"] = { explosive = 45 },
-    ["SPEAR-3 Air-to-Ground Glide Missile"] = { explosive = 38 },
-    ["Spear EW"] = { explosive = 0 },
+    --*** PoBit F-16V v3.2 Custom A/G Weapons ***
+    ["POBIT_F16V_AGM88E"] = { explosive = 68 },
+    ["POBIT_F16V_AGM88F"] = { explosive = 68 },
+    ["POBIT_F16V_AGM158"] = { explosive = 450 },
+    ["POBIT_F16V_AGM154C"] = { explosive = 305 },
+    ["POBIT_F16V_AGM84H"] = { explosive = 380 },
+    ["POBIT_F16V_AGM84K"] = { explosive = 380 },
+    ["F16V_GBU39"] = { explosive = 23 },
+    ["F16V_GBU53"] = { explosive = 20 },
+    ["POBIT_F16V_GBU54"] = { explosive = 100 },
+    ["POBIT_F16V_LJDAM_ER"] = { explosive = 100 },
+    ["POBIT_F16V_APKWS_M151_ROUND"] = { explosive = 8 },
+    ["POBIT_F16V_APKWS_M282_ROUND"] = { explosive = 8 },
+
+    --*** F-22A MK II Custom A/G Weapons ***
+    ["MAKO_A2G_C"] = { explosive = 90 },
+    ["GBU32_JDAM"] = { explosive = 202 },
+
+    --*** CH_USA Air-Launched Weapons (B-21) ***
+    ["B21_AGM158B_AIR"] = { explosive = 450 },
+    ["B21_AGM158C_AIR"] = { explosive = 450 },
+    ["B21_AGM88G_AARGMER"] = { explosive = 70 },
+    ["B21_GBU57"] = { explosive = 2400 },
+
+    --*** JAS39 Mod Verified Runtime Weapons ***
+    ["Brimstone Laser Guided Missile"] = { explosive = 38, shaped_charge = true },
+    ["JAS_BRIM_STONE"] = { explosive = 38, shaped_charge = true },
+    ["mar1"] = { explosive = 90 },
+    ["mar1_wvr"] = { explosive = 90 },
+    ["jas_sdb"] = { explosive = 23 },
+    ["SPEAR-3 Anti-Radiation Missile"] = { explosive = 38 },
+    ["JAS_SPEAR3_MISSILE"] = { explosive = 38 },
+    ["SPEAR-EW Decoy"] = { explosive = 0, Skip_larger_explosions = true, Skip_damage_model = true },
+    ["JAS_SPEAREW_MISSILE"] = { explosive = 0, Skip_larger_explosions = true, Skip_damage_model = true },
+    ["jas39_kepd350_arm"] = { explosive = 480 },
+    ["jas39_stormshadow_arm"] = { explosive = 450 },
+    ["jas_dws39_arm"] = { explosive = 120 },
+    ["jas_dws39_tv"] = { explosive = 120 },
+    ["JAS39_RBS15_MK4"] = { explosive = 200 },
+    ["jas39_rbs15_wvr"] = { explosive = 300 },
+    ["RBS-15 Mk4 AShM"] = { explosive = 200 },
+    ["jas_agm_65h"] = { explosive = 57, shaped_charge = true },
+    ["jas_agm_65k"] = { explosive = 136 },
+    ["jas39_gbu-10"] = { explosive = 582 },
+    ["jas39_gbu-12"] = { explosive = 118 },
+    ["jas39_gbu-16"] = { explosive = 274 },
+    ["jas_gbu-31"] = { explosive = 582 },
+    ["jas_gbu-31_blu109"] = { explosive = 535 },
+    ["jas_gbu-32"] = { explosive = 202 },
+    ["jas_gbu-38"] = { explosive = 100 },
+    ["jas_gbu-49"] = { explosive = 100 },
+    ["jas_m70bhe"] = { explosive = 21.6 },
+    ["jas_m70bap"] = { explosive = 19.7, shaped_charge = true },
+    ["jas39_M71HD"] = { explosive = 55 },
+    ["jas39_M71LD"] = { explosive = 55 },
 	
     --==--==--==--==--==--==--==--==--==--==--==--==--==--==--==--==--==--==--==--
 	                        --*** Vehicle/Ship based ***--	
@@ -968,14 +1022,29 @@ explTable = {
     ["9M22U"] = { explosive = 25, groundordnance = true }, --122mm HE rocket, BM-21 Grad (~20-30 kg TNT equiv)
     ["GRAD_9M22U"] = { explosive = 25, groundordnance = true }, --122mm HE rocket, BM-21 Grad (~20-30 kg TNT equiv)
        -- ["M26"] = { explosive = 0, groundordnance = true}, --227mm cluster rocket, M270 MLRS (adjusted for cluster)
-    ["M26"] = { explosive = 0, cluster = true, submunition_count = 644, submunition_explosive = 0.1, submunition_name = "M77", groundordnance = true }, --227mm cluster rocket, M270 MLRS (adjusted for cluster)
-    ["M30"] = { explosive = 0, cluster = true, submunition_count = 404, submunition_explosive = 0.1, submunition_name = "M77", groundordnance = true }, --227mm GMLRS DPICM cluster rocket, CHAP M142 HIMARS (404 submunitions)
+    ["M26"] = { explosive = 0, cluster = true, submunition_count = 644, submunition_explosive = 0.1, submunition_name = "M77", Skip_larger_explosions = true, Skip_damage_model = true, groundordnance = true }, --227mm cluster rocket, M270 MLRS (adjusted for cluster)
+    ["M30"] = { explosive = 0, cluster = true, submunition_count = 644, submunition_explosive = 0.1, submunition_name = "M77", Skip_larger_explosions = true, Skip_damage_model = true, groundordnance = true }, --227mm GMLRS DPICM cluster rocket, CHAP M142 HIMARS (644 submunitions)
     ["M31"] = { explosive = 91, groundordnance = true }, --227mm GMLRS unitary HE rocket, CHAP M142 HIMARS (91 kg warhead)
+    ["M39A1"] = { explosive = 0, cluster = true, submunition_count = 300, submunition_explosive = 0.1, Skip_larger_explosions = true, Skip_damage_model = true, groundordnance = true }, --ATACMS cluster missile, TechWeaponPack
+    ["M48"] = { explosive = 227, groundordnance = true }, --ATACMS unitary HE missile, TechWeaponPack
+    ["9M723"] = { explosive = 0, cluster = true, submunition_count = 54, submunition_explosive = 0.5, Skip_larger_explosions = true, Skip_damage_model = true, groundordnance = true }, --Iskander-M cluster missile, TechWeaponPack
+    ["9M723_HE"] = { explosive = 480, groundordnance = true }, --Iskander-M unitary HE missile, TechWeaponPack
+    ["MO_10104M"] = { explosive = 90, groundordnance = true }, --TOS-1A 220mm thermobaric rocket, CHAP
     ["M270A1_GMLRS"] = { explosive = 91, groundordnance = true }, --227mm GMLRS unitary HE rocket, CH M270A1 (91 kg warhead)
+    ["M270A1_ATACMS"] = { explosive = 230, groundordnance = true }, --CH_USA M270A1 ATACMS
+    ["M270A1_GLSDB"] = { explosive = 93, groundordnance = true }, --CH_USA M270A1 GLSDB
+    ["M777LTH_M982"] = { explosive = 22, groundordnance = true }, --CH_USA M777LTH 155mm Excalibur
+    ["M777_M795"] = { explosive = 60, groundordnance = true }, --CH_USA M777 155mm HE
+    ["USInfantry_M933"] = { explosive = 18, groundordnance = true }, --CH_USA 120mm mortar
     ["SCUD_RAKETA"] = { explosive = 985, groundordnance = true },
     ["SMERCH_9M55F"] = { explosive = 46, groundordnance = true }, --220mm HE rocket, (~25-45 kg TNT equiv)
 	
 	["TOW2"] = { explosive = 6.5, shaped_charge = true, groundordnance = true },  --ATGM
+	["M2A3_BGM71E"] = { explosive = 6, shaped_charge = true, groundordnance = true }, --CH_USA M2A3 TOW-2A ATGM
+	["M551_MGM51C"] = { explosive = 7, shaped_charge = true, groundordnance = true }, --CH_USA M551 Shillelagh ATGM
+	["FGM-148 Direct attack"] = { explosive = 8.4, shaped_charge = true, groundordnance = true }, --CH_USA Javelin ATGM (runtime name)
+	["FGM-148"] = { explosive = 8.4, shaped_charge = true, groundordnance = true }, --CH_USA Javelin ATGM alias
+	["FGM_148_2_MISSILE"] = { explosive = 8.4, shaped_charge = true, groundordnance = true }, --CH_USA Javelin ATGM table alias
 	
 	--*** Shells ***
 	
@@ -1006,6 +1075,13 @@ explTable = {
 	
 	---*** Naval ***
 	["BGM_109B"] = { explosive = 450, groundordnance = true }, -- Tomahawk
+	["ArleighBurkeIIA_RGM_109C_III"] = { explosive = 450, groundordnance = true }, --CH_USA Arleigh Burke IIA TLAM
+	["ArleighBurkeIII_RGM_109E_V"] = { explosive = 450, groundordnance = true }, --CH_USA Arleigh Burke III TLAM
+	["ArleighBurkeIII_RGM_109E_MST"] = { explosive = 450, groundordnance = true }, --CH_USA Arleigh Burke III MST TLAM
+	["Ticonderoga_RGM_109C_III"] = { explosive = 450, groundordnance = true }, --CH_USA Ticonderoga TLAM
+	["Ticonderoga_CMP_RGM_109E_V"] = { explosive = 450, groundordnance = true }, --CH_USA Ticonderoga CMP TLAM
+	["Constellation_RGM_109E_V"] = { explosive = 450, groundordnance = true }, --CH_USA Constellation TLAM
+	["Constellation_NSM"] = { explosive = 125, groundordnance = true }, --CH_USA Constellation NSM
 	["AGM_84S"] = { explosive = 225, groundordnance = true }, --Harpoon missile, Ticonderoga (~200-250 kg TNT equiv)
 	["P_500"] = { explosive = 500, groundordnance = true }, --P-500 Bazalt missile, Moscow (~450-550 kg TNT equiv)	
 	
@@ -3930,10 +4006,14 @@ local function getAGL(obj)
 end
 
 local antiRadiationMissiles = {
-    ["AGM_88"] = true, ["AGM_45A"] = true, ["AGM_45B"] = true,
+    ["AGM_88"] = true, ["AGM_88C"] = true, ["AGM_45A"] = true, ["AGM_45B"] = true,
     ["AGM_122"] = true, ["ALARM"] = true, ["Kh25MPU"] = true,
-    ["Kh58"] = true, ["LD_10"] = true, ["X_25MP"] = true,
-    ["X_58"] = true, ["MAKO_A2G_C"] = true, ["POBIT_F16V_SIAW"] = true,
+    ["Kh58"] = true, ["LD-10"] = true, ["LD_10"] = true, ["X_25MP"] = true,
+    ["X_31P"] = true, ["X_58"] = true, ["MAKO_A2G_C"] = true,
+    ["POBIT_F16V_SIAW"] = true, ["POBIT_F16V_AGM88E"] = true, ["POBIT_F16V_AGM88F"] = true,
+    ["B21_AGM88G_AARGMER"] = true, ["mar1"] = true, ["mar1_wvr"] = true,
+    ["SPEAR-3 Anti-Radiation Missile"] = true, ["JAS_SPEAR3_MISSILE"] = true,
+    ["jas_dws39_arm"] = true, ["jas39_kepd350_arm"] = true, ["jas39_stormshadow_arm"] = true,
 }
 
 function track_wpns()
@@ -4961,13 +5041,19 @@ function onWpnEvent(event)
             end
             local weaponData = explTable[typeName]
             if splash_damage_options.debug then
-            if weaponData then
-                    debugMsg("Found in explTable: explosive=" .. weaponData.explosive .. ", groundordnance=" .. tostring(weaponData.groundordnance))
+                if weaponData then
+                    debugMsg("Found in explTable: explosive=" .. tostring(weaponData.explosive) .. ", groundordnance=" .. tostring(weaponData.groundordnance))
                 else
                     debugMsg("Not found in explTable: [" .. typeName .. "]")
                 end
             end
-                --Handle ground ordnance explicitly
+            --Skip explicit no-op entries (decoys, and cluster artillery under cluster_enabled = false)
+            if weaponData and weaponData.Skip_larger_explosions and weaponData.Skip_damage_model
+                and (weaponData.explosive or 0) == 0
+                and not (splash_damage_options.cluster_enabled and weaponData.cluster) then
+                return
+            end
+            --Handle ground ordnance explicitly
             if weaponData and weaponData.groundordnance then
                 if splash_damage_options.track_groundunitordnance then
                     --Count tracked ground ordnance
@@ -5004,43 +5090,35 @@ function onWpnEvent(event)
                 end
                 return
             end
-            --Handle other tracked weapons in explTable
+            --Handle other tracked weapons explicitly listed in explTable
             if weaponData then
-                if (ordnance:getDesc().category ~= 0) and event.initiator then
-                    if ordnance:getDesc().category == 1 then --Missiles
-                        if (ordnance:getDesc().MissileCategory ~= 1 and ordnance:getDesc().MissileCategory ~= 2) then --Exclude AAM and SAM
-                            tracked_weapons[event.weapon.id_] = { 
-                                wpn = ordnance, 
-                                init = playerName, 
-                                pos = ordnance:getPoint(), 
-                                dir = ordnance:getPosition().x, 
-                                name = typeName, 
-                                speed = ordnance:getVelocity(), 
-                                cat = ordnance:getCategory() 
-                            }
-                        end
-                    else --Rockets, bombs, etc.
-                        tracked_weapons[event.weapon.id_] = { 
-                            wpn = ordnance, 
-                            init = playerName, 
-                            pos = ordnance:getPoint(), 
-                            dir = ordnance:getPosition().x, 
-                            name = typeName, 
-                            speed = ordnance:getVelocity(), 
-                            cat = ordnance:getCategory() 
-                        }
-                    end
+                if desc and (desc.category ~= 0) and event.initiator then
+                    tracked_weapons[event.weapon.id_] = { 
+                        wpn = ordnance, 
+                        init = playerName, 
+                        pos = ordnance:getPoint(), 
+                        dir = ordnance:getPosition().x, 
+                        name = typeName, 
+                        speed = ordnance:getVelocity(), 
+                        cat = ordnance:getCategory() 
+                    }
                 end
-                return --Exit after handling known weapons
+                return --Exit after handling known explTable weapons (including MAKO_A2G_C / GBU32_JDAM)
             end
-            --Handle unknown weapons or non-tracked shells
-                if string.find(typeName, "weapons.shells") then 
+            --Exclude unknown shells, AAMs (missileCategory == 1), SAMs (missileCategory == 2), and decoys
+            if string.find(typeName, "weapons.shells") then 
                 if splash_damage_options.debug then
                     debugMsg("Event shot, but not tracking: " .. typeName)
                     env.info("SplashDamage: event shot, but not tracking: " .. typeName .. " (" .. (event.initiator and event.initiator:getTypeName() or "no initiator") .. ")")
-		end
-                    return
                 end
+                return
+            end
+            if desc and (
+                (desc.category == 1 and (desc.missileCategory == 1 or desc.missileCategory == 2))
+                or desc.class_name == "wAmmunitionDecoy"
+            ) then
+                return
+            end
 
             --Log missing weapons
             env.info("SplashDamage: " .. typeName .. " missing from script (" .. (event.initiator and event.initiator:getTypeName() or "no initiator") .. ")")
