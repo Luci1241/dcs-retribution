@@ -102,7 +102,7 @@ def build_comm_plan_preview(flight: Flight, game: Game) -> str:
         for f in p.flights:
             if f.flight_type is FlightType.AEWC:
                 awacs_flights.append(f)
-            elif f.flight_type is FlightType.REFUELING:
+            elif f.flight_type in {FlightType.REFUELING, FlightType.RECOVERY}:
                 tanker_flights.append(f)
 
     lines.append("AWACS:")
@@ -114,11 +114,27 @@ def build_comm_plan_preview(flight: Flight, game: Game) -> str:
 
     lines.append("Tankers:")
     if tanker_flights:
+        from game.ato.refueling import is_tanker_compatible, tanker_refuel_system
+
+        tanker_flights.sort(
+            key=lambda f: (
+                0 if is_tanker_compatible(flight.unit_type, f.unit_type) else 1,
+                1 if f.flight_type is FlightType.RECOVERY else 0,
+            )
+        )
         for f in tanker_flights:
             tcn = getattr(f, "tacan", None)
             tcn_txt = f" | TCN {tcn}" if tcn is not None else ""
+            sys = tanker_refuel_system(f.unit_type)
+            sys_tag = f" [{sys.value}]" if sys is not None else ""
+            role_tag = " [Recovery]" if f.flight_type is FlightType.RECOVERY else ""
+            compat_tag = (
+                ""
+                if is_tanker_compatible(flight.unit_type, f.unit_type)
+                else " [Incompatible]"
+            )
             lines.append(
-                f"  {_fmt_callsign(f)} ({f.unit_type.display_name}) | "
+                f"  {_fmt_callsign(f)} ({f.unit_type.display_name}){sys_tag}{role_tag}{compat_tag} | "
                 f"Freq: {_fmt_freq(f.frequency)}{tcn_txt}"
             )
     else:

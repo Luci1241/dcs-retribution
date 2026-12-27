@@ -86,8 +86,21 @@ class CommonRadioChannelAllocator(RadioChannelAllocator):
             if flight.arrival != flight.departure and flight.arrival.atc is not None:
                 flight.assign_channel(radio_id, next(channel_alloc), flight.arrival.atc)
 
-            # TODO: Skip incompatible tankers.
-            for tanker in mission_data.tankers:
+            compatible_tankers = mission_data.compatible_tankers_for(
+                flight.aircraft_type, flight.friendly
+            )
+            bound_tanker = (
+                mission_data.tanker_for_group(flight.group_name)
+                if flight.group_name
+                else None
+            )
+            ordered_tankers = []
+            if bound_tanker is not None and bound_tanker in compatible_tankers:
+                ordered_tankers.append(bound_tanker)
+            for tanker in compatible_tankers:
+                if tanker not in ordered_tankers:
+                    ordered_tankers.append(tanker)
+            for tanker in ordered_tankers:
                 flight.assign_channel(radio_id, next(channel_alloc), tanker.freq)
 
             if flight.divert is not None and flight.divert.atc is not None:

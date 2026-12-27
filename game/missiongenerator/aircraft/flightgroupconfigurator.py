@@ -177,6 +177,7 @@ class FlightGroupConfigurator:
             joker_fuel=bingo_estimator.estimate_joker(),
             custom_name=self.flight.custom_name,
             laser_codes=laser_codes,
+            group_name=str(self.group.name),
         )
 
         self.register_escort_leash()
@@ -328,6 +329,8 @@ class FlightGroupConfigurator:
                     tacan = random.choice(list(self.tacan_registry.allocated_channels))
             else:
                 tacan = self.flight.tacan
+            from game.ato.refueling import tanker_refuel_system
+
             self.mission_data.tankers.append(
                 TankerInfo(
                     group_name=str(self.group.name),
@@ -338,6 +341,11 @@ class FlightGroupConfigurator:
                     start_time=self.flight.flight_plan.patrol_start_time,
                     end_time=self.flight.flight_plan.patrol_end_time,
                     blue=self.flight.departure.captured,
+                    refuel_system=tanker_refuel_system(self.flight.unit_type),
+                    is_recovery=isinstance(
+                        self.flight.flight_plan, RecoveryTankerFlightPlan
+                    ),
+                    package_id=id(self.flight.package),
                 )
             )
 

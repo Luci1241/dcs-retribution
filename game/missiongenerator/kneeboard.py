@@ -638,15 +638,27 @@ class SupportPage(KneeboardPage):
             headers=["Callsign", "FREQ", "Departure", "TOT / TOS"],
         )
 
+        from game.ato.refueling import is_tanker_info_compatible
+
         comm_ladder = []
         writer.heading("Tankers")
-        for tanker in self.tankers:
+        sorted_tankers = sorted(
+            self.tankers,
+            key=lambda t: (
+                0 if is_tanker_info_compatible(self.flight.aircraft_type, t) else 1,
+                1 if t.is_recovery else 0,
+            ),
+        )
+        for tanker in sorted_tankers:
             tot = self._format_time(tanker.start_time)
             tos = self._format_duration(tanker.end_time - tanker.start_time)
+            role = "Recovery" if tanker.is_recovery else "Tanker"
+            if tanker.refuel_system is not None:
+                role = f"{role}\n({tanker.refuel_system.value})"
             comm_ladder.append(
                 [
                     tanker.callsign,
-                    "Tanker",
+                    role,
                     KneeboardPageWriter.wrap_line(tanker.variant, 21),
                     str(tanker.tacan) if tanker.tacan else "N/A",
                     self.format_frequency(tanker.freq),

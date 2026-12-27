@@ -15,6 +15,7 @@ from game.missiongenerator.interceptluadata import InterceptEntry
 from game.runways import RunwayData
 
 if TYPE_CHECKING:
+    from game.ato.refueling import RefuelSystem
     from game.radio.radios import RadioFrequency
     from game.radio.tacan import TacanChannel
     from game.theater.player import Player
@@ -53,6 +54,9 @@ class TankerInfo(GroupInfo):
     tacan: Optional[TacanChannel]
     start_time: datetime
     end_time: datetime
+    refuel_system: Optional[RefuelSystem] = None
+    is_recovery: bool = False
+    package_id: Optional[int] = None
 
 
 @dataclass
@@ -123,6 +127,7 @@ class MissionData:
     flights: list[FlightData] = field(default_factory=list)
     packages: dict[int, list[FlightData]] = field(default_factory=dict)
     tankers: list[TankerInfo] = field(default_factory=list)
+    flight_tankers: dict[str, TankerInfo] = field(default_factory=dict)
     jtacs: list[JtacInfo] = field(default_factory=list)
     logistics: list[LogisticsInfo] = field(default_factory=list)
     escorts: list[EscortInfo] = field(default_factory=list)
@@ -132,8 +137,44 @@ class MissionData:
     enemy_frontline_groups: list[FrontlineUnitGroupsInfo] = field(default_factory=list)
     intercept_entries: list[InterceptEntry] = field(default_factory=list)
 
+    def bind_flight_tanker(self, group_name: str, tanker: TankerInfo) -> None:
+        self.flight_tankers[group_name] = tanker
+
+    def bind_compatible_tankers_for_flights(self) -> None:
+        from game.ato.flighttype import FlightType
+
+        for flight in self.flights:
+            if not flight.group_name or flight.flight_type in {
+                FlightType.REFUELING,
+                FlightType.RECOVERY,
+            }:
+                continue
+            compatible = self.compatible_tankers_for(
+                flight.aircraft_type, flight.friendly
+            )
+            if not compatible:
+                continue
+            pkg_id = id(flight.package)
+            chosen = next((t for t in compatible if t.package_id == pkg_id), None)
+            if chosen is None:
+                chosen = next(
+                    (t for t in compatible if not t.is_recovery), compatible[0]
+                )
+            self.bind_flight_tanker(flight.group_name, chosen)
+
+    def compatible_tankers_for(
+        self, aircraft: AircraftType, coalition: Player
+    ) -> list[TankerInfo]:
+        from game.ato.refueling import is_tanker_info_compatible
+
+        return [
+            tanker
+            for tanker in self.tankers
+            if tanker.blue == coalition and is_tanker_info_compatible(aircraft, tanker)
+        ]
+
     def tanker_for_group(self, group_name: str) -> Optional[TankerInfo]:
         for tanker in self.tankers:
             if tanker.group_name == group_name:
                 return tanker
-        return None
+        return self.flight_tankers.get(group_name)

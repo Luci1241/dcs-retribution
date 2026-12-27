@@ -22,6 +22,7 @@ from game.utils import Distance, meters
 
 if TYPE_CHECKING:
     from game.coalition import Coalition
+    from game.dcs.aircrafttype import AircraftType
 
 MissionTargetT = TypeVar("MissionTargetT", bound=MissionTarget)
 
@@ -77,8 +78,11 @@ class PackagePlanningTask(TheaterCommanderTask, Generic[MissionTargetT]):
         task: FlightType,
         num_aircraft: int,
         escort_type: Optional[EscortType] = None,
+        preferred_type: Optional[AircraftType] = None,
     ) -> None:
-        self.flights.append(ProposedFlight(task, num_aircraft, escort_type))
+        self.flights.append(
+            ProposedFlight(task, num_aircraft, escort_type, preferred_type)
+        )
 
     @property
     def asap(self) -> bool:

@@ -72,6 +72,8 @@ class FlightData:
 
     custom_name: Optional[str]
 
+    group_name: str = ""
+
     callsign: str = field(init=False)
 
     #: Map of radio frequencies to their assigned radio and channel, if any.

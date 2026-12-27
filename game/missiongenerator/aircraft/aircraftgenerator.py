@@ -227,7 +227,12 @@ class AircraftGenerator:
                 (
                     1
                     if any(
-                        f.flight_type in [FlightType.AEWC, FlightType.REFUELING]
+                        f.flight_type
+                        in [
+                            FlightType.AEWC,
+                            FlightType.REFUELING,
+                            FlightType.RECOVERY,
+                        ]
                         for f in p.flights
                     )
                     else 0

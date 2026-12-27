@@ -319,6 +319,7 @@ class MissionGenerator:
         aircraft_generator.spawn_unused_aircraft()
 
         self.mission_data.flights = aircraft_generator.flights
+        self.mission_data.bind_compatible_tankers_for_flights()
 
         for flight in aircraft_generator.flights:
             if not flight.client_units:

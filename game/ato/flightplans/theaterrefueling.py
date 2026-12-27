@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from typing import Type
 
-from game.utils import Heading, meters, nautical_miles
+from game.ato.flighttype import FlightType
+from game.utils import Heading, feet, meters, nautical_miles
 from .ibuilder import IBuilder
 from .patrolling import PatrollingLayout
 from .refuelingflightplan import RefuelingFlightPlan
@@ -34,10 +35,23 @@ class Builder(IBuilder[TheaterRefuelingFlightPlan, PatrollingLayout]):
         threat_buffer = nautical_miles(
             self.coalition.game.settings.tanker_threat_buffer_min_distance
         )
+        # Deconflict multiple simultaneous theater tankers for the same target
+        # laterally (further away from threats) and vertically (+1000 ft steps).
+        tanker_slot_index = 0
+        for pkg in self.coalition.ato.packages:
+            if pkg.target != location:
+                continue
+            for existing_flight in pkg.flights:
+                if existing_flight is self.flight:
+                    continue
+                if existing_flight.flight_type is FlightType.REFUELING:
+                    tanker_slot_index += 1
+
+        lateral_offset = nautical_miles(5 * tanker_slot_index)
         if self.threat_zones.threatened(location.position):
-            orbit_distance = distance_to_threat + threat_buffer
+            orbit_distance = distance_to_threat + threat_buffer + lateral_offset
         else:
-            orbit_distance = distance_to_threat - threat_buffer
+            orbit_distance = distance_to_threat - threat_buffer - lateral_offset
 
         racetrack_center = location.position.point_from_heading(
             orbit_heading.degrees, orbit_distance.meters
@@ -53,7 +67,7 @@ class Builder(IBuilder[TheaterRefuelingFlightPlan, PatrollingLayout]):
 
         builder = WaypointBuilder(self.flight)
 
-        altitude = builder.get_patrol_altitude
+        altitude = builder.get_patrol_altitude + feet(1000 * tanker_slot_index)
 
         racetrack = builder.race_track(racetrack_start, racetrack_end, altitude)
 
