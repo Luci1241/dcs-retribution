@@ -545,6 +545,7 @@ class SquadronDialog(QDialog):
                 else nullcontext()
             )
             events = GameUpdateEvents()
+            instant_relocated = False
             with pause_ctx:
                 old_ferry = (
                     [
@@ -575,6 +576,7 @@ class SquadronDialog(QDialog):
                     self.squadron.cancel_relocation()
                 elif self.ato_model.game.settings.enable_transfer_cheat:
                     self._instant_relocate(destination)
+                    instant_relocated = True
                 else:
                     self.squadron.plan_relocation(
                         destination, self.sim_controller.current_time_in_sim
@@ -621,10 +623,20 @@ class SquadronDialog(QDialog):
                 sq_tm.refresh()
             if hasattr(self, "purchase_adapter"):
                 self._refresh_aircraft_controls()
-            if SquadronDialog._count_increased(
-                before_untasked, getattr(self.squadron, "untasked_aircraft", None)
-            ) or SquadronDialog._count_increased(
-                before_crewed, getattr(self.squadron, "untasked_crewed_aircraft", None)
+            if (
+                SquadronDialog._count_increased(
+                    before_untasked, getattr(self.squadron, "untasked_aircraft", None)
+                )
+                or SquadronDialog._count_increased(
+                    before_crewed,
+                    getattr(self.squadron, "untasked_crewed_aircraft", None),
+                )
+                or (
+                    instant_relocated
+                    and SquadronDialog._count_increased(
+                        0, getattr(self.squadron, "untasked_crewed_aircraft", None)
+                    )
+                )
             ):
                 self._mark_ato_dirty()
             self.squadron_changed.emit(self.squadron)
@@ -671,7 +683,8 @@ class SquadronDialog(QDialog):
             and not pilot.player
             and self.squadron.player.is_blue
             and pilot in self.squadron.available_pilots
-            and self.squadron.settings.auto_ato_behavior is AutoAtoBehavior.Never
+            and self.squadron.settings.auto_ato_behavior
+            in (AutoAtoBehavior.Never, AutoAtoBehavior.Disabled)
             and self.squadron.untasked_aircraft > 0
         ):
             self._mark_ato_dirty()

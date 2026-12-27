@@ -240,7 +240,7 @@ class WaypointGenerator:
     def set_takeoff_time(self, waypoint: FlightWaypoint) -> timedelta:
         force_delay = False
         if isinstance(self.flight.state, WaitingForStart):
-            delay = self.flight.state.time_remaining(self.time)
+            delay = max(timedelta(), self.flight.state.time_remaining(self.time))
         elif (
             # The first two clauses capture the flight states that we want to adjust. We
             # don't want to delay any flights that are already in flight or on the

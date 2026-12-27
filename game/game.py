@@ -791,6 +791,7 @@ class Game:
         from .ato.flightplans.custom import Builder as CustomBuilder
         from .ato.flightplans.planningerror import PlanningError
         from .ato.flightplans.rtb import Builder as RtbBuilder
+        from .ato.flightstate.completed import Completed
         from .ato.flightstate.inflight import InFlight
         from .ato.flightstate.waitingforstart import WaitingForStart
         from .orderedset import OrderedSet
@@ -929,7 +930,13 @@ class Game:
                 )
                 for f in to_replan
             ]
-            all_waiting = len(to_replan) == len(package.flights)
+            has_active_standard_flight = any(
+                f not in to_replan
+                and f.alive
+                and not isinstance(f.state, Completed)
+                and not isinstance(f._flight_plan_builder, (CustomBuilder, RtbBuilder))
+                for f in package.flights
+            )
             target_is_friendly = package.target.is_friendly(player)
             support_or_defensive_tasks = {
                 FlightType.BARCAP,
@@ -940,8 +947,7 @@ class Game:
                 FlightType.TRANSPORT,
             }
             if (
-                old_waypoints is not None
-                and target_is_friendly
+                target_is_friendly
                 and package.primary_task not in support_or_defensive_tasks
             ):
                 logging.warning(
@@ -976,13 +982,23 @@ class Game:
 
             plan_order = sorted(to_replan, key=_plan_priority)
             try:
-                if all_waiting and not target_is_friendly:
+                if not has_active_standard_flight:
                     package.waypoints = None
                 for flight in plan_order:
                     flight.recreate_flight_plan(dump_debug_info=False)
                 for flight in plan_order:
                     if isinstance(flight.state, WaitingForStart):
-                        flight.state.start_time = flight.flight_plan.startup_time()
+                        new_startup = flight.flight_plan.startup_time()
+                        if new_startup < sim_now:
+                            logging.warning(
+                                "Rerouted %s flight %s startup (%s) fell before %s; clamping to now",
+                                side_label,
+                                flight,
+                                new_startup,
+                                sim_now,
+                            )
+                            new_startup = sim_now
+                        flight.state.start_time = new_startup
             except (PlanningError, RuntimeError) as ex:
                 _restore_snapshot()
                 logging.warning(

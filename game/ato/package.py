@@ -120,9 +120,11 @@ class Package(RadioFrequencyContainer):
 
     @property
     def mission_departure_time(self) -> datetime | None:
-        times = []
-        for flight in self.flights:
-            times.append(flight.flight_plan.mission_departure_time)
+        return self.mission_departure_time_for(self.flights)
+
+    @staticmethod
+    def mission_departure_time_for(flights: Iterable[Flight]) -> datetime | None:
+        times = [flight.flight_plan.mission_departure_time for flight in flights]
         if times:
             return max(times)
         return None

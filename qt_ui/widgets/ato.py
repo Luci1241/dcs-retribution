@@ -771,6 +771,7 @@ class QPackagePanel(QGroupBox):
         self.update_rebuild_button()
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         result = None
+        published = False
         try:
             pause_ctx = (
                 sim_controller.paused_sim()
@@ -794,14 +795,20 @@ class QPackagePanel(QGroupBox):
                 sim = getattr(game_loop, "sim", None)
                 if sim is not None and hasattr(game, "ato_has_clients"):
                     sim._has_clients = game.ato_has_clients()
+                if events.deleted_flights:
+                    events.deselect_flight()
+                if not events.empty:
+                    EventStream.put_nowait(events)
+                published = True
             self.game_model.set_packages_rebuild_dirty(
                 False, player=player, force_notify=was_dirty
             )
         finally:
-            if events.deleted_flights:
-                events.deselect_flight()
-            if not events.empty:
-                EventStream.put_nowait(events)
+            if not published:
+                if events.deleted_flights:
+                    events.deselect_flight()
+                if not events.empty:
+                    EventStream.put_nowait(events)
             self.game_model.ato_model_for(player).replace_from_game(
                 player=player.is_blue
             )

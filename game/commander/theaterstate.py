@@ -166,6 +166,7 @@ class TheaterState(WorldState["TheaterState"]):
     def account_for_existing_packages(self, packages: Iterable[Package]) -> None:
         """Subtract preserved packages' coverage and add carrier recovery demand."""
         from game.ato.flightplans.rtb import Builder as RtbBuilder
+        from game.ato.flightstate.completed import Completed
         from game.ato.package import Package as PackageCls
         from game.commander.tasks.primitive.recovery import MARGIN
         from game.transfers import CargoShip, Convoy
@@ -174,20 +175,21 @@ class TheaterState(WorldState["TheaterState"]):
             active_flights = [
                 f
                 for f in package.flights
-                if f.alive and not isinstance(f._flight_plan_builder, RtbBuilder)
+                if f.alive
+                and not isinstance(f.state, Completed)
+                and not isinstance(f._flight_plan_builder, RtbBuilder)
             ]
             if not active_flights:
                 continue
 
             for flight in active_flights:
                 if (
-                    flight.departure.is_fleet
-                    and flight.arrival.is_fleet
+                    flight.arrival.is_fleet
                     and not flight.is_helo
                     and flight.flight_type is not FlightType.RECOVERY
-                    and flight.departure in self.recovery_targets
+                    and flight.arrival in self.recovery_targets
                 ):
-                    self.recovery_targets[flight.departure] += flight.count
+                    self.recovery_targets[flight.arrival] += flight.count
 
             task = PackageCls.primary_task_for(active_flights)
             target = package.target

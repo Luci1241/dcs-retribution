@@ -57,12 +57,12 @@ class PackagePlanningTask(TheaterCommanderTask, Generic[MissionTargetT]):
             return
         for f in self.package.flights:
             if (
-                f.departure.is_fleet
-                and f.arrival.is_fleet
+                f.arrival.is_fleet
                 and not f.is_helo
                 and f.flight_type is not FlightType.RECOVERY
+                and f.arrival in state.recovery_targets
             ):
-                state.recovery_targets[f.departure] += f.count
+                state.recovery_targets[f.arrival] += f.count
 
     def execute(self, coalition: Coalition) -> None:
         if self.package is None:
