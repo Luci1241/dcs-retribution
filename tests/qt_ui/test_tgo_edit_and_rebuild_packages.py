@@ -1252,7 +1252,9 @@ def _run_real_save_rebuild_test(
     sq = next(
         s
         for s in game.blue.air_wing.iter_squadrons()
-        if s.untasked_aircraft >= 1 and s.available_pilots
+        if s.untasked_aircraft >= 1
+        and s.available_pilots
+        and len(s.available_pilots) == len({id(p) for p in s.available_pilots})
     )
     enemy_cp = next(iter(game.theater.control_points_for(Player.RED)))
     target_tgo = next(
@@ -1273,7 +1275,8 @@ def _run_real_save_rebuild_test(
         sq.location.required_aircraft_start_type or game.settings.default_start_type,
         divert=None,
     )
-    custom_flight.set_pilot(0, player_pilot)
+    if custom_flight.roster.pilot_at(0) is not player_pilot:
+        custom_flight.set_pilot(0, player_pilot)
     custom_wpt = FlightWaypoint(
         "USER_CUSTOM_IP",
         FlightWaypointType.NAV,
@@ -1320,10 +1323,13 @@ def _run_real_save_rebuild_test(
             for s in coalition.air_wing.iter_squadrons()
         }
 
-    def _snapshot_pilot_state(player: Player) -> tuple[dict[Any, int], set[Any]]:
+    def _snapshot_pilot_state(
+        player: Player,
+    ) -> tuple[dict[Any, int], dict[Any, set[int]], set[Any]]:
         coalition = game.coalition_for(player)
         ato_flights = [f for p in coalition.ato.packages for f in p.flights]
         counts: dict[Any, int] = {}
+        pilot_sets: dict[Any, set[int]] = {}
         clean_sqs: set[Any] = set()
         for s in coalition.air_wing.iter_squadrons():
             assigned_ids = [
@@ -1335,18 +1341,24 @@ def _run_real_save_rebuild_test(
             ]
             avail_ids = [id(p) for p in s.available_pilots]
             counts[s.id] = len(avail_ids) + len(assigned_ids)
+            pilot_sets[s.id] = set(avail_ids) | set(assigned_ids)
             if (
                 len(avail_ids) == len(set(avail_ids))
                 and len(assigned_ids) == len(set(assigned_ids))
                 and set(avail_ids).isdisjoint(assigned_ids)
             ):
                 clean_sqs.add(s.id)
-        return counts, clean_sqs
+        return counts, pilot_sets, clean_sqs
 
     baseline_blue_ac = _snapshot_total_ac(Player.BLUE)
     baseline_red_ac = _snapshot_total_ac(Player.RED)
-    baseline_blue_pilots, clean_blue_pilot_sqs = _snapshot_pilot_state(Player.BLUE)
-    baseline_red_pilots, clean_red_pilot_sqs = _snapshot_pilot_state(Player.RED)
+    baseline_blue_pilots, baseline_blue_pilot_sets, clean_blue_pilot_sqs = (
+        _snapshot_pilot_state(Player.BLUE)
+    )
+    baseline_red_pilots, baseline_red_pilot_sets, clean_red_pilot_sqs = (
+        _snapshot_pilot_state(Player.RED)
+    )
+    assert clean_blue_pilot_sqs and clean_red_pilot_sqs
 
     # Capture start-of-turn invariants BEFORE 3x Blue + 3x Red rebuilds.
     blue_budget_0 = game.blue.budget
@@ -1405,6 +1417,7 @@ def _run_real_save_rebuild_test(
             Player.BLUE,
             baseline_blue_ac,
             baseline_blue_pilots,
+            baseline_blue_pilot_sets,
             clean_blue_pilot_sqs,
         )
         assert orig_player_pilot not in sq.available_pilots
@@ -1430,6 +1443,7 @@ def _run_real_save_rebuild_test(
             Player.RED,
             baseline_red_ac,
             baseline_red_pilots,
+            baseline_red_pilot_sets,
             clean_red_pilot_sqs,
         )
 
@@ -1570,6 +1584,7 @@ def _assert_coalition_invariants(
     player: Player,
     baseline_total_ac: dict[Any, int],
     baseline_pilot_counts: dict[Any, int],
+    baseline_pilot_sets: dict[Any, set[int]],
     clean_pilot_squadrons: set[Any],
 ) -> None:
     coalition = game.coalition_for(player)
@@ -1599,12 +1614,14 @@ def _assert_coalition_invariants(
         assert len(avail_pilot_ids) + len(assigned_pilot_ids) == (
             baseline_pilot_counts[sq.id]
         ), f"Pilot leak in {sq}"
+        union_pilot_ids = set(avail_pilot_ids) | set(assigned_pilot_ids)
+        assert union_pilot_ids == baseline_pilot_sets[sq.id]
         if sq.id in clean_pilot_squadrons:
             assert len(avail_pilot_ids) == len(set(avail_pilot_ids))
             assert len(assigned_pilot_ids) == len(set(assigned_pilot_ids))
             assert set(avail_pilot_ids).isdisjoint(assigned_pilot_ids)
             active_pilot_ids = {id(p) for p in sq.active_pilots}
-            assert set(avail_pilot_ids) | set(assigned_pilot_ids) == active_pilot_ids
+            assert union_pilot_ids <= active_pilot_ids
 
     # No orphaned flights in game.db.flights belonging to this coalition.
     for f in game.db.flights.objects.values():

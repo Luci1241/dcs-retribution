@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
-from lupa import LuaRuntime  # type: ignore[import-untyped]
+from lupa.lua51 import LuaRuntime
 
 from game.ato import FlightType
 from game.data.weapons import WeaponType
