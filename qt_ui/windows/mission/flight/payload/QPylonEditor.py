@@ -2,7 +2,7 @@ import logging
 import operator
 from typing import Optional
 
-from PySide6.QtCore import QPoint, QTimer, Qt
+from PySide6.QtCore import QPoint, QTimer, Qt, Signal
 from PySide6.QtGui import QAction, QIcon
 from PySide6.QtWidgets import (
     QHBoxLayout,
@@ -70,6 +70,8 @@ QPushButton:disabled {
 
 
 class QPylonEditor(QWidget):
+    pylon_changed = Signal()
+
     def __init__(
         self, game: Game, flight: Flight, flight_member: FlightMember, pylon: Pylon
     ) -> None:
@@ -164,6 +166,7 @@ class QPylonEditor(QWidget):
             logging.debug(f"Pylon {self.pylon.number} emptied")
         else:
             logging.debug(f"Pylon {self.pylon.number} changed to {weapon.name}")
+        self.pylon_changed.emit()
 
     def clear_pylon(self) -> None:
         """Clear any store on this pylon."""

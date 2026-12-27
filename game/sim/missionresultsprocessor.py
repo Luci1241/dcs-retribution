@@ -54,6 +54,22 @@ class MissionResultsProcessor:
                 self.commit_captures(debriefing, events)
             with logged_duration("record_carcasses"):
                 self.record_carcasses(debriefing)
+            with logged_duration("record_debriefing_history"):
+                self.record_debriefing_history(debriefing)
+
+    def record_debriefing_history(self, debriefing: Debriefing) -> None:
+        from game.debriefing_history import TurnDebriefRecord
+
+        record = TurnDebriefRecord.from_debriefing(debriefing)
+        history = getattr(self.game, "debriefing_history", None)
+        if history is None:
+            history = []
+            self.game.debriefing_history = history
+        for idx, existing in enumerate(history):
+            if getattr(existing, "turn", None) == record.turn:
+                history[idx] = record
+                return
+        history.append(record)
 
     def commit_air_losses(self, debriefing: Debriefing) -> None:
         for loss in debriefing.air_losses.losses:

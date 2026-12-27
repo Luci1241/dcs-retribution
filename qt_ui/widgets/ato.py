@@ -148,14 +148,14 @@ class QFlightList(QListView):
         try:
             clone = Flight.clone_flight(flight)
         except ValueError as ve:
-            QMessageBox.critical(
-                None,
-                "Can't clone flight!",
-                f"Insufficient aircraft to clone flight:\n\n{ve}",
+            QMessageBox.warning(
+                self,
+                "Can't clone flight",
+                f"Cannot clone flight:\n\n{ve}",
             )
             return
         self.package_model.add_flight(clone)
-        clone.flight_plan.layout = deepcopy(flight.flight_plan.layout)
+        self.package_model.update_tot()
         EventStream.put_nowait(GameUpdateEvents().new_flight(clone))
 
     def cancel_or_abort_flight(self, index: QModelIndex) -> None:
@@ -163,12 +163,24 @@ class QFlightList(QListView):
 
     def contextMenuEvent(self, event: QContextMenuEvent) -> None:
         index = self.indexAt(event.pos())
+        if not index.isValid():
+            return
 
         menu = QMenu("Menu")
 
         edit_action = QAction("Edit")
         edit_action.triggered.connect(lambda: self.edit_flight(index))
         menu.addAction(edit_action)
+
+        clone_action = QAction("Clone")
+        clone_reason = Flight.clone_block_reason(
+            self.package_model.flight_at_index(index)
+        )
+        clone_action.setEnabled(clone_reason is None)
+        if clone_reason is not None:
+            clone_action.setToolTip(clone_reason)
+        clone_action.triggered.connect(lambda: self.clone_flight(index))
+        menu.addAction(clone_action)
 
         delete_action = QAction(f"Delete")
         delete_action.triggered.connect(lambda: self.cancel_or_abort_flight(index))
@@ -439,15 +451,57 @@ class QPackageList(QListView):
         if not src_index.isValid():
             return
         package_model = self.ato_model.get_package_model(src_index)
-        try:
-            clone = Package.clone_package(package_model.package)
-        except ValueError as ve:
-            QMessageBox.critical(
-                None,
-                "Can't clone package!",
-                f"Insufficient aircraft to clone package:\n\n{ve}",
+        package = package_model.package
+        cloneable, skipped = Package.analyze_clone(package)
+        if not skipped:
+            try:
+                clone = Package.clone_package(package)
+            except ValueError as ve:
+                QMessageBox.warning(
+                    self,
+                    "Can't clone package",
+                    f"Cannot clone package:\n\n{ve}",
+                )
+                return
+        elif not cloneable:
+            QMessageBox.warning(
+                self,
+                "Can't clone package",
+                "Insufficient aircraft/pilots to clone package:\n\n"
+                + "\n".join(skipped),
             )
             return
+        elif Package._is_escort_only(cloneable):
+            QMessageBox.warning(
+                self,
+                "Can't clone package",
+                "Partial clone would leave only escort flights.\n\n"
+                + "\n".join(skipped),
+            )
+            return
+        else:
+            reply = QMessageBox.question(
+                self,
+                "Partial package clone",
+                f"Only {len(cloneable)} of {len(package.flights)} flight(s) can be "
+                "cloned due to available aircraft/pilots:\n\n"
+                + "\n".join(skipped)
+                + "\n\nClone the available flight(s) anyway?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if reply != QMessageBox.StandardButton.Yes:
+                return
+            try:
+                clone, _ = Package.clone_package_partial(package)
+            except ValueError as ve:
+                QMessageBox.warning(
+                    self,
+                    "Can't clone package",
+                    f"Cannot clone package:\n\n{ve}",
+                )
+                return
+
         self.ato_model.add_package(clone)
         events = GameUpdateEvents()
         for f in clone.flights:
@@ -485,6 +539,10 @@ class QPackageList(QListView):
         edit_action = QAction("Edit")
         edit_action.triggered.connect(lambda: self.edit_package(index))
         menu.addAction(edit_action)
+
+        clone_action = QAction("Clone")
+        clone_action.triggered.connect(lambda: self.clone_package(index))
+        menu.addAction(clone_action)
 
         delete_action = QAction(f"Delete")
         delete_action.triggered.connect(lambda: self.delete_package(index))

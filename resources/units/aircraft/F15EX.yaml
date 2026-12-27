@@ -5,6 +5,12 @@ origin: USA
 price: 30
 role: Air-Superiority Fighter
 max_range: 450
+fuel:
+  taxi: 150
+  climb_ppm: 38
+  cruise_ppm: 12.5
+  combat_ppm: 16
+  min_safe: 2000
 has_built_in_ecm: true
 variants:
   F-15EX: {}

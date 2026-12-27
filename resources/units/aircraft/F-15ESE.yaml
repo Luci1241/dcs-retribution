@@ -9,6 +9,12 @@ origin: USA
 price: 24
 role: Multirole Strike Fighter
 max_range: 300
+fuel:
+  taxi: 150
+  climb_ppm: 40
+  cruise_ppm: 14
+  combat_ppm: 18
+  min_safe: 2000
 use_f15e_waypoint_names: true
 variants:
   F-15E Strike Eagle (Suite 4+): {}

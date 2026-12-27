@@ -33,6 +33,7 @@ if TYPE_CHECKING:
 
 class QLoadoutEditor(QGroupBox):
     saved = Signal(str)
+    loadout_modified = Signal()
 
     def __init__(self, flight: Flight, flight_member: FlightMember, game: Game) -> None:
         super().__init__("Use custom loadout")
@@ -56,7 +57,9 @@ class QLoadoutEditor(QGroupBox):
                 QSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
             )
             layout.addWidget(label, i, 0)
-            layout.addWidget(QPylonEditor(game, flight, flight_member, pylon), i, 1)
+            editor = QPylonEditor(game, flight, flight_member, pylon)
+            editor.pylon_changed.connect(self.loadout_modified)
+            layout.addWidget(editor, i, 1)
 
         scroll = QScrollArea(self)
         scroll.setWidgetResizable(True)
@@ -202,12 +205,14 @@ class QLoadoutEditor(QGroupBox):
     def _clear_all_pylons(self) -> None:
         for pylon_editor in self.iter_pylon_editors():
             pylon_editor.clear_pylon()
+        self.loadout_modified.emit()
 
     def reset_pylons(self) -> None:
         self.flight_member.use_custom_loadout = self.isChecked()
         if not self.isChecked():
             for pylon_editor in self.iter_pylon_editors():
                 pylon_editor.set_from(self.flight_member.loadout)
+        self.loadout_modified.emit()
 
 
 @dataclass

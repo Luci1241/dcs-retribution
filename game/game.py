@@ -183,6 +183,7 @@ class Game:
         }
         self.pretense_air_groups: dict[str, Flight] = {}
         self.pretense_carrier_zones: List[str] = []
+        self.debriefing_history: list[Any] = []
 
         self.on_load(game_still_initializing=True)
 
@@ -197,6 +198,8 @@ class Game:
             self.laser_code_registry = LaserCodeRegistry()
             for front_line in self.theater.conflicts():
                 front_line.laser_code = self.laser_code_registry.alloc_laser_code()
+        if not hasattr(self, "debriefing_history"):
+            self.debriefing_history = []
         # Regenerate any state that was not persisted.
         self.on_load()
 

@@ -234,15 +234,121 @@ class Package(RadioFrequencyContainer):
         raise RuntimeError("Could not find any airfield assigned to this package")
 
     @staticmethod
-    def clone_package(package: Package) -> Package:
-        clone = Package(package.target, package._db, package.auto_asap)
+    def analyze_clone(package: Package) -> tuple[list[Flight], list[str]]:
+        """Check aggregate squadron airframe/pilot availability for cloning.
+
+        Returns ``(cloneable_flights, skipped_reasons)`` while respecting shared
+        squadrons across multiple flights in the same package.
+        """
+        cloneable: list[Flight] = []
+        skipped: list[str] = []
+        aircraft_used: Dict[object, int] = defaultdict(int)
+        pilots_used: Dict[object, int] = defaultdict(int)
+
+        for flight in package.flights:
+            squadron = flight.squadron
+            if flight.departure.captured != flight.coalition.player:
+                skipped.append(
+                    f"{flight}: departure base {flight.departure.name} is no longer friendly."
+                )
+                continue
+            if not flight.departure.can_operate(flight.unit_type):
+                skipped.append(
+                    f"{flight}: {flight.departure.name} cannot operate "
+                    f"{flight.unit_type.display_name}."
+                )
+                continue
+            if flight.cargo is not None:
+                skipped.append(
+                    f"{flight}: transport flights with cargo cannot be cloned."
+                )
+                continue
+
+            needed_ac = aircraft_used[squadron] + flight.count
+            if squadron.untasked_aircraft < needed_ac:
+                avail = max(0, squadron.untasked_aircraft - aircraft_used[squadron])
+                skipped.append(
+                    f"{flight}: {squadron.name} needs {flight.count} spare aircraft "
+                    f"(only {avail} remaining for this clone)."
+                )
+                continue
+
+            needed_pilots = pilots_used[squadron] + flight.count
+            if (
+                squadron.pilot_limits_enabled
+                and squadron.number_of_available_pilots < needed_pilots
+            ):
+                avail_p = max(
+                    0, squadron.number_of_available_pilots - pilots_used[squadron]
+                )
+                skipped.append(
+                    f"{flight}: {squadron.name} needs {flight.count} available pilot(s) "
+                    f"(only {avail_p} remaining for this clone)."
+                )
+                continue
+
+            aircraft_used[squadron] = needed_ac
+            pilots_used[squadron] = needed_pilots
+            cloneable.append(flight)
+
+        return cloneable, skipped
+
+    @staticmethod
+    def _is_escort_only(flights: list[Flight]) -> bool:
+        return bool(flights) and all(
+            f.flight_type in {FlightType.ESCORT, FlightType.SEAD_ESCORT}
+            for f in flights
+        )
+
+    @staticmethod
+    def _build_cloned_package(package: Package, flights: list[Flight]) -> Package:
+        custom_name = f"{package.custom_name} (Copy)" if package.custom_name else None
+        clone = Package(
+            package.target,
+            package._db,
+            auto_asap=package.auto_asap,
+            custom_name=custom_name,
+        )
         clone.time_over_target = deepcopy(package.time_over_target)
-        for f in package.flights:
-            cf = Flight.clone_flight(f)
-            cf.flight_plan.layout = deepcopy(f.flight_plan.layout)
-            cf.package = clone
-            clone.add_flight(cf)
+        clone.waypoints = deepcopy(package.waypoints)
+        added: list[Flight] = []
+        try:
+            for f in flights:
+                cf = Flight.clone_flight(f, target_package=clone)
+                try:
+                    clone.add_flight(cf)
+                except Exception:
+                    cf.return_pilots_and_aircraft()
+                    raise
+                added.append(cf)
+        except Exception:
+            for cf in list(added):
+                clone.remove_flight(cf)
+            raise
         return clone
+
+    @staticmethod
+    def clone_package(package: Package) -> Package:
+        cloneable, skipped = Package.analyze_clone(package)
+        if skipped:
+            raise ValueError("\n".join(skipped))
+        return Package._build_cloned_package(package, cloneable)
+
+    @staticmethod
+    def clone_package_partial(package: Package) -> tuple[Package, list[str]]:
+        cloneable, skipped = Package.analyze_clone(package)
+        if not cloneable:
+            raise ValueError(
+                "\n".join(skipped)
+                if skipped
+                else "No flights available to clone in this package."
+            )
+        if Package._is_escort_only(cloneable):
+            raise ValueError(
+                "Partial clone would leave only escort flights.\n\n"
+                + "\n".join(skipped)
+            )
+        return Package._build_cloned_package(package, cloneable), skipped
 
     def all_flights_waiting_for_start(self) -> bool:
         """Returns True if all flights in the package are waiting for start."""
