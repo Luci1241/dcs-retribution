@@ -45,6 +45,11 @@ env.info("--------- SoundToGroupOnly=" .. tostring(SoundToGroupOnly) ..
     " | BallisticLaunchSounds=" .. tostring(BallisticLaunchSounds) ..
     " | Debug=" .. tostring(SoundDebug))
 
+if not (BASE and UTILS and EVENTHANDLER and EVENTS and USERSOUND and GROUP and UNIT and CLIENT and TIMER) then
+    env.info("-----DCSRetribution|MOOSE Soundhandler plugin - MOOSE framework unavailable, skipping setup -----")
+    return
+end
+
 if SoundDebug then
     trigger.action.outText("---SOUND DEBUG IS ON!---", 10)
     trigger.action.outText("Soundhandler " .. (SoundHandler and "ON" or "OFF"), 10)
@@ -92,9 +97,9 @@ Sounds.Guns_Incoming           = { "Guns_Break_Right", "Guns_Break_Left" }
 Sounds.Decoy_Table             = { "A2G_Duck1" }
 Sounds.CruiseMissile_Table     = { "A2G_Greyhound1" }
 Sounds.Vampires_Table          = { "A2G_Vampires1" } -- anti-ship call
-Sounds.Tomahawk_Table          = { "S2G_Tomahawk1" }
+Sounds.Tomahawk_Table          = { "Tomahawk Out" }
 Sounds.Friendly_Fire_Table     = { "FriendlyFire1", "FriendlyFire2" }
-Sounds.Friendly_SAM_Table      = { "BirdsAway" }
+Sounds.Friendly_SAM_Table      = {}
 
 if SoundDebug then
     for _, tbl in pairs(Sounds) do
@@ -115,10 +120,14 @@ local function Opposing(side)
     return side
 end
 
-local function ChooseRandom(t) return t[math.random(1, #t)] end
+local function ChooseRandom(t)
+    if type(t) ~= "table" or #t == 0 then return nil end
+    return t[math.random(1, #t)]
+end
 
 -- === DROP-IN: NewSound (no filesystem check; works with mission-embedded sounds) ===
 local function NewSound(nameNoExt)
+    if type(nameNoExt) ~= "string" or nameNoExt == "" then return nil end
     local full = SoundFilePath .. nameNoExt .. ".ogg"
     if SoundDebug then env.info("[SND] NewSound: " .. tostring(full)) end
     return USERSOUND:New(full)
@@ -141,9 +150,16 @@ local function PlayToGroupOrCoalition(soundObj, groupObj, coalitionSide)
 
     -- Preferred path: play to group when toggled and group exists
     if SoundToGroupOnly and canonGroup then
+        local dcs = canonGroup.GetDCSObject and canonGroup:GetDCSObject() or nil
+        if not (dcs and (not dcs.isExist or dcs:isExist())) then
+            if SoundDebug then
+                env.info(string.format("[SND] Play aborted: group '%s' has no live DCS object",
+                    tostring(canonGroup:GetName())))
+            end
+            return
+        end
         if SoundDebug then
-            local dcs = canonGroup.GetDCSObject and canonGroup:GetDCSObject() or nil
-            local gid = dcs and dcs:getID() or "?"
+            local gid = dcs:getID() or "?"
             env.info(string.format("[SND] ToGroup '%s' (id=%s)", tostring(canonGroup:GetName()), tostring(gid)))
         end
         soundObj:ToGroup(canonGroup)
@@ -217,8 +233,8 @@ function EventHandler:OnEventKill(EventData)
     if EventData.TgtCategory == 0 and EventData.TgtUnitName then
         local tgtClient = CLIENT:FindByName(EventData.TgtUnitName, nil, true)
         if tgtClient then
-            local s = ChooseRandom(Sounds.FriendlyLosses)
-            NewSound(s):ToCoalition(tgtSide)
+            local snd = NewSound(ChooseRandom(Sounds.FriendlyLosses))
+            if snd and tgtSide then snd:ToCoalition(tgtSide) end
         end
     end
 
@@ -244,8 +260,9 @@ function EventHandler:OnEventDead(EventData)
 
     -- STATIC DEAD: play to the OPPOSING coalition (keeps the “good hit” vibe)
     if EventData.IniObjectCategory == 3 then
-        local s = ChooseRandom(Sounds.Ground_Unit_Sound_Table)
-        NewSound(s):ToCoalition(Opposing(EventData.IniCoalition))
+        local snd = NewSound(ChooseRandom(Sounds.Ground_Unit_Sound_Table))
+        local opp = Opposing(EventData.IniCoalition)
+        if snd and opp then snd:ToCoalition(opp) end
     end
 end
 
@@ -280,7 +297,10 @@ function EventHandler:OnEventShot(EventData)
     local missileCat   = WeaponDesc.missileCategory
 
     local brevity      = "none"
-    local function pick(tbl) brevity = ChooseRandom(tbl) end
+    local function pick(tbl)
+        local choice = ChooseRandom(tbl)
+        if choice then brevity = choice end
+    end
 
     local shooterGroup = iniGroupName ~= "" and GROUP:FindByName(iniGroupName) or nil
 
@@ -335,27 +355,40 @@ function EventHandler:OnEventShot(EventData)
 
     -- Incoming missile cue to target group
     if tgtGroup and category == 1 then
-        local inc = ChooseRandom(Sounds.Incoming_Missile_Table)
-        local incsnd = NewSound(inc)
-        local function DelayedIncoming() if tgtGroup then incsnd:ToGroup(tgtGroup) end end
-        TIMER:New(DelayedIncoming):Start(math.random(MinimumDelaySeconds, MaximumDelaySeconds))
+        local incsnd = NewSound(ChooseRandom(Sounds.Incoming_Missile_Table))
+        if incsnd then
+            local function DelayedIncoming()
+                local dcs = tgtGroup and tgtGroup.GetDCSObject and tgtGroup:GetDCSObject()
+                if SoundHandler and dcs and (not dcs.isExist or dcs:isExist()) then
+                    incsnd:ToGroup(tgtGroup)
+                end
+            end
+            TIMER:New(DelayedIncoming):Start(math.random(MinimumDelaySeconds, MaximumDelaySeconds))
+        end
     end
 
     -- Hostile SAM at target → SAM call to TARGET group
     if tgtGroup and shooterGroup and ((shooterGroup.IsSAM and shooterGroup:IsSAM()) or (ShipSamSounds and shooterGroup.IsShip and shooterGroup:IsShip())) and category == 1 then
         if not string.find(_weapon, "SA48N6", 1, true) and not string.find(_weapon, "SCUD_RAKETA", 1, true) then
-            local sams = ChooseRandom(Sounds.SamSoundTable)
-            local samsnd = NewSound(sams)
-            local function DelayedSAMS() if tgtGroup then samsnd:ToGroup(tgtGroup) end end
-            TIMER:New(DelayedSAMS):Start(math.random(MinimumDelaySeconds, MaximumDelaySeconds))
+            local samsnd = NewSound(ChooseRandom(Sounds.SamSoundTable))
+            if samsnd then
+                local function DelayedSAMS()
+                    local dcs = tgtGroup and tgtGroup.GetDCSObject and tgtGroup:GetDCSObject()
+                    if SoundHandler and dcs and (not dcs.isExist or dcs:isExist()) then
+                        samsnd:ToGroup(tgtGroup)
+                    end
+                end
+                TIMER:New(DelayedSAMS):Start(math.random(MinimumDelaySeconds, MaximumDelaySeconds))
+            end
         end
     end
 
 
     -- Ballistic missile (SCUD) → opposing coalition
     if BallisticLaunchSounds and string.find(_weapon, "SCUD_RAKETA", 1, true) then
-        local b = ChooseRandom(Sounds.Ballistic)
-        NewSound(b):ToCoalition(Opposing(iniSide))
+        local bsnd = NewSound(ChooseRandom(Sounds.Ballistic))
+        local opp = Opposing(iniSide)
+        if bsnd and opp then bsnd:ToCoalition(opp) end
     end
 
     -- Deliver shooter feedback if selected
@@ -430,6 +463,7 @@ local function FindUnitWithLog(dcsUnit, tag)
 end
 
 function ShootingEventHandler:OnEventShootingStart(EventData)
+    if not SoundHandler then return end
     env.info(string.format("[GUN] ShootingStart fired t=%.2f ini=%s tgt=%s",
         tonumber(EventData.time or -1),
         tostring(EventData.IniUnitName or EventData.IniDCSUnitName or "?"),
@@ -568,7 +602,9 @@ function ShootingEventHandler:OnEventShootingStart(EventData)
         local dcs = tgtGroupCanon:GetDCSObject()
         local gid = dcs and dcs:getID() or "?"
         DBG("INCOMING: sending to GroupID=" .. tostring(gid))
-        trigger.action.outTextForGroup(gid, "DEBUG: incoming sound " .. tostring(s), 2)
+        if SoundDebug and type(gid) == "number" then
+            trigger.action.outTextForGroup(gid, "DEBUG: incoming sound " .. tostring(s), 2)
+        end
     end
 
     PlayToGroupOrCoalition(snd, tgtGroupCanon, nil)
@@ -579,10 +615,59 @@ if SoundDebug then BASE:I("-----GUN SHOOTING SOUNDS SET (with debug)-----") end
 ------------------------------------------------------------------------
 -- MOOSE CLIENT MENU INTEGRATION (Soundhandler under "Moose Functions")
 ------------------------------------------------------------------------
-assert(EnsureMooseClientFolder, "Load MooseClientMenuRoot.lua before Plugin_Soundhandler.lua")
+MooseClientMenus = MooseClientMenus or {}
+MooseClientMenus.bySide = MooseClientMenus.bySide or {}
+
+local function _sideNameFromNum(sideNum)
+    if sideNum == coalition.side.BLUE then return "blue" end
+    if sideNum == coalition.side.RED then return "red" end
+    return "neutral"
+end
+
+local function EnsureClientRootMenu(sideNum)
+    if not (SET_CLIENT and CLIENTMENUMANAGER and TIMER) then
+        env.info("[Soundhandler/ClientMenus] MOOSE CLIENTMENUMANAGER unavailable; skipping menu setup")
+        return nil
+    end
+
+    local sideName = _sideNameFromNum(sideNum)
+    local reg      = MooseClientMenus.bySide[sideName]
+    if reg and reg.manager and reg.root and reg.root.IsDestroyed ~= true then
+        reg.folders = reg.folders or {}
+        reg.built = reg.built or {}
+        return reg
+    end
+
+    local clientSet                   = SET_CLIENT:New():FilterCoalitions(sideName):FilterStart()
+    local mgr                         = CLIENTMENUMANAGER:New(clientSet, "Moose Functions", sideNum)
+    local root                        = mgr:NewEntry("Moose Functions")
+
+    reg                               = { manager = mgr, root = root, folders = {}, built = {} }
+    MooseClientMenus.bySide[sideName] = reg
+
+    TIMER:New(function()
+        if SoundDebug then BASE:I(("[Soundhandler/ClientMenus] Init for side=%s"):format(sideName)) end
+        mgr:Propagate()
+        mgr:InitAutoPropagation()
+    end):Start(1)
+
+    return reg
+end
 
 local function EnsureClientFolder(sideNum, folderName)
-    return EnsureMooseClientFolder(sideNum, folderName)
+    if type(EnsureMooseClientFolder) == "function" then
+        return EnsureMooseClientFolder(sideNum, folderName)
+    end
+    local reg = EnsureClientRootMenu(sideNum)
+    if not reg then return nil, nil, nil end
+    reg.folders = reg.folders or {}
+    local folder = reg.folders[folderName]
+    if (not folder) or folder.IsDestroyed == true then
+        folder = reg.manager:NewEntry(folderName, reg.root)
+        reg.folders[folderName] = folder
+        if SoundDebug then BASE:I(("[Soundhandler/ClientMenus] Created folder '%s'"):format(folderName)) end
+    end
+    return folder, reg.manager, reg
 end
 
 -----------------------------------------------------------------
@@ -607,6 +692,10 @@ end
 
 local function BuildSoundhandlerMenus(sideNum)
     local root, mgr, reg = EnsureClientFolder(sideNum, "Soundhandler")
+    if not (root and mgr and reg) then
+        return nil
+    end
+    reg.built = reg.built or {}
     if reg.built["Soundhandler"] then
         if SoundDebug then BASE:I("[Soundhandler/ClientMenus] Already built for this side, skipping") end
         return mgr
