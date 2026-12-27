@@ -4,6 +4,8 @@ import { PropsWithChildren } from "react";
 
 const mockPolyline = jest.fn();
 const mockLayerGroup = jest.fn();
+const mockMarker = jest.fn();
+let mockMapZoom = 8;
 jest.mock("react-leaflet", () => ({
   LayerGroup: (props: PropsWithChildren<any>) => {
     mockLayerGroup(props);
@@ -11,7 +13,17 @@ jest.mock("react-leaflet", () => ({
   },
   Polyline: (props: any) => {
     mockPolyline(props);
+    return null;
   },
+  Marker: (props: any) => {
+    mockMarker(props);
+    return null;
+  },
+  useMap: () => ({
+    getZoom: () => mockMapZoom,
+    latLngToContainerPoint: (p: any) => ({ x: p.lng * 100, y: p.lat * 100 }),
+  }),
+  useMapEvent: jest.fn(),
 }));
 
 // The waypoints in test data below should all use `should_make: false`. Markers
@@ -405,5 +417,94 @@ describe("FlightPlansLayer", () => {
     renderWithProviders(<FlightPlansLayer blue={true} />);
     expect(mockPolyline).not.toHaveBeenCalled();
     expect(mockLayerGroup).toBeCalledTimes(1);
+  });
+
+  it("renders midpoint leg labels only for the selected flight at zoom >= 9", () => {
+    mockMarker.mockClear();
+    const state = {
+      flights: {
+        flights: {
+          sel: {
+            id: "sel",
+            blue: true,
+            sidc: "",
+            waypoints: [
+              {
+                name: "TAKEOFF",
+                position: { lat: 25, lng: 55 },
+                altitude_ft: 0,
+                altitude_reference: "RADIO",
+                is_movable: false,
+                should_mark: false,
+                include_in_path: true,
+                timing: "",
+              },
+              {
+                name: "NAV1",
+                position: { lat: 26, lng: 55 },
+                altitude_ft: 20000,
+                altitude_reference: "MSL",
+                is_movable: true,
+                should_mark: false,
+                include_in_path: true,
+                timing: "",
+                leg_distance_nm: 60.0,
+                leg_bearing_deg: 0,
+              },
+            ],
+          },
+          other: {
+            id: "other",
+            blue: true,
+            sidc: "",
+            waypoints: [
+              {
+                name: "TAKEOFF",
+                position: { lat: 25, lng: 56 },
+                altitude_ft: 0,
+                altitude_reference: "RADIO",
+                is_movable: false,
+                should_mark: false,
+                include_in_path: true,
+                timing: "",
+              },
+              {
+                name: "NAV1",
+                position: { lat: 26, lng: 56 },
+                altitude_ft: 20000,
+                altitude_reference: "MSL",
+                is_movable: true,
+                should_mark: false,
+                include_in_path: true,
+                timing: "",
+                leg_distance_nm: 60.0,
+                leg_bearing_deg: 0,
+              },
+            ],
+          },
+        },
+        selected: "sel",
+      },
+    };
+
+    mockMapZoom = 8;
+    const { unmount } = renderWithProviders(<FlightPlansLayer blue={true} />, {
+      preloadedState: state,
+    });
+    expect(mockMarker).not.toHaveBeenCalled();
+    unmount();
+
+    mockMapZoom = 9;
+    renderWithProviders(<FlightPlansLayer blue={true} />, {
+      preloadedState: state,
+    });
+    // Exactly one leg label (for the selected flight's single leg)
+    expect(mockMarker).toHaveBeenCalledTimes(1);
+    expect(mockMarker).toHaveBeenCalledWith(
+      expect.objectContaining({
+        interactive: false,
+        position: { lat: 25.5, lng: 55 },
+      })
+    );
   });
 });

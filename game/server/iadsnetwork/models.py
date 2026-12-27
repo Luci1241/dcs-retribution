@@ -17,6 +17,10 @@ class IadsConnectionJs(BaseModel):
     active: bool
     blue: bool
     is_power: bool
+    node_name: str | None = None
+    connected_name: str | None = None
+    node_role: str | None = None
+    connected_role: str | None = None
 
     class Config:
         title = "IadsConnection"
@@ -61,6 +65,10 @@ class IadsConnectionJs(BaseModel):
                     blue=blue,
                     is_power="power"
                     in [tgo.category, connection.ground_object.category],
+                    node_name=tgo.name,
+                    connected_name=connection.ground_object.name,
+                    node_role=network_node.group.iads_role.value,
+                    connected_role=connection.iads_role.value,
                 )
             )
         return iads_connections

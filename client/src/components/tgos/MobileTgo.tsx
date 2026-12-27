@@ -1,20 +1,20 @@
 import { Tgo as TgoModel } from "../../api/liberationApi";
 import backend from "../../api/backend";
 import {
-  useClearTgoDestinationMutation,
-  useOpenNewTgoPackageDialogMutation,
   useOpenTgoInfoDialogMutation,
   useSetTgoDestinationMutation,
 } from "../../api/liberationApi";
 import {
+  openContextMenu,
   selectHighlightEmitters,
   selectHoveredEmitter,
+  selectHoveredIadsConnection,
   setHoveredEmitter,
 } from "../../api/mapSlice";
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import { MovementPath, MovementPathHandle } from "../controlpoints/MovementPath";
 import { TgoTooltip, TgoTooltipContent, iconForTgo } from "./shared";
-import { LatLng, Marker as LMarker, LatLngLiteral } from "leaflet";
+import L, { LatLng, Marker as LMarker, LatLngLiteral } from "leaflet";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ReactDOMServer from "react-dom/server";
 import { Marker, Tooltip } from "react-leaflet";
@@ -107,24 +107,22 @@ function PrimaryMarker(props: PrimaryMarkerProps) {
     setHasDestination(true);
   }, []);
 
-  const resetDestination = useCallback(() => {
-    setPosition(props.tgo.position);
-    setHasDestination(false);
-  }, [props]);
-
   const [putDestination, { isLoading }] = useSetTgoDestinationMutation();
-  const [cancelTravel] = useClearTgoDestinationMutation();
 
   const [openInfoDialog] = useOpenTgoInfoDialogMutation();
-  const [openNewPackageDialog] = useOpenNewTgoPackageDialogMutation();
   const dispatch = useAppDispatch();
-  // Raised above other icons while this emitter (or its ring) is hovered,
-  // matching the static TGO marker's behavior (#750).
-  const raised = useAppSelector(
-    (state) =>
-      selectHighlightEmitters(state) &&
-      selectHoveredEmitter(state) === props.tgo.id
-  );
+  // Raised above other icons while this emitter (or its ring / IADS link) is hovered.
+  const raised = useAppSelector((state) => {
+    if (!selectHighlightEmitters(state)) {
+      return false;
+    }
+    const conn = selectHoveredIadsConnection(state);
+    return (
+      selectHoveredEmitter(state) === props.tgo.id ||
+      conn?.node === props.tgo.id ||
+      conn?.connected === props.tgo.id
+    );
+  });
 
   // Set the tooltip content imperatively against the empty <Tooltip/> rendered
   // below.  Rendering React children inside the Tooltip crashes on the
@@ -166,14 +164,24 @@ function PrimaryMarker(props: PrimaryMarkerProps) {
               openInfoDialog({ tgoId: props.tgo.id });
             }
           },
-          contextmenu: () => {
-            if (props.tgo.destination) {
-              cancelTravel({ tgoId: props.tgo.id }).then(() => {
-                resetDestination();
-              });
-            } else {
-              openNewPackageDialog({ tgoId: props.tgo.id });
-            }
+          contextmenu: (e) => {
+            e.originalEvent.preventDefault();
+            e.originalEvent.stopPropagation();
+            L.DomEvent.stop(e);
+            dispatch(
+              openContextMenu({
+                screenX: e.containerPoint.x,
+                screenY: e.containerPoint.y,
+                target: {
+                  kind: "tgo",
+                  id: props.tgo.id,
+                  name: props.tgo.name,
+                  subtitle: props.tgo.task?.[0] || props.tgo.category,
+                  position: props.tgo.destination ?? props.tgo.position,
+                  canCancelTravel: Boolean(props.tgo.destination),
+                },
+              })
+            );
           },
           mouseover: () =>
             dispatch(setHoveredEmitter({ id: props.tgo.id, source: "emitter" })),
@@ -245,12 +253,17 @@ function SecondaryMarker(props: SecondaryMarkerProps) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const icon = useMemo(() => iconForTgo(props.tgo), [props.tgo.sidc]);
   const [openInfoDialog] = useOpenTgoInfoDialogMutation();
-  const [openNewPackageDialog] = useOpenNewTgoPackageDialogMutation();
-  const raised = useAppSelector(
-    (state) =>
-      selectHighlightEmitters(state) &&
-      selectHoveredEmitter(state) === props.tgo.id
-  );
+  const raised = useAppSelector((state) => {
+    if (!selectHighlightEmitters(state)) {
+      return false;
+    }
+    const conn = selectHoveredIadsConnection(state);
+    return (
+      selectHoveredEmitter(state) === props.tgo.id ||
+      conn?.node === props.tgo.id ||
+      conn?.connected === props.tgo.id
+    );
+  });
 
   if (!props.destination) {
     return <></>;
@@ -265,8 +278,24 @@ function SecondaryMarker(props: SecondaryMarkerProps) {
         click: () => {
           openInfoDialog({ tgoId: props.tgo.id });
         },
-        contextmenu: () => {
-          openNewPackageDialog({ tgoId: props.tgo.id });
+        contextmenu: (e) => {
+          e.originalEvent.preventDefault();
+          e.originalEvent.stopPropagation();
+          L.DomEvent.stop(e);
+          dispatch(
+            openContextMenu({
+              screenX: e.containerPoint.x,
+              screenY: e.containerPoint.y,
+              target: {
+                kind: "tgo",
+                id: props.tgo.id,
+                name: props.tgo.name,
+                subtitle: props.tgo.task?.[0] || props.tgo.category,
+                position: props.tgo.position,
+                canCancelTravel: false,
+              },
+            })
+          );
         },
         mouseover: () =>
           dispatch(setHoveredEmitter({ id: props.tgo.id, source: "emitter" })),

@@ -39,11 +39,15 @@ class QtCallbacks:
         show_tgo_info: Callable[[TheaterGroundObject], None],
         show_control_point_info: Callable[[ControlPoint], None],
         select_flight: Callable[[Flight], None],
+        edit_flight: Callable[[Flight], None] | None = None,
+        edit_package: Callable[[Flight], None] | None = None,
     ) -> None:
         self.create_new_package = create_new_package
         self.show_tgo_info = show_tgo_info
         self.show_control_point_info = show_control_point_info
         self.select_flight = select_flight
+        self.edit_flight = edit_flight
+        self.edit_package = edit_package
 
 
 class QtContext:

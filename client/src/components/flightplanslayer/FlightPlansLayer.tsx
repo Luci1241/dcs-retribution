@@ -6,6 +6,7 @@ import { LayerGroup } from "react-leaflet";
 interface FlightPlansLayerProps {
   blue?: boolean;
   selectedOnly?: true;
+  frontLinesVisible?: boolean;
 }
 
 function SelectedFlightPlan(props: FlightPlansLayerProps) {
@@ -20,6 +21,7 @@ function SelectedFlightPlan(props: FlightPlansLayerProps) {
       flight={flight}
       selected={true}
       highlight={!props.selectedOnly}
+      frontLinesVisible={props.frontLinesVisible}
     />
   );
 }
@@ -38,7 +40,12 @@ function UnselectedFlightPlans(props: FlightPlansLayerProps) {
         .filter((flight) => flight.id !== selectedId && props.blue === flight.blue)
         .map((flight) => {
           return (
-            <FlightPlan key={flight.id} flight={flight} selected={false} />
+            <FlightPlan
+              key={flight.id}
+              flight={flight}
+              selected={false}
+              frontLinesVisible={props.frontLinesVisible}
+            />
           );
         })}
     </>

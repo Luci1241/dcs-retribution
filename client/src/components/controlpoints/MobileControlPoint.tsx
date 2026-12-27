@@ -1,15 +1,14 @@
 import { ControlPoint } from "../../api/_liberationApi";
 import backend from "../../api/backend";
-import {
-  useClearControlPointDestinationMutation,
-  useSetControlPointDestinationMutation,
-} from "../../api/liberationApi";
+import { useSetControlPointDestinationMutation } from "../../api/liberationApi";
+import { openContextMenu } from "../../api/mapSlice";
+import { useAppDispatch } from "../../app/hooks";
 import { makeLocationMarkerEventHandlers } from "./EventHandlers";
 import { iconForControlPoint } from "./Icons";
 import LocationTooltipText from "./LocationTooltipText";
 import { MovementPath, MovementPathHandle } from "./MovementPath";
 import { StaticControlPoint } from "./StaticControlPoint";
-import { LatLng, Marker as LMarker, LatLngLiteral } from "leaflet";
+import L, { LatLng, Marker as LMarker, LatLngLiteral } from "leaflet";
 import { useCallback, useEffect, useRef, useState } from "react";
 import ReactDOMServer from "react-dom/server";
 import { Marker, Tooltip } from "react-leaflet";
@@ -84,14 +83,9 @@ function PrimaryMarker(props: PrimaryMarkerProps) {
     setHasDestination(true);
   }, []);
 
-  const resetDestination = useCallback(() => {
-    setPosition(props.controlPoint.position);
-    setHasDestination(false);
-  }, [props]);
-
+  const dispatch = useAppDispatch();
   const [putDestination, { isLoading }] =
     useSetControlPointDestinationMutation();
-  const [cancelTravel] = useClearControlPointDestinationMutation();
 
   useEffect(() => {
     markerRef.current?.setTooltipContent(
@@ -134,14 +128,28 @@ function PrimaryMarker(props: PrimaryMarkerProps) {
               locationClickHandlers.click();
             }
           },
-          contextmenu: () => {
-            if (props.controlPoint.destination) {
-              cancelTravel({ cpId: props.controlPoint.id }).then(() => {
-                resetDestination();
-              });
-            } else {
-              locationClickHandlers.contextmenu();
-            }
+          contextmenu: (e) => {
+            e.originalEvent.preventDefault();
+            e.originalEvent.stopPropagation();
+            L.DomEvent.stop(e);
+            dispatch(
+              openContextMenu({
+                screenX: e.containerPoint.x,
+                screenY: e.containerPoint.y,
+                target: {
+                  kind: "control-point",
+                  id: props.controlPoint.id,
+                  name: props.controlPoint.name,
+                  subtitle: props.controlPoint.blue
+                    ? "Allied Mobile Base"
+                    : "Enemy Mobile Base",
+                  position:
+                    props.controlPoint.destination ??
+                    props.controlPoint.position,
+                  canCancelTravel: Boolean(props.controlPoint.destination),
+                },
+              })
+            );
           },
           drag: (event) => {
             const destination = event.target.getLatLng();
