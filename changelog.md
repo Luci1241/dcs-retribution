@@ -65,6 +65,7 @@
 * **[Campaign]** New campaign: Germany - Northern Shield 1988 (Cold War Germany map), by RetLab, built on Starfire's Crossing the Rubicon, SAM sites from Carsten's Cold War Germany Framework and S3ntry's Germany CW Template, drawn as FIXED sites
 
 ## Fixes
+* **[Plugins]** Update bundled **Skynet-IADS** (`Luci1241-3.2.0-retribution`) database to add all 12 `CH_`-prefixed CurrentHill USA Patriot unit IDs (`CH_MIM104_LTAMDS`, `CH_MIM104_ANMPQ65`, `CH_MIM104_ANMPQ65A`, `CH_MIM104_ECS`, `CH_MIM104_EPP`, `CH_MIM104_M903_PAC2`, `CH_MIM104_M903_PAC3`, and `*_HEMTT` variants) unified with `CH_MIM104_*_KAT1` (so stationary, HEMTT, KAT1, and mixed mobile Patriot batteries and their linked point defenses are accepted), plus `P14_SR` (Tall King) and relocated `'EWR P-37 BAR LOCK'` inside `samTypesDB['S-200']['searchRadar']` so Tall King SA-5 sites are no longer rejected by Skynet.
 * **[Mission Generation]** A payload with an empty pylon was thrown away whole and the aircraft was planned carrying nothing at all: the Tornado IDS strike fit leaves four stations free, so a Tornado sent on a strike flew with no bombs.
 * **[Campaign AI]** OPFOR's outstanding aircraft and ground unit orders were only refunded on a turn re-plan when the player's "Automate aircraft reinforcements" setting was on; they are now always refunded, as intended.
 * **[Modding]** The CurrentHill ZTQ-15 and PGL-625 had copied the names of the ZTZ-99A2 and the LD-3000 C-RAM, so a faction listing either could field the wrong vehicle. Both now use their own names.
