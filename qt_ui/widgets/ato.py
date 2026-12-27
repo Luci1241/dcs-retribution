@@ -906,28 +906,56 @@ class QPackagePanel(QGroupBox):
         with pause_ctx:
             saved_dests: list[tuple] = []
             try:
-                for p in targets:
-                    if not p.flights or not all(
+                pure_ferry_pkgs = [
+                    p
+                    for p in targets
+                    if p.flights
+                    and all(
                         f.flight_type is FlightType.FERRY and f.state.cancelable
                         for f in p.flights
-                    ):
-                        continue
+                    )
+                ]
+                pure_ferry_sq_set = {
+                    f.squadron for p in pure_ferry_pkgs for f in p.flights
+                }
+                other_pkgs = [p for p in targets if p not in pure_ferry_pkgs]
+
+                def _has_rem(sq) -> bool:
+                    return any(
+                        other.squadron == sq
+                        and other.flight_type is FlightType.FERRY
+                        and (other_pkg not in target_set or not other.state.cancelable)
+                        for other_pkg in self.ato_model.ato.packages
+                        for other in other_pkg.flights
+                    )
+
+                # Mirror AtoModel.cancel_or_abort_packages(): mixed first, then pure-FERRY.
+                seen_mixed = set()
+                for p in other_pkgs:
+                    for f in p.flights:
+                        sq = f.squadron
+                        if (
+                            f.state.cancelable
+                            and f.flight_type is FlightType.FERRY
+                            and sq.destination is not None
+                            and sq not in pure_ferry_sq_set
+                            and sq not in seen_mixed
+                            and not _has_rem(sq)
+                        ):
+                            seen_mixed.add(sq)
+                            if sq.can_cancel_relocation() is None:
+                                saved_dests.append((sq, sq.destination))
+                                sq.destination = None
+                                cancelled_reloc_count += 1
+
+                for p in pure_ferry_pkgs:
                     losing = []
                     seen = set()
                     for f in p.flights:
                         sq = f.squadron
                         if sq.destination is None or sq in seen:
                             continue
-                        if not any(
-                            other.squadron == sq
-                            and other.flight_type is FlightType.FERRY
-                            and (
-                                other_pkg not in target_set
-                                or not other.state.cancelable
-                            )
-                            for other_pkg in self.ato_model.ato.packages
-                            for other in other_pkg.flights
-                        ):
+                        if not _has_rem(sq):
                             seen.add(sq)
                             losing.append(sq)
                     if losing and not AtoModel._joint_cancel_errors(losing):

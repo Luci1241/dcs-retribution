@@ -814,3 +814,57 @@ def test_shared_origin_parking_contention_mixed_packages() -> None:
     assert cast(Any, sq2).destination is dest
     assert mf2 in mix2.flights
     assert len(errors) == 1
+
+
+def test_replan_active_flights_orders_escorts_last() -> None:
+    game, _gm, home, dest, blue_ato, _red_ato = _make_world()
+    sq = _FakeSquadron("77th FS", home, dest, blue_ato)
+    pkg = _FakePackage(dest)
+    order: list[FlightType] = []
+
+    escort = _FakeFlight(sq, FlightType.ESCORT, pkg, cancelable=True)
+    transport = _FakeFlight(sq, FlightType.TRANSPORT, pkg, cancelable=True)
+    escort.recreate_flight_plan = lambda: order.append(FlightType.ESCORT)  # type: ignore[method-assign]
+    transport.recreate_flight_plan = lambda: order.append(FlightType.TRANSPORT)  # type: ignore[method-assign]
+    pkg.add_flight(escort)
+    pkg.add_flight(transport)
+    blue_ato.add_package(cast(Any, pkg))
+
+    sq.destination = None
+    sq.replan_active_flights()
+    assert order == [FlightType.TRANSPORT, FlightType.ESCORT]
+
+
+def test_mixed_plus_blocked_pure_ferry_keeps_both_ferry_flights() -> None:
+    origin = _SharedOriginCp("Shared Base", total_parking=6)
+    game, gm, _home, dest, blue_ato, _red_ato = _make_world(home_parking=20)
+    sq1 = _FakeSquadron("Sq1", origin, dest, blue_ato, owned=4)
+    sq2 = _FakeSquadron("Sq2", origin, dest, blue_ato, owned=4)
+    origin.squadrons.extend([sq1, sq2])
+    game.blue_squadrons.extend([sq1, sq2])
+
+    mix1 = _FakePackage(dest)
+    mf1 = _FakeFlight(sq1, FlightType.FERRY, mix1, cancelable=True)
+    aewc = _FakeFlight(sq1, FlightType.AEWC, mix1, cancelable=True)
+    mix1.add_flight(mf1)
+    mix1.add_flight(aewc)
+
+    pure1 = _FakePackage(dest)
+    pure1.add_flight(_FakeFlight(sq1, FlightType.FERRY, pure1, cancelable=True))
+    pure1.add_flight(_FakeFlight(sq2, FlightType.FERRY, pure1, cancelable=True))
+
+    blue_ato.add_package(cast(Any, mix1))
+    blue_ato.add_package(cast(Any, pure1))
+
+    errors: list[str] = []
+    gm.ato_model.relocation_cancel_failed.connect(errors.append)
+
+    gm.ato_model.cancel_or_abort_packages(
+        [cast(Any, mix1), cast(Any, pure1)], cancel_pending_relocations=True
+    )
+    assert mf1 in mix1.flights
+    assert aewc not in mix1.flights
+    assert pure1 in blue_ato.packages
+    assert sq1.destination is dest
+    assert sq2.destination is dest
+    assert len(errors) == 1

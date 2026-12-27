@@ -535,7 +535,11 @@ class Squadron:
 
         updated: list[Flight] = []
         for package in list(self.coalition.ato.packages):
-            for flight in list(package.flights):
+            for flight in sorted(
+                list(package.flights),
+                key=lambda f: f.flight_type
+                in {FlightType.ESCORT, FlightType.SEAD_ESCORT},
+            ):
                 if (
                     flight.squadron != self
                     or flight.flight_type is FlightType.FERRY

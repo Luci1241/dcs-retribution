@@ -629,6 +629,12 @@ class AtoModel(QAbstractListModel):
                         for other in other_pkg.flights
                     )
 
+                pure_ferry_sq_set: set[Squadron] = {
+                    f.squadron for pkg in pure_ferry_packages for f in pkg.flights
+                }
+
+                # Pass 1: validate mixed-package losing squadrons cumulatively
+                # and restore destinations BEFORE any Qt signals fire.
                 mixed_ferry_squadrons: set[Squadron] = set()
                 mixed_blocked_squadrons: set[Squadron] = set()
                 reserved_mixed: list[tuple[Squadron, Any]] = []
@@ -636,49 +642,66 @@ class AtoModel(QAbstractListModel):
                     for package in other_packages:
                         if package not in self.ato.packages:
                             continue
-                        package_model = self.find_matching_package_model(package)
-                        kept_any = False
-                        for flight in list(package.flights):
-                            if flight.state.cancelable:
+                        for flight in package.flights:
+                            if (
+                                flight.state.cancelable
+                                and flight.flight_type is FlightType.FERRY
+                                and flight.squadron.destination is not None
+                            ):
+                                sq = flight.squadron
+                                if sq in pure_ferry_sq_set:
+                                    # Defer until the pure-FERRY phase so we
+                                    # never partially delete a squadron's ferry
+                                    # flights when its pure-FERRY package blocks.
+                                    mixed_blocked_squadrons.add(sq)
+                                    continue
                                 if (
-                                    flight.flight_type is FlightType.FERRY
-                                    and flight.squadron.destination is not None
+                                    sq in mixed_blocked_squadrons
+                                    or sq in mixed_ferry_squadrons
                                 ):
-                                    sq = flight.squadron
-                                    if sq in mixed_blocked_squadrons:
-                                        kept_any = True
-                                        continue
+                                    continue
+                                if not _has_remaining_ferry(sq):
                                     if (
-                                        sq not in mixed_ferry_squadrons
-                                        and not _has_remaining_ferry(sq)
-                                    ):
-                                        if (
-                                            reason := sq.can_cancel_relocation()
-                                        ) is not None:
-                                            mixed_blocked_squadrons.add(sq)
-                                            kept_any = True
-                                            if reason not in errors:
-                                                errors.append(reason)
-                                            continue
-                                        reserved_mixed.append((sq, sq.destination))
-                                        sq.destination = None
-                                    mixed_ferry_squadrons.add(sq)
-                                if package_model is not None:
-                                    package_model.delete_flight(flight)
-                                else:
-                                    package.remove_flight(flight)
-                                events.delete_flight(flight)
-                                removed_any = True
-                            else:
-                                kept_any = True
-                                flight.abort()
-                                events.update_flight(flight)
-                        if not kept_any and not package.flights:
-                            self._delete_package_rows(package, events)
-                            removed_any = True
+                                        reason := sq.can_cancel_relocation()
+                                    ) is not None:
+                                        mixed_blocked_squadrons.add(sq)
+                                        if reason not in errors:
+                                            errors.append(reason)
+                                        continue
+                                    reserved_mixed.append((sq, sq.destination))
+                                    sq.destination = None
+                                mixed_ferry_squadrons.add(sq)
                 finally:
                     for sq, dest in reserved_mixed:
                         sq.destination = dest
+
+                # Pass 2: mutate mixed packages with all sq.destination intact.
+                for package in other_packages:
+                    if package not in self.ato.packages:
+                        continue
+                    package_model = self.find_matching_package_model(package)
+                    kept_any = False
+                    for flight in list(package.flights):
+                        if flight.state.cancelable:
+                            if (
+                                flight.flight_type is FlightType.FERRY
+                                and flight.squadron in mixed_blocked_squadrons
+                            ):
+                                kept_any = True
+                                continue
+                            if package_model is not None:
+                                package_model.delete_flight(flight)
+                            else:
+                                package.remove_flight(flight)
+                            events.delete_flight(flight)
+                            removed_any = True
+                        else:
+                            kept_any = True
+                            flight.abort()
+                            events.update_flight(flight)
+                    if not kept_any and not package.flights:
+                        self._delete_package_rows(package, events)
+                        removed_any = True
 
                 pure_pkg_squadrons: dict[Package, list[Squadron]] = {}
                 for pkg in list(pure_ferry_packages):
