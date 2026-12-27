@@ -100,29 +100,35 @@ class MissionResultsProcessor:
             squadron.destroyed_aircraft += 1
 
     def commit_intercept_losses(self, debriefing: Debriefing) -> None:
-        all_squadrons: list[Squadron] = list(
-            self.game.blue.air_wing.iter_squadrons()
-        ) + list(self.game.red.air_wing.iter_squadrons())
+        snapshot = getattr(debriefing, "qra_losses_by_squadron", None)
+        if snapshot is not None:
+            items: list[tuple[Squadron, int]] = list(snapshot.values())
+        else:
+            all_squadrons: list[Squadron] = list(
+                self.game.blue.air_wing.iter_squadrons()
+            ) + list(self.game.red.air_wing.iter_squadrons())
+            fielded_by_squadron, squadrons_by_id = fielded_qra_by_squadron(
+                all_squadrons
+            )
+            if not fielded_by_squadron:
+                return
+            losses = reconcile_intercept_losses(
+                fielded_by_squadron, debriefing.state_data.intercept_survivors
+            )
+            items = [
+                (squadrons_by_id[sq_id], loss)
+                for sq_id, loss in losses.items()
+                if loss > 0 and sq_id in squadrons_by_id
+            ]
 
-        # Shared baseline (see fielded_qra_by_squadron): the count actually fielded
-        # on alert, matching what the dispatcher was seeded with and what the Lua
-        # bounds survivors by, and identical to the debrief report's computation.
-        fielded_by_squadron, squadrons_by_id = fielded_qra_by_squadron(all_squadrons)
-
-        if not fielded_by_squadron:
-            return
-
-        losses = reconcile_intercept_losses(
-            fielded_by_squadron, debriefing.state_data.intercept_survivors
-        )
-        for squadron_id, loss in losses.items():
+        for squadron, loss in items:
             if loss <= 0:
-                continue
-            squadron = squadrons_by_id.get(squadron_id)
-            if squadron is None:
                 continue
             logging.info(f"{loss} QRA aircraft lost from {squadron}")
             squadron.owned_aircraft = max(0, squadron.owned_aircraft - loss)
+            squadron.destroyed_aircraft = (
+                getattr(squadron, "destroyed_aircraft", 0) + loss
+            )
             squadron.lose_pilots(loss)
 
     @staticmethod

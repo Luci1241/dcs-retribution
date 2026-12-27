@@ -398,3 +398,227 @@ def test_intercept_config_registers_spawned_qra_units_with_ewrj() -> None:
         assert(registered_ewrj[1].pod == "SPJ")
         assert(registered_ewrj[1].off == false)
         """)
+
+
+def test_qra_non_airfield_squadrons_are_not_benched_or_fielded() -> None:
+    from game.squadrons.airwing import AirWing
+    from game.theater.controlpoint import Carrier
+
+    carrier = Carrier.__new__(Carrier)
+    sq = Squadron.__new__(Squadron)
+    sq.id = "cvn-sq"  # type: ignore[assignment]
+    sq.location = carrier
+    sq.owned_aircraft = 12
+    sq.max_size = 12
+    sq.intercept_reserve = 2
+    sq.current_roster = []
+    sq.available_pilots = []
+    sq.settings = Settings()
+    sq.aircraft = MagicMock()
+    sq.aircraft.capable_of.side_effect = lambda task: task is FlightType.BARCAP
+
+    assert not sq.qra_capable
+    # Even if an old save had intercept_reserve=2 on a carrier squadron,
+    # return_all_pilots_and_aircraft never benches carrier airframes.
+    sq.return_all_pilots_and_aircraft()
+    assert sq.untasked_aircraft == 12
+
+    # fielded_qra_by_squadron excludes non-airfield squadrons.
+    fielded, _ = fielded_qra_by_squadron([sq])
+    assert "cvn-sq" not in fielded
+
+    # Repropagation does not seed QRA on carrier squadrons.
+    sq.intercept_reserve = 0
+    wing = AirWing.__new__(AirWing)
+    wing.squadrons = {sq.aircraft: [sq]}
+    assert wing.repropagate_qra_reserve(0, 4) is False
+    assert sq.intercept_reserve == 0
+    assert sq.untasked_aircraft == 12
+
+
+def test_qra_mid_turn_repropagation_respects_tasked_airframes() -> None:
+    from game.squadrons.airwing import AirWing
+    from game.theater.controlpoint import Airfield
+
+    airfield = Airfield.__new__(Airfield)
+    sq = Squadron.__new__(Squadron)
+    sq.id = "af-sq"  # type: ignore[assignment]
+    sq.location = airfield
+    sq.owned_aircraft = 8
+    sq.max_size = 12
+    sq.intercept_reserve = 0
+    sq.untasked_aircraft = 2  # 6 already tasked in ATO
+    sq.current_roster = []
+    sq.available_pilots = []
+    sq.settings = Settings()
+    sq.aircraft = MagicMock()
+    sq.aircraft.capable_of.side_effect = lambda task: task is FlightType.BARCAP
+
+    wing = AirWing.__new__(AirWing)
+    wing.squadrons = {sq.aircraft: [sq]}
+
+    # Raising default 0 -> 4 caps at the 2 unplanned airframes (6 tasked + 2 QRA = 8).
+    changed = wing.repropagate_qra_reserve(0, 4)
+    assert changed is True
+    assert sq.intercept_reserve == 2
+    assert sq.untasked_aircraft == 0
+
+    # Lowering reserve 2 -> 0 restores exactly 2 untasked (never fabricates 4).
+    sq.set_intercept_reserve(0)
+    assert sq.intercept_reserve == 0
+    assert sq.untasked_aircraft == 2
+
+
+def test_qra_two_ship_engine_shutdown_conserves_resources_in_lua() -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    script = (repo_root / "resources/plugins/intercept/intercept-config.lua").read_text(
+        encoding="utf-8"
+    )
+    lua = LuaRuntime(unpack_returned_tuples=True)
+    lua.execute("""
+        env = { info = function() end }
+        timer = { getTime = function() return 0 end }
+        world = { event = { S_EVENT_TAKEOFF = 3 }, onEvent = function() end }
+        BASE = { CreateEventTakeoff = function() end }
+        mist = { scheduleFunction = function() end }
+        dcsRetribution = {}
+
+        -- Faithful minimal replica of vendored Moose.lua AI_A2A_DISPATCHER:OnEventEngineShutdown
+        AI_A2A_DISPATCHER = {
+            Landing = { AtEngineShutdown = 1 }
+        }
+        function AI_A2A_DISPATCHER:GetSquadronFromDefender(def)
+            return def._sq
+        end
+        function AI_A2A_DISPATCHER:GetSquadronLanding()
+            return AI_A2A_DISPATCHER.Landing.AtEngineShutdown
+        end
+        function AI_A2A_DISPATCHER:RemoveDefenderFromSquadron(sq, def)
+            sq.ResourceCount = sq.ResourceCount + def:GetSize()
+        end
+        function AI_A2A_DISPATCHER:ParkDefender() end
+        function AI_A2A_DISPATCHER:OnEventEngineShutdown(EventData)
+            local DefenderUnit = EventData.IniUnit
+            local Defender = EventData.IniGroup
+            local Squadron = self:GetSquadronFromDefender(Defender)
+            if Squadron then
+                local LandingMethod = self:GetSquadronLanding(Squadron.Name)
+                if LandingMethod == AI_A2A_DISPATCHER.Landing.AtEngineShutdown
+                        and not DefenderUnit:InAir() then
+                    local DefenderSize = Defender:GetSize()
+                    if DefenderSize == 1 then
+                        self:RemoveDefenderFromSquadron(Squadron, Defender)
+                    end
+                    DefenderUnit:Destroy()
+                    self:ParkDefender(Squadron)
+                end
+            end
+        end
+        """)
+    lua.execute(script)
+    lua.execute("""
+        -- Case 1: Surviving 2-ship RTB (ResourceCount starts at 4, 2 spawned -> 2 parked)
+        local sq = { Name = "VF-1", ResourceCount = 2 }
+        local size = 2
+        local grp = {
+            _sq = sq,
+            GetSize = function() return size end,
+        }
+        local function make_unit()
+            return {
+                InAir = function() return false end,
+                Destroy = function() size = size - 1 end,
+            }
+        end
+        -- Jet #1 shuts down -> ResourceCount becomes 3, size becomes 1
+        AI_A2A_DISPATCHER:OnEventEngineShutdown({ IniUnit = make_unit(), IniGroup = grp })
+        assert(sq.ResourceCount == 3, "expected ResourceCount=3 after jet #1 shutdown, got " .. tostring(sq.ResourceCount))
+        -- Jet #2 shuts down -> ResourceCount becomes 4, size becomes 0
+        AI_A2A_DISPATCHER:OnEventEngineShutdown({ IniUnit = make_unit(), IniGroup = grp })
+        assert(sq.ResourceCount == 4, "expected ResourceCount=4 after jet #2 shutdown, got " .. tostring(sq.ResourceCount))
+
+        -- Case 2: 2-ship where jet #1 died in combat (size=1) and jet #2 RTBs
+        local sq2 = { Name = "VF-2", ResourceCount = 2 }
+        local size2 = 1
+        local grp2 = {
+            _sq = sq2,
+            GetSize = function() return size2 end,
+        }
+        local unit2 = {
+            InAir = function() return false end,
+            Destroy = function() size2 = size2 - 1 end,
+        }
+        AI_A2A_DISPATCHER:OnEventEngineShutdown({ IniUnit = unit2, IniGroup = grp2 })
+        assert(sq2.ResourceCount == 3, "expected ResourceCount=3 (1 loss) after solo survivor shutdown, got " .. tostring(sq2.ResourceCount))
+        """)
+
+
+def test_qra_losses_persist_in_debriefing_history_and_destroyed_aircraft() -> None:
+    from game.debriefing import AirLosses, Debriefing, GroundLosses, StateData
+    from game.debriefing_history import TurnDebriefRecord
+    from game.sim.missionresultsprocessor import MissionResultsProcessor
+    from game.theater.controlpoint import Airfield
+
+    airfield = Airfield.__new__(Airfield)
+    sq = Squadron.__new__(Squadron)
+    sq.id = "qra-hist"  # type: ignore[assignment]
+    sq.name = "VF-101"
+    sq.nickname = "Grim Reapers"
+    sq.location = airfield
+    sq.coalition = SimpleNamespace(player=Player.BLUE)  # type: ignore[assignment]
+    sq.aircraft = MagicMock(name="F-14B")
+    sq.intercept_reserve = 4
+    sq.owned_aircraft = 4
+    sq.destroyed_aircraft = 0
+    sq.settings = Settings()
+    sq.settings.enable_squadron_pilot_limits = False
+    sq.available_pilots = [Pilot(f"AI {i}") for i in range(4)]
+
+    blue_coalition = SimpleNamespace(
+        faction=SimpleNamespace(country=SimpleNamespace(name="USA")),
+        air_wing=SimpleNamespace(iter_squadrons=lambda: [sq]),
+        ato=SimpleNamespace(packages=[]),
+    )
+    red_coalition = SimpleNamespace(
+        faction=SimpleNamespace(country=SimpleNamespace(name="Russia")),
+        air_wing=SimpleNamespace(iter_squadrons=lambda: []),
+        ato=SimpleNamespace(packages=[]),
+    )
+    game = SimpleNamespace(
+        blue=blue_coalition,
+        red=red_coalition,
+        coalitions=[blue_coalition, red_coalition],
+        turn=5,
+        date=None,
+    )
+
+    debrief = Debriefing.__new__(Debriefing)
+    debrief.game = game  # type: ignore[assignment]
+    debrief.player_country = "USA"
+    debrief.enemy_country = "Russia"
+    debrief.state_data = StateData(
+        mission_ended=True,
+        killed_aircraft=[],
+        killed_ground_units=[],
+        destroyed_statics=[],
+        base_capture_events=[],
+        intercept_survivors={"qra-hist": 1},
+    )
+    debrief.air_losses = AirLosses(player=[], enemy=[])
+    debrief.ground_losses = GroundLosses()
+    debrief.base_captures = []
+    debrief.qra_losses_by_squadron = debrief._snapshot_qra_losses()
+
+    # Pre-commit reports 3 QRA losses
+    assert debrief.loss_counts(Player.BLUE).aircraft == 3
+
+    # Commit mutates owned_aircraft 4 -> 1 and increments destroyed_aircraft 0 -> 3
+    processor = MissionResultsProcessor(game)  # type: ignore[arg-type]
+    processor.commit_intercept_losses(debrief)
+    assert sq.owned_aircraft == 1
+    assert sq.destroyed_aircraft == 3
+
+    # Post-commit debriefing history STILL records all 3 QRA losses (not erased!)
+    record = TurnDebriefRecord.from_debriefing(debrief)
+    assert record.blue.aircraft_losses == 3
+    assert record.squadron_losses[str(sq)] == 3

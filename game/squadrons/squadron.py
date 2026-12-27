@@ -19,6 +19,7 @@ from game.theater import ParkingType
 from game.theater.player import Player
 from .intercept_reserve import (
     clamp_intercept_reserve,
+    max_intercept_reserve,
     untasked_after_reserve_change,
 )
 from .pilot import Pilot, PilotStatus
@@ -272,16 +273,35 @@ class Squadron:
         if self.pilot_limits_enabled and self.replenish_count > 0:
             self._recruit_pilots(self.replenish_count)
 
+    @property
+    def qra_capable(self) -> bool:
+        """True when this squadron can field QRA interceptors.
+
+        QRA requires both BARCAP capability and an Airfield base (carriers,
+        LHAs, FOBs, and off-map spawns cannot launch QRA dispatchers).
+        """
+        from game.theater.controlpoint import Airfield
+
+        location = getattr(self, "location", None)
+        if location is not None and not isinstance(location, Airfield):
+            return False
+        return self.capable_of(FlightType.BARCAP)
+
     def return_all_pilots_and_aircraft(self) -> None:
         self.available_pilots = list(self.active_pilots)
         # QRA-reserved airframes are held hot on alert by the intercept dispatcher,
         # so they are not available to the auto-planner or spawned as ramp filler.
-        # The reserve (intercept_reserve > 0) is the single on/off switch for the
-        # whole QRA system: emission (spawn_intercept_templates) and loss commit
-        # (commit_intercept_losses) gate on it alone, so benching must too — gating
-        # this one site on the plugin flag would let a reserve be both ATO-plannable
-        # and fielded as QRA. A zero reserve leaves the full count untasked.
-        self.untasked_aircraft = max(0, self.owned_aircraft - self.intercept_reserve)
+        # Non-Airfield squadrons (carriers, LHAs, FOBs) never spawn QRA templates,
+        # so never bench airframes for them.
+        from game.theater.controlpoint import Airfield
+
+        location = getattr(self, "location", None)
+        effective_reserve = (
+            self.intercept_reserve
+            if (location is None or isinstance(location, Airfield))
+            else 0
+        )
+        self.untasked_aircraft = max(0, self.owned_aircraft - effective_reserve)
 
     def set_intercept_reserve(self, value: int) -> None:
         """Set the QRA reserve and reflect the change in the plannable pool now.
@@ -292,11 +312,32 @@ class Squadron:
         reserved jets immediately benched) without a full
         ``return_all_pilots_and_aircraft`` reset that would return already-tasked
         flights.
+
+        Clamps to ``max_intercept_reserve`` (``untasked_aircraft + intercept_reserve``
+        and ``max_size``) so mid-turn edits or default repropagation can never
+        over-reserve aircraft already tasked to ATO flights or fabricate phantom
+        airframes on a subsequent decrement. Non-Airfield squadrons always clamp
+        to 0.
         """
+        from game.theater.controlpoint import Airfield
+
+        location = getattr(self, "location", None)
+        if location is not None and not isinstance(location, Airfield):
+            clamped = 0
+        else:
+            max_size = getattr(self, "max_size", max(self.owned_aircraft, value))
+            ceiling = (
+                max_intercept_reserve(
+                    self.untasked_aircraft, self.intercept_reserve, max_size
+                )
+                if self.owned_aircraft > 0
+                else max_size
+            )
+            clamped = max(0, min(value, ceiling))
         self.untasked_aircraft = untasked_after_reserve_change(
-            self.intercept_reserve, value, self.untasked_aircraft, self.owned_aircraft
+            self.intercept_reserve, clamped, self.untasked_aircraft, self.owned_aircraft
         )
-        self.intercept_reserve = value
+        self.intercept_reserve = clamped
 
     @property
     def available_qra_pilots(self) -> Optional[int]:
@@ -521,6 +562,10 @@ class Squadron:
         self.location = destination
         if self.location == self.destination:
             self.destination = None
+        from game.theater.controlpoint import Airfield
+
+        if not isinstance(destination, Airfield) and self.intercept_reserve > 0:
+            self.set_intercept_reserve(0)
 
     def cancel_overflow_orders(self) -> None:
         from game.theater import ParkingType
@@ -793,6 +838,13 @@ class Squadron:
         game: Game,
     ) -> Squadron:
         squadron_def.claimed = True
+        from game.theater.controlpoint import Airfield
+
+        initial_reserve = (
+            clamp_intercept_reserve(squadron_def.intercept_reserve, max_size)
+            if isinstance(base, Airfield)
+            else 0
+        )
         return Squadron(
             squadron_def.name,
             squadron_def.nickname,
@@ -812,7 +864,5 @@ class Squadron:
             game.db.flights,
             game.settings,
             base,
-            intercept_reserve=clamp_intercept_reserve(
-                squadron_def.intercept_reserve, max_size
-            ),
+            intercept_reserve=initial_reserve,
         )

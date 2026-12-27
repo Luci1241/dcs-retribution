@@ -121,6 +121,38 @@ do
 end
 
 -- ---------------------------------------------------------------------------
+-- MOOSE BUG WORKAROUND — 2-ship AtEngineShutdown resource leak
+-- Vendored Moose.lua AI_A2A_DISPATCHER:OnEventEngineShutdown only calls
+-- RemoveDefenderFromSquadron (which credits Squadron.ResourceCount += size)
+-- when Defender:GetSize() == 1, yet calls DefenderUnit:Destroy() for every
+-- shutting-down jet. On a surviving 2-ship RTB, jet #1 (size 2) is destroyed
+-- without crediting ResourceCount and jet #2 (size 1) only credits +1,
+-- permanently losing 1 undamaged aircraft and pilot. Credit +1 for each
+-- earlier wingman (DefenderSize > 1) before delegating to the original handler.
+-- ---------------------------------------------------------------------------
+do
+    local _orig_on_engine_shutdown = AI_A2A_DISPATCHER and AI_A2A_DISPATCHER.OnEventEngineShutdown
+    if type(_orig_on_engine_shutdown) == "function" then
+        function AI_A2A_DISPATCHER:OnEventEngineShutdown(EventData)
+            local DefenderUnit = EventData and EventData.IniUnit
+            local Defender = EventData and EventData.IniGroup
+            local Squadron = Defender and self:GetSquadronFromDefender(Defender) or nil
+            if Squadron and DefenderUnit then
+                local LandingMethod = self:GetSquadronLanding(Squadron.Name)
+                if LandingMethod == AI_A2A_DISPATCHER.Landing.AtEngineShutdown
+                        and not DefenderUnit:InAir() then
+                    local DefenderSize = Defender:GetSize()
+                    if DefenderSize and DefenderSize > 1 then
+                        Squadron.ResourceCount = (Squadron.ResourceCount or 0) + 1
+                    end
+                end
+            end
+            return _orig_on_engine_shutdown(self, EventData)
+        end
+    end
+end
+
+-- ---------------------------------------------------------------------------
 -- Task-type reaction filter (dr-99hm)
 -- QRA only scrambles against air-to-ground raids. The enemy flight's Retribution
 -- task type is embedded in its DCS group name by namegen.next_aircraft_name as

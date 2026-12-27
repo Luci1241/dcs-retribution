@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from game import Game
     from game.ato.flight import Flight
     from game.sim.simulationresults import SimulationResults
+    from game.squadrons import Squadron
     from game.transfers import CargoShip
     from game.unitmap import (
         AirliftUnits,
@@ -199,6 +200,13 @@ class Debriefing:
         self.air_losses = self.dead_aircraft()
         self.ground_losses = self.dead_ground_units()
         self.base_captures = self.base_capture_events()
+        # Snapshot QRA losses pre-commit while squadron.owned_aircraft and
+        # available_qra_pilots still reflect what was fielded this turn.
+        # MissionResultsProcessor.commit() mutates owned_aircraft before
+        # TurnDebriefRecord.from_debriefing() records campaign history.
+        self.qra_losses_by_squadron: Dict[str, tuple[Squadron, int]] = (
+            self._snapshot_qra_losses()
+        )
 
     def merge_simulation_results(self, results: SimulationResults) -> None:
         for air_loss in results.air_losses:
@@ -332,27 +340,42 @@ class Debriefing:
             losses_by_type[loss.trigger_zone.name] += 1
         return losses_by_type
 
+    def _snapshot_qra_losses(self) -> Dict[str, tuple[Squadron, int]]:
+        survivors = self.state_data.intercept_survivors
+        all_squadrons = list(self.game.blue.air_wing.iter_squadrons()) + list(
+            self.game.red.air_wing.iter_squadrons()
+        )
+        fielded_by_squadron, squadrons_by_id = fielded_qra_by_squadron(all_squadrons)
+        reconciled = reconcile_intercept_losses(fielded_by_squadron, survivors)
+        return {
+            sq_id: (squadrons_by_id[sq_id], loss)
+            for sq_id, loss in reconciled.items()
+            if loss > 0
+        }
+
     def qra_losses_by_type(self, player: Player) -> Dict[AircraftType, int]:
         """QRA interceptor losses for one coalition, keyed by aircraft type.
 
-        QRA groups are Moose-spawned, not ATO flights, so they never appear in
-        dead_aircraft()/air_losses and would otherwise be missing from the debrief
-        report (the squadron inventory is still debited by
-        MissionResultsProcessor.commit_intercept_losses). Their attrition is
-        survivor-count based; mirror that computation here so the debrief totals and
-        breakdown include them. This runs pre-commit (debrief_current_state, before
-        process_results), so owned_aircraft still reflects what was fielded.
+        Uses the immutable pre-commit snapshot taken in ``__init__`` so results
+        remain accurate both before and after ``MissionResultsProcessor.commit``
+        (including ``TurnDebriefRecord.from_debriefing``). Falls back to live
+        computation only for test stubs constructed via ``Debriefing.__new__``.
         """
+        losses_by_type: Dict[AircraftType, int] = defaultdict(int)
+        snapshot = getattr(self, "qra_losses_by_squadron", None)
+        if snapshot is not None:
+            for squadron, loss in snapshot.values():
+                if loss > 0 and squadron.player == player:
+                    losses_by_type[squadron.aircraft] += loss
+            return losses_by_type
+
         survivors = self.state_data.intercept_survivors
         squadrons = (
             self.game.blue.air_wing.iter_squadrons()
             if player.is_blue
             else self.game.red.air_wing.iter_squadrons()
         )
-        # Same fielded baseline as commit_intercept_losses, via the shared helper,
-        # so the reported losses match what the inventory is debited by.
         fielded_by_squadron, squadrons_by_id = fielded_qra_by_squadron(squadrons)
-        losses_by_type: Dict[AircraftType, int] = defaultdict(int)
         for squadron_id, loss in reconcile_intercept_losses(
             fielded_by_squadron, survivors
         ).items():

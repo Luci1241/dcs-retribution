@@ -105,6 +105,12 @@ class TurnDebriefRecord:
         for loss in debriefing.air_losses.losses:
             key = str(loss.flight.squadron)
             squadron_losses[key] = squadron_losses.get(key, 0) + 1
+        qra_snapshot = getattr(debriefing, "qra_losses_by_squadron", None)
+        if qra_snapshot is not None:
+            for squadron, qra_loss in qra_snapshot.values():
+                if qra_loss > 0:
+                    key = str(squadron)
+                    squadron_losses[key] = squadron_losses.get(key, 0) + qra_loss
 
         game_date = getattr(debriefing.game, "date", None)
         date_iso = game_date.isoformat() if game_date is not None else ""

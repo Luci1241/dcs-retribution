@@ -267,10 +267,11 @@ class SquadronConfigurationBox(QGroupBox):
         self.qra_reserve_selector.setMinimum(0)
         self.qra_reserve_selector.setMaximum(self.squadron.max_size)
         self.qra_reserve_selector.setValue(self.squadron.intercept_reserve)
-        if not self.squadron.capable_of(FlightType.BARCAP):
+        if not self.squadron.qra_capable:
             self.qra_reserve_selector.setEnabled(False)
+            self.qra_reserve_selector.setValue(0)
             self.qra_reserve_selector.setToolTip(
-                "QRA is only available for fixed-wing squadrons capable of BARCAP."
+                "QRA is only available for BARCAP-capable squadrons based at an airfield."
             )
         size_column.addWidget(self.qra_reserve_selector)
 
@@ -391,6 +392,23 @@ class SquadronConfigurationBox(QGroupBox):
         self.parking_tracker.relocate_squadron(
             self.squadron, self.squadron.location, location
         )
+        from game.theater.controlpoint import Airfield
+
+        can_qra = isinstance(location, Airfield) and self.squadron.capable_of(
+            FlightType.BARCAP
+        )
+        self.qra_reserve_selector.setEnabled(can_qra)
+        if can_qra:
+            self.qra_reserve_selector.setToolTip(
+                "Aircraft held on quick-reaction alert; scramble airborne to intercept. "
+                "Bounded by the squadron's max size."
+            )
+        else:
+            self.qra_reserve_selector.setValue(0)
+            self.squadron.set_intercept_reserve(0)
+            self.qra_reserve_selector.setToolTip(
+                "QRA is only available for BARCAP-capable squadrons based at an airfield."
+            )
 
     def remove_from_squadron_config(self) -> None:
         self.remove_squadron_signal.emit(self.squadron)

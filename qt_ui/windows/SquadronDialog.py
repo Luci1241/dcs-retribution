@@ -365,10 +365,10 @@ class SquadronDialog(QDialog):
             )
         )
         self.qra_reserve_selector.setValue(self.squadron.intercept_reserve)
-        if not self.squadron.capable_of(FlightType.BARCAP):
+        if not self.squadron.qra_capable:
             self.qra_reserve_selector.setEnabled(False)
             self.qra_reserve_selector.setToolTip(
-                "QRA is only available for fixed-wing squadrons capable of BARCAP."
+                "QRA is only available for BARCAP-capable squadrons based at an airfield."
             )
         self.qra_reserve_selector.valueChanged.connect(self.on_qra_reserve_changed)
         left_column.addWidget(self.qra_reserve_selector)

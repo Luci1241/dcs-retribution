@@ -56,7 +56,7 @@ class DefaultSquadronAssigner:
                 else:
                     default_qra_reserve = self.game.settings.opfor_default_qra_reserve
                 squadron.intercept_reserve = seeded_intercept_reserve(
-                    squadron.capable_of(FlightType.BARCAP),
+                    squadron.qra_capable,
                     squadron.intercept_reserve,
                     default_qra_reserve,
                     squadron.max_size,

@@ -34,10 +34,15 @@ def fielded_qra_by_squadron(
     the inventory debit (``commit_intercept_losses``) compute the same baseline; if
     they drifted, the reported totals and the committed losses would diverge.
     """
+    from game.theater.controlpoint import Airfield, ControlPoint
+
     fielded_by_squadron: dict[str, int] = {}
     squadrons_by_id: dict[str, "Squadron"] = {}
     for squadron in squadrons:
         if squadron.intercept_reserve <= 0:
+            continue
+        location = getattr(squadron, "location", None)
+        if isinstance(location, ControlPoint) and not isinstance(location, Airfield):
             continue
         available_pilots = available_qra_pilots_for(squadron)
         fielded = qra_resource_count(

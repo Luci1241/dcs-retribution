@@ -110,10 +110,10 @@ class QAircraftRecruitmentMenu(UnitTransactionFrame[Squadron]):
         spinner.setToolTip(
             "Aircraft held on quick-reaction alert; scramble airborne to intercept."
         )
-        if not squadron.capable_of(FlightType.BARCAP):
+        if not squadron.qra_capable:
             spinner.setEnabled(False)
             spinner.setToolTip(
-                "QRA is only available for fixed-wing squadrons capable of BARCAP."
+                "QRA is only available for BARCAP-capable squadrons based at an airfield."
             )
         spinner.valueChanged.connect(partial(self._set_reserve, squadron))
         self._qra_spinners[squadron] = spinner

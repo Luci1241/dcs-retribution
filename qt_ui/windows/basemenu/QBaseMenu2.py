@@ -22,6 +22,7 @@ from game.server import EventStream
 from game.sim import GameUpdateEvents
 from game.sim.missionresultsprocessor import MissionResultsProcessor
 from game.theater import (
+    Airfield,
     AMMO_DEPOT_FRONTLINE_UNIT_CONTRIBUTION,
     ControlPoint,
     ControlPointType,
@@ -344,8 +345,9 @@ class QBaseMenu2(QDialog):
                     squadron.available_qra_pilots,
                 )
                 for squadron in self.cp.squadrons
+                if squadron.qra_capable
             )
-            if self.cp.runway_is_operational()
+            if isinstance(self.cp, Airfield) and self.cp.runway_is_operational()
             else 0
         )
         self.intel_summary.setText(

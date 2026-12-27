@@ -179,24 +179,30 @@ class AirWing:
         from ..ato.flighttype import FlightType
         from .intercept_reserve import repropagated_intercept_reserve
 
-        availability_changed = False
+        changed = False
         for squadron in self.iter_squadrons():
+            before_reserve = squadron.intercept_reserve
             before_untasked = squadron.untasked_aircraft
+            capable = getattr(
+                squadron, "qra_capable", squadron.capable_of(FlightType.BARCAP)
+            )
             # set_intercept_reserve (not a direct write) so untasked_aircraft stays
-            # in sync: this runs from the settings window mid-turn with no following
-            # initialize_turn, so a bare assignment would leave the planner pool stale.
+            # in sync and mid-turn tasked aircraft are never over-reserved.
             squadron.set_intercept_reserve(
                 repropagated_intercept_reserve(
-                    squadron.capable_of(FlightType.BARCAP),
+                    capable,
                     squadron.intercept_reserve,
                     old_default,
                     new_default,
                     squadron.max_size,
                 )
             )
-            if squadron.untasked_aircraft != before_untasked:
-                availability_changed = True
-        return availability_changed
+            if (
+                squadron.intercept_reserve != before_reserve
+                or squadron.untasked_aircraft != before_untasked
+            ):
+                changed = True
+        return changed
 
     def squadron_at_index(self, index: int) -> Squadron:
         return list(self.iter_squadrons())[index]
