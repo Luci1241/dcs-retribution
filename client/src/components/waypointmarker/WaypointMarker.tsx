@@ -8,7 +8,7 @@ import { Icon, LatLng, LatLngLiteral, Marker as LMarker } from "leaflet";
 import icon from "leaflet/dist/images/marker-icon.png";
 import iconShadow from "leaflet/dist/images/marker-shadow.png";
 import { MutableRefObject, useCallback, useEffect, useRef } from "react";
-import { Marker, Tooltip, useMap, useMapEvent } from "react-leaflet";
+import { Marker, Tooltip, useMapEvent } from "react-leaflet";
 
 const WAYPOINT_ICON = new Icon({
   iconUrl: icon,
@@ -29,19 +29,6 @@ interface WaypointMarkerProps {
 }
 
 const WaypointMarker = (props: WaypointMarkerProps) => {
-  // Most props of react-leaflet types are immutable and components will not
-  // update to account for changes, so we can't simply use the `permanent`
-  // property of the tooltip to control tooltip visibility based on the zoom
-  // level.
-  //
-  // On top of that, listening for zoom changes and opening/closing is not
-  // sufficient because clicking anywhere will close any opened tooltips (even
-  // if they are permanent; once openTooltip has been called that seems to no
-  // longer have any effect).
-  //
-  // Instead, listen for zoom changes and rebind the tooltip when the zoom level
-  // changes.
-  const map = useMap();
   const marker: MutableRefObject<LMarker | undefined> = useRef();
   const confirmedPositionRef = useRef<LatLng>(
     new LatLng(props.waypoint.position.lat, props.waypoint.position.lng)
@@ -101,22 +88,14 @@ const WaypointMarker = (props: WaypointMarkerProps) => {
     [props.nextPosition, props.number, props.prevPosition, props.waypoint.name]
   );
 
-  const rebindTooltip = useCallback(() => {
-    if (marker.current === undefined) {
-      return;
+  // Never pop waypoint tooltips open on map zoom. Close any open hover tooltip
+  // cleanly on zoomstart (unless this marker is actively being dragged).
+  const handleZoomStart = useCallback(() => {
+    if (!isDraggingRef.current) {
+      marker.current?.closeTooltip();
     }
-
-    const tooltip = marker.current.getTooltip();
-    if (tooltip === undefined) {
-      return;
-    }
-
-    const permanent = map.getZoom() >= 9;
-    marker.current
-      .unbindTooltip()
-      .bindTooltip(tooltip, { permanent: permanent });
-  }, [map]);
-  useMapEvent("zoomend", rebindTooltip);
+  }, []);
+  useMapEvent("zoomstart", handleZoomStart);
 
   useEffect(() => {
     positionVersionRef.current += 1;
@@ -128,7 +107,9 @@ const WaypointMarker = (props: WaypointMarkerProps) => {
 
   useEffect(() => {
     formatTooltipContentRef.current = formatTooltipContent;
-    marker.current?.setTooltipContent(formatTooltipContent());
+    if (!isDraggingRef.current) {
+      marker.current?.setTooltipContent(formatTooltipContent());
+    }
   }, [formatTooltipContent]);
 
   const waypoint = props.waypoint;
@@ -163,6 +144,7 @@ const WaypointMarker = (props: WaypointMarkerProps) => {
             m.setLatLng(preDragPositionRef.current);
             props.onLivePositionChange?.(props.number, null);
             m.setTooltipContent(formatTooltipContentRef.current());
+            m.closeTooltip?.();
 
             const draggable = (m.dragging as unknown as {
               _draggable?: { finishDrag?: (noInertia?: boolean) => void };
@@ -178,6 +160,7 @@ const WaypointMarker = (props: WaypointMarkerProps) => {
           m.setTooltipContent(
             formatDragTooltip({ lat: pos.lat, lng: pos.lng })
           );
+          m.openTooltip?.();
         },
         drag: (e) => {
           if (dragCancelledRef.current) {
@@ -192,6 +175,13 @@ const WaypointMarker = (props: WaypointMarkerProps) => {
           m.setTooltipContent(
             formatDragTooltip({ lat: pos.lat, lng: pos.lng })
           );
+          if (typeof m.isTooltipOpen === "function") {
+            if (!m.isTooltipOpen()) {
+              m.openTooltip?.();
+            }
+          } else {
+            m.openTooltip?.();
+          }
         },
         dragend: async (e) => {
           const m: LMarker = e.target;
@@ -203,6 +193,7 @@ const WaypointMarker = (props: WaypointMarkerProps) => {
             m.setLatLng(preDragPositionRef.current);
             props.onLivePositionChange?.(props.number, null);
             m.setTooltipContent(formatTooltipContentRef.current());
+            m.closeTooltip?.();
             return;
           }
 
@@ -222,12 +213,17 @@ const WaypointMarker = (props: WaypointMarkerProps) => {
             ) {
               confirmedPositionRef.current = destination;
             }
+            if (seq === dragSeqRef.current) {
+              m.setTooltipContent(formatTooltipContentRef.current());
+              m.closeTooltip?.();
+            }
           } catch (error) {
             console.error("Failed to set waypoint position", error);
             if (seq === dragSeqRef.current) {
               m.setLatLng(confirmedPositionRef.current);
               props.onLivePositionChange?.(props.number, null);
               m.setTooltipContent(formatTooltipContentRef.current());
+              m.closeTooltip?.();
             }
           }
         },
@@ -238,7 +234,7 @@ const WaypointMarker = (props: WaypointMarkerProps) => {
         }
       }}
     >
-      <Tooltip position={waypoint.position} />
+      <Tooltip permanent={false} position={waypoint.position} />
     </Marker>
   );
 };

@@ -6,6 +6,18 @@
   min-height: 100vh;
 }
 
+/* Suppress Chromium/QWebEngineView rectangular focus bounding boxes on clicked
+   interactive Leaflet SVG vectors and markers (SAM rings, supply routes, IADS
+   links, flight plans, frontlines) without affecting hover tooltips or menus. */
+.leaflet-container path.leaflet-interactive:focus,
+.leaflet-container path.leaflet-interactive:focus-visible,
+.leaflet-container .leaflet-interactive:focus,
+.leaflet-container .leaflet-interactive:focus-visible,
+.leaflet-container svg:focus,
+.leaflet-container svg:focus-visible {
+  outline: none;
+}
+
 /* Collapsible Grouped Layer Drawer */
 .tactical-layer-drawer {
   position: absolute;

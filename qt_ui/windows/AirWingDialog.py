@@ -687,9 +687,11 @@ class SquadronTreeDelegate(QStyledItemDelegate):
             pilots = len(squadron.living_pilots)
             aircraft = squadron.owned_aircraft
             unassigned = squadron.untasked_crewed_aircraft
+            qra = getattr(squadron, "intercept_reserve", 0)
+            qra_suffix = f", {qra} QRA" if qra > 0 else ""
             return (
                 f"{pilots} {'pilot' if pilots == 1 else 'pilots'}, "
-                f"{aircraft} aircraft ({unassigned} crewed unassigned)"
+                f"{aircraft} aircraft ({unassigned} crewed unassigned{qra_suffix})"
             )
         return ""
 

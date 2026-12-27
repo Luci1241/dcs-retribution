@@ -72,20 +72,20 @@ class CommonRadioChannelAllocator(RadioChannelAllocator):
         if flight.departure.atc is not None:
             flight.assign_channel(radio_id, next(channel_alloc), flight.departure.atc)
 
-        # TODO: If there ever are multiple AWACS, limit to mission relevant.
-        for awacs in mission_data.awacs:
-            flight.assign_channel(radio_id, next(channel_alloc), awacs.freq)
-
-        for jtac in mission_data.jtacs:
-            flight.assign_channel(radio_id, next(channel_alloc), jtac.freq)
-
-        if (freq := flight.package.frequency) is not None:
-            flight.assign_channel(radio_id, next(channel_alloc), freq)
-
-        if flight.arrival != flight.departure and flight.arrival.atc is not None:
-            flight.assign_channel(radio_id, next(channel_alloc), flight.arrival.atc)
-
         try:
+            # TODO: If there ever are multiple AWACS, limit to mission relevant.
+            for awacs in mission_data.awacs:
+                flight.assign_channel(radio_id, next(channel_alloc), awacs.freq)
+
+            for jtac in mission_data.jtacs:
+                flight.assign_channel(radio_id, next(channel_alloc), jtac.freq)
+
+            if (freq := flight.package.frequency) is not None:
+                flight.assign_channel(radio_id, next(channel_alloc), freq)
+
+            if flight.arrival != flight.departure and flight.arrival.atc is not None:
+                flight.assign_channel(radio_id, next(channel_alloc), flight.arrival.atc)
+
             # TODO: Skip incompatible tankers.
             for tanker in mission_data.tankers:
                 flight.assign_channel(radio_id, next(channel_alloc), tanker.freq)
@@ -180,11 +180,14 @@ class ViggenRadioChannelAllocator(RadioChannelAllocator):
             radio_id, next(channel_alloc), flight.intra_flight_channel
         )
 
-        for awacs in mission_data.awacs:
-            flight.assign_channel(radio_id, next(channel_alloc), awacs.freq)
+        try:
+            for awacs in mission_data.awacs:
+                flight.assign_channel(radio_id, next(channel_alloc), awacs.freq)
 
-        for jtac in mission_data.jtacs:
-            flight.assign_channel(radio_id, next(channel_alloc), jtac.freq)
+            for jtac in mission_data.jtacs:
+                flight.assign_channel(radio_id, next(channel_alloc), jtac.freq)
+        except StopIteration:
+            pass
 
         if flight.departure.atc is not None:
             flight.assign_channel(radio_id, 44, flight.departure.atc)  # FR24 E
