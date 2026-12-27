@@ -85,9 +85,14 @@ class PilotList(QListView):
 
 
 class AutoAssignedTaskControls(QVBoxLayout):
-    def __init__(self, squadron_model: SquadronModel) -> None:
+    def __init__(
+        self,
+        squadron_model: SquadronModel,
+        on_task_toggled: Optional[Callable[[FlightType, bool], None]] = None,
+    ) -> None:
         super().__init__()
         self.squadron_model = squadron_model
+        self._on_task_toggled = on_task_toggled
 
         self.addWidget(QLabel("Auto-assignable mission types"))
 
@@ -108,6 +113,8 @@ class AutoAssignedTaskControls(QVBoxLayout):
 
     def on_toggled(self, task: FlightType, checked: bool) -> None:
         self.squadron_model.set_auto_assignable(task, checked)
+        if self._on_task_toggled is not None:
+            self._on_task_toggled(task, checked)
 
 
 class SquadronDestinationComboBox(QComboBox):
@@ -337,7 +344,10 @@ class SquadronDialog(QDialog):
 
             self._refresh_aircraft_controls()
 
-        auto_assigned_tasks = AutoAssignedTaskControls(squadron_model)
+        auto_assigned_tasks = AutoAssignedTaskControls(
+            squadron_model,
+            on_task_toggled=self._on_auto_assignable_task_toggled,
+        )
         left_column.addLayout(auto_assigned_tasks)
 
         right_column = QVBoxLayout()
@@ -445,7 +455,24 @@ class SquadronDialog(QDialog):
             else sell_reason
         )
 
+    @staticmethod
+    def _count_increased(before: object, after: object) -> bool:
+        return isinstance(before, int) and isinstance(after, int) and after > before
+
+    def _mark_ato_dirty(self) -> None:
+        game_model = getattr(self.ato_model, "game_model", None)
+        if game_model is not None and hasattr(game_model, "set_packages_rebuild_dirty"):
+            game_model.set_packages_rebuild_dirty(True, player=self.squadron.player)
+
+    def _on_auto_assignable_task_toggled(
+        self, _task: FlightType, checked: bool
+    ) -> None:
+        if checked and self.squadron.untasked_crewed_aircraft > 0:
+            self._mark_ato_dirty()
+
     def buy_aircraft(self) -> None:
+        before_untasked = self.squadron.untasked_aircraft
+        before_crewed = self.squadron.untasked_crewed_aircraft
         try:
             self.purchase_adapter.buy_up_to(self.squadron, self._purchase_amount())
         except TransactionError as ex:
@@ -455,11 +482,18 @@ class SquadronDialog(QDialog):
             )
         finally:
             self._refresh_aircraft_controls()
+            if (
+                self.squadron.untasked_aircraft > before_untasked
+                or self.squadron.untasked_crewed_aircraft > before_crewed
+            ):
+                self._mark_ato_dirty()
             self.squadron_changed.emit(self.squadron)
             if self.ato_model.game is not None:
                 GameUpdateSignal.get_instance().updateBudget(self.ato_model.game)
 
     def sell_aircraft(self) -> None:
+        before_untasked = self.squadron.untasked_aircraft
+        before_crewed = self.squadron.untasked_crewed_aircraft
         try:
             self.purchase_adapter.sell_up_to(self.squadron, self._purchase_amount())
         except TransactionError as ex:
@@ -469,6 +503,11 @@ class SquadronDialog(QDialog):
             )
         finally:
             self._refresh_aircraft_controls()
+            if (
+                self.squadron.untasked_aircraft > before_untasked
+                or self.squadron.untasked_crewed_aircraft > before_crewed
+            ):
+                self._mark_ato_dirty()
             self.squadron_changed.emit(self.squadron)
             if self.ato_model.game is not None:
                 GameUpdateSignal.get_instance().updateBudget(self.ato_model.game)
@@ -491,6 +530,8 @@ class SquadronDialog(QDialog):
 
         with report_errors("Could not change squadron destination", self):
             destination = self.transfer_destination.itemData(index)
+            before_untasked = getattr(self.squadron, "untasked_aircraft", None)
+            before_crewed = getattr(self.squadron, "untasked_crewed_aircraft", None)
             coalition = getattr(self.squadron, "coalition", None)
             ato = getattr(coalition, "ato", None) if coalition is not None else None
             game_model = getattr(self.ato_model, "game_model", None)
@@ -580,6 +621,12 @@ class SquadronDialog(QDialog):
                 sq_tm.refresh()
             if hasattr(self, "purchase_adapter"):
                 self._refresh_aircraft_controls()
+            if SquadronDialog._count_increased(
+                before_untasked, getattr(self.squadron, "untasked_aircraft", None)
+            ) or SquadronDialog._count_increased(
+                before_crewed, getattr(self.squadron, "untasked_crewed_aircraft", None)
+            ):
+                self._mark_ato_dirty()
             self.squadron_changed.emit(self.squadron)
 
     def check_disabled_button_states(
@@ -609,11 +656,25 @@ class SquadronDialog(QDialog):
             p.name = text
 
     def toggle_ai(self) -> None:
+        from game.settings.settings import AutoAtoBehavior
+
         index = self.pilot_list.currentIndex()
         if not index.isValid():
             logging.error("Cannot toggle player/AI: no pilot is selected")
             return
+        pilot = self.squadron_model.pilot_at_index(index)
+        was_player = pilot.player
+        before_crewed = self.squadron.untasked_crewed_aircraft
         self.squadron_model.toggle_ai_state(index)
+        if self.squadron.untasked_crewed_aircraft > before_crewed or (
+            was_player
+            and not pilot.player
+            and self.squadron.player.is_blue
+            and pilot in self.squadron.available_pilots
+            and self.squadron.settings.auto_ato_behavior is AutoAtoBehavior.Never
+            and self.squadron.untasked_aircraft > 0
+        ):
+            self._mark_ato_dirty()
         self.squadron_changed.emit(self.squadron)
 
     def reset_ai_toggle_state(self, index: QModelIndex) -> None:
@@ -634,7 +695,10 @@ class SquadronDialog(QDialog):
         if not index.isValid():
             logging.error("Cannot toggle on leave state: no pilot is selected")
             return
+        before_crewed = self.squadron.untasked_crewed_aircraft
         self.squadron_model.toggle_leave_state(index)
+        if self.squadron.untasked_crewed_aircraft > before_crewed:
+            self._mark_ato_dirty()
         self.squadron_changed.emit(self.squadron)
 
     def reset_leave_toggle_state(self, index: QModelIndex) -> None:
@@ -659,5 +723,8 @@ class SquadronDialog(QDialog):
         task = self.primary_task_selector.itemData(index)
         if task is None:
             raise RuntimeError("Selected task cannot be None")
+        old_task = self.squadron.primary_task
         self.squadron.primary_task = task
+        if task != old_task and self.squadron.untasked_crewed_aircraft > 0:
+            self._mark_ato_dirty()
         self.squadron_changed.emit(self.squadron)

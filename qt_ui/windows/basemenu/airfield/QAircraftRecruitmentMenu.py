@@ -90,6 +90,16 @@ class QAircraftRecruitmentMenu(UnitTransactionFrame[Squadron]):
                 "already assigned to a mission."
             )
 
+    def buy(self, item: Squadron, quantity: int) -> None:
+        before_untasked = item.untasked_aircraft
+        before_crewed = item.untasked_crewed_aircraft
+        super().buy(item, quantity)
+        if (
+            item.untasked_aircraft > before_untasked
+            or item.untasked_crewed_aircraft > before_crewed
+        ) and hasattr(self.game_model, "set_packages_rebuild_dirty"):
+            self.game_model.set_packages_rebuild_dirty(True, player=item.player)
+
     def post_transaction_update(self) -> None:
         super().post_transaction_update()
         self.hangar_status.update_label()

@@ -7,6 +7,7 @@ from typing import Dict, Iterable, Optional, Set, TYPE_CHECKING
 
 from game.ato.airtaaskingorder import AirTaskingOrder
 from game.ato.closestairfields import ObjectiveDistanceCache
+from game.ato.flightplans.planningerror import PlanningError
 from game.ato.flighttype import FlightType
 from game.ato.package import Package
 from game.commander.missionproposals import EscortType, ProposedFlight, ProposedMission
@@ -222,9 +223,20 @@ class PackageFulfiller:
         # flights that will rendezvous with their package will be affected by
         # the other flights in the package. Escorts will not be able to
         # contribute to this.
-        for flight in builder.package.flights:
-            with tracer.trace("Flight plan population"):
-                flight.recreate_flight_plan()
+        try:
+            for flight in builder.package.flights:
+                with tracer.trace("Flight plan population"):
+                    flight.recreate_flight_plan()
+        except PlanningError as ex:
+            color = "Blue" if self.is_player else "Red"
+            logging.warning(
+                "%s: could not plan route for %s (%s); scrubbing mission",
+                color,
+                mission.location.name,
+                ex,
+            )
+            builder.release_planned_aircraft()
+            return None
 
         needed_escorts = self.check_needed_escorts(builder)
         for escort in escorts:
@@ -249,10 +261,21 @@ class PackageFulfiller:
 
         package = builder.build()
         # Add flight plans for escorts.
-        for flight in package.flights:
-            if not flight.flight_plan.waypoints:
-                with tracer.trace("Flight plan population"):
-                    flight.recreate_flight_plan()
+        try:
+            for flight in package.flights:
+                if not flight.flight_plan.waypoints:
+                    with tracer.trace("Flight plan population"):
+                        flight.recreate_flight_plan()
+        except PlanningError as ex:
+            color = "Blue" if self.is_player else "Red"
+            logging.warning(
+                "%s: could not plan escort route for %s (%s); scrubbing mission",
+                color,
+                mission.location.name,
+                ex,
+            )
+            builder.release_planned_aircraft()
+            return None
 
         if package.has_players and self.player_missions_asap:
             package.auto_asap = True

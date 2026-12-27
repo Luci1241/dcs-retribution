@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 from collections import defaultdict
+from collections.abc import Iterable
 from copy import deepcopy
 from datetime import datetime
 from typing import Dict, Optional, TYPE_CHECKING
@@ -156,11 +157,16 @@ class Package(RadioFrequencyContainer):
 
     @property
     def primary_task(self) -> Optional[FlightType]:
-        if not self.flights:
+        return self.primary_task_for(self.flights)
+
+    @staticmethod
+    def primary_task_for(flights: Iterable[Flight]) -> Optional[FlightType]:
+        flight_list = list(flights)
+        if not flight_list:
             return None
 
         flight_counts: Dict[FlightType, int] = defaultdict(lambda: 0)
-        for flight in self.flights:
+        for flight in flight_list:
             flight_counts[flight.flight_type] += 1
 
         # The package will contain a mix of mission types, but in general we can
@@ -200,7 +206,7 @@ class Package(RadioFrequencyContainer):
 
         # If we get here, our task_priorities list above is incomplete. Log the
         # issue and return the type of *any* flight in the package.
-        some_mission = next(iter(self.flights)).flight_type
+        some_mission = flight_list[0].flight_type
         logging.warning(f"Unhandled mission type: {some_mission}")
         return some_mission
 

@@ -336,7 +336,7 @@ def test_ship_ground_object_buy_and_disband_ui(monkeypatch: pytest.MonkeyPatch) 
     gm = SimpleNamespace(
         game=game_stub,
         is_ownfor=True,
-        set_packages_recalc_dirty=lambda dirty, player=None: dirty_flags.append(dirty),
+        set_packages_rebuild_dirty=lambda dirty, player=None: dirty_flags.append(dirty),
     )
     parent = QWidget()
     menu = QGroundObjectMenu(parent, ship, cp, cast(Any, gm))

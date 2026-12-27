@@ -311,7 +311,7 @@ class QGroundObjectMenu(QDialog):
         signal = GameUpdateSignal.get_instance()
         if signal is not None and hasattr(signal, "updateBudget"):
             signal.updateBudget(self.game)
-        if hasattr(self.game_model, "set_packages_recalc_dirty"):
-            self.game_model.set_packages_recalc_dirty(True)
+        if hasattr(self.game_model, "set_packages_rebuild_dirty"):
+            self.game_model.set_packages_rebuild_dirty(True)
         # Refresh the dialog
         self.do_refresh_layout()

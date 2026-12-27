@@ -3,11 +3,12 @@ from __future__ import annotations
 import dataclasses
 import itertools
 import math
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import InitVar, dataclass, field
 from datetime import datetime
 from typing import Optional, TYPE_CHECKING, Union, Dict
 
+from game.ato.flighttype import FlightType
 from game.commander.battlepositions import BattlePositions
 from game.commander.objectivefinder import ObjectiveFinder
 from game.db import GameDb
@@ -35,6 +36,7 @@ from game.utils import Distance
 
 if TYPE_CHECKING:
     from game import Game
+    from game.ato.package import Package
     from game.coalition import Coalition
     from game.transfers import Convoy, CargoShip
 
@@ -48,6 +50,7 @@ class PersistentContext:
     now: datetime
     settings: Settings
     tracer: MultiEventTracer
+    ignore_auto_ato_disabled: bool = False
 
 
 @dataclass
@@ -160,6 +163,179 @@ class TheaterState(WorldState["TheaterState"]):
                 assert isinstance(target, BuildingGroundObject)
                 yield target
 
+    def account_for_existing_packages(self, packages: Iterable[Package]) -> None:
+        """Subtract preserved packages' coverage and add carrier recovery demand."""
+        from game.ato.flightplans.rtb import Builder as RtbBuilder
+        from game.ato.package import Package as PackageCls
+        from game.commander.tasks.primitive.recovery import MARGIN
+        from game.transfers import CargoShip, Convoy
+
+        for package in packages:
+            active_flights = [
+                f
+                for f in package.flights
+                if f.alive and not isinstance(f._flight_plan_builder, RtbBuilder)
+            ]
+            if not active_flights:
+                continue
+
+            for flight in active_flights:
+                if (
+                    flight.departure.is_fleet
+                    and flight.arrival.is_fleet
+                    and not flight.is_helo
+                    and flight.flight_type is not FlightType.RECOVERY
+                    and flight.departure in self.recovery_targets
+                ):
+                    self.recovery_targets[flight.departure] += flight.count
+
+            task = PackageCls.primary_task_for(active_flights)
+            target = package.target
+
+            if (
+                task is FlightType.BARCAP
+                and isinstance(target, ControlPoint)
+                and target in self.barcaps_needed
+            ):
+                self.barcaps_needed[target] = max(0, self.barcaps_needed[target] - 1)
+
+            if (
+                any(f.flight_type is FlightType.AEWC for f in active_flights)
+                and target in self.aewc_targets
+            ):
+                self.aewc_targets.remove(target)
+
+            if task is FlightType.REFUELING and target in self.refueling_targets:
+                self.refueling_targets.remove(target)
+
+            if (
+                task is FlightType.RECOVERY
+                and isinstance(target, ControlPoint)
+                and target in self.recovery_targets
+            ):
+                self.recovery_targets[target] -= (
+                    self.context.settings.aircraft_per_recovery_tanker + MARGIN
+                )
+
+            if (
+                isinstance(target, IadsGroundObject)
+                and target in self.enemy_air_defenses
+                and task
+                in {
+                    FlightType.DEAD,
+                    FlightType.SEAD,
+                    FlightType.SEAD_SWEEP,
+                    FlightType.STRIKE,
+                    FlightType.BAI,
+                }
+            ):
+                self.eliminate_air_defense(target)
+
+            if (
+                isinstance(target, NavalGroundObject)
+                and target in self.enemy_ships
+                and task
+                in {
+                    FlightType.ANTISHIP,
+                    FlightType.DEAD,
+                    FlightType.SEAD,
+                    FlightType.STRIKE,
+                    FlightType.BAI,
+                }
+            ):
+                self.eliminate_ship(target)
+
+            if (
+                isinstance(target, TheaterGroundObject)
+                and target in self.strike_targets
+                and task
+                in {
+                    FlightType.STRIKE,
+                    FlightType.BAI,
+                    FlightType.DEAD,
+                    FlightType.ARMED_RECON,
+                }
+            ):
+                self.strike_targets.remove(target)
+
+            if (
+                isinstance(target, MotorpoolGroundObject)
+                and target in self.motorpool_targets
+                and task
+                in {
+                    FlightType.BAI,
+                    FlightType.STRIKE,
+                    FlightType.ARMED_RECON,
+                }
+            ):
+                del self.motorpool_targets[target]
+
+            if (
+                isinstance(target, ControlPoint)
+                and target in self.oca_targets
+                and task
+                in {
+                    FlightType.OCA_RUNWAY,
+                    FlightType.OCA_AIRCRAFT,
+                    FlightType.STRIKE,
+                }
+            ):
+                self.oca_targets.remove(target)
+
+            if (
+                isinstance(target, FrontLine)
+                and target in self.vulnerable_front_lines
+                and task is FlightType.CAS
+            ):
+                self.vulnerable_front_lines.remove(target)
+
+            if (
+                isinstance(target, VehicleGroupGroundObject)
+                and target.control_point in self.enemy_battle_positions
+                and self.has_battle_position(target)
+                and task
+                in {
+                    FlightType.BAI,
+                    FlightType.STRIKE,
+                    FlightType.CAS,
+                    FlightType.DEAD,
+                }
+            ):
+                self.eliminate_battle_position(target)
+
+            if (
+                isinstance(target, ControlPoint)
+                and target in self.vulnerable_control_points
+                and task is FlightType.AIR_ASSAULT
+            ):
+                self.vulnerable_control_points.remove(target)
+
+            if (
+                isinstance(target, ControlPoint)
+                and target in self.control_point_priority_queue
+                and task is FlightType.ARMED_RECON
+            ):
+                self.control_point_priority_queue.remove(target)
+                self.priority_cp = (
+                    self.control_point_priority_queue[0]
+                    if self.control_point_priority_queue
+                    else None
+                )
+
+            if (
+                isinstance(target, Convoy)
+                and target in self.enemy_convoys
+                and task in {FlightType.BAI, FlightType.CAS, FlightType.STRIKE}
+            ):
+                self.enemy_convoys.remove(target)
+
+            if (
+                isinstance(target, CargoShip)
+                and target in self.enemy_shipping
+                and task in {FlightType.ANTISHIP, FlightType.STRIKE}
+            ):
+                self.enemy_shipping.remove(target)
+
     def clone(self) -> TheaterState:
         # Do not use copy.deepcopy. Copying every TGO, control point, etc is absurdly
         # expensive.
@@ -203,7 +379,13 @@ class TheaterState(WorldState["TheaterState"]):
 
     @classmethod
     def from_game(
-        cls, game: Game, player: Player, now: datetime, tracer: MultiEventTracer
+        cls,
+        game: Game,
+        player: Player,
+        now: datetime,
+        tracer: MultiEventTracer,
+        *,
+        ignore_auto_ato_disabled: bool = False,
     ) -> TheaterState:
         coalition = game.coalition_for(player)
         finder = ObjectiveFinder(game, player)
@@ -218,6 +400,7 @@ class TheaterState(WorldState["TheaterState"]):
             now,
             game.settings,
             tracer,
+            ignore_auto_ato_disabled=ignore_auto_ato_disabled,
         )
 
         # Plan enough rounds of CAP that the target has coverage over the expected

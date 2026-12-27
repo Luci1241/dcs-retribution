@@ -102,13 +102,17 @@ class TurnState(Enum):
 
 
 @dataclass(frozen=True)
-class PackageRecalcResult:
+class PackageRebuildResult:
     player: Player
-    replanned_packages: int
-    replanned_flights: int
+    cancelled_packages: int
+    aborted_flights: int
+    preserved_packages: int
+    replanned_preserved_packages: int
+    replanned_preserved_flights: int
     skipped_custom_flights: int
     skipped_active_flights: int
-    failed_packages: list[tuple[Package, str]]
+    planned_packages: int
+    failed_preserved_packages: list[tuple[Package, str]]
 
 
 class Game:
@@ -184,6 +188,7 @@ class Game:
         self.pretense_air_groups: dict[str, Flight] = {}
         self.pretense_carrier_zones: List[str] = []
         self.debriefing_history: list[Any] = []
+        self.ato_rebuild_dirty: set[Player] = set()
 
         self.on_load(game_still_initializing=True)
 
@@ -200,6 +205,8 @@ class Game:
                 front_line.laser_code = self.laser_code_registry.alloc_laser_code()
         if not hasattr(self, "debriefing_history"):
             self.debriefing_history = []
+        if not hasattr(self, "ato_rebuild_dirty"):
+            self.ato_rebuild_dirty = set()
         # Regenerate any state that was not persisted.
         self.on_load()
 
@@ -614,6 +621,8 @@ class Game:
         )
         if for_blue:
             self.blue.initialize_turn(self.turn == 0 and squadrons_start_full, events)
+            if hasattr(self, "set_ato_rebuild_dirty"):
+                self.set_ato_rebuild_dirty(False, Player.BLUE)
         self._report_progress(
             progress_callback,
             "Planning Red coalition ATO and procurement...",
@@ -622,6 +631,8 @@ class Game:
         )
         if for_red:
             self.red.initialize_turn(self.turn == 0 and squadrons_start_full, events)
+            if hasattr(self, "set_ato_rebuild_dirty"):
+                self.set_ato_rebuild_dirty(False, Player.RED)
 
         # Plan GroundWar
         self._report_progress(
@@ -737,53 +748,152 @@ class Game:
         self.blue.compute_nav_meshes(events)
         self.red.compute_nav_meshes(events)
 
-    def recalculate_packages(
+    def is_ato_rebuild_dirty(self, player: Player) -> bool:
+        if player.is_neutral:
+            return False
+        dirty: Optional[set[Player]] = getattr(self, "ato_rebuild_dirty", None)
+        return bool(dirty and player in dirty)
+
+    def set_ato_rebuild_dirty(
+        self, dirty: bool, player: Optional[Player] = None
+    ) -> bool:
+        if player is not None and player.is_neutral:
+            return False
+        if not hasattr(self, "ato_rebuild_dirty"):
+            self.ato_rebuild_dirty = set()
+        targets = {Player.BLUE, Player.RED} if player is None else {player}
+        before = set(self.ato_rebuild_dirty)
+        if dirty:
+            self.ato_rebuild_dirty.update(targets)
+        else:
+            self.ato_rebuild_dirty.difference_update(targets)
+        return self.ato_rebuild_dirty != before
+
+    def rebuild_packages(
         self,
         events: GameUpdateEvents,
         player: Player,
         now: Optional[datetime] = None,
         progress_callback: Optional[Callable[[str, int, int], None]] = None,
-    ) -> PackageRecalcResult:
-        """Rebuild threat zones/navmeshes and reroute existing packages for one side.
+        *,
+        sim_started: bool = False,
+    ) -> PackageRebuildResult:
+        """Refresh threat/IADS/navmesh state and rebuild AI packages for one side.
 
-        Never wipes/clears ATOs or regenerates AI packages. Custom flight plans and
-        non-waiting (in-flight/active/aborted/killed) flights are preserved untouched.
+        Never calls ``initialize_turn()`` and never modifies the opposing ATO.
+        Player-slotted packages, pending relocation FERRY packages, and cargo
+        TRANSPORT packages are preserved intact; custom flight plans and
+        non-waiting flights are never overwritten.
         """
         if player.is_neutral:
-            raise ValueError("Cannot recalculate packages for neutral coalition")
+            raise ValueError("Cannot rebuild packages for neutral coalition")
 
         from .ato.flightplans.custom import Builder as CustomBuilder
         from .ato.flightplans.planningerror import PlanningError
         from .ato.flightplans.rtb import Builder as RtbBuilder
+        from .ato.flightstate.inflight import InFlight
         from .ato.flightstate.waitingforstart import WaitingForStart
+        from .orderedset import OrderedSet
+        from .theater import OffMapSpawn
 
+        coalition = self.coalition_for(player)
         sim_now = now if now is not None else self.conditions.start_time
-        packages = list(self.ato_for(player).packages)
-        total_steps = max(2, len(packages) + 2)
         side_label = "Blue" if player.is_blue else "Red"
+        total_steps = 5
 
         self._report_progress(
             progress_callback,
-            "Rebuilding threat zones and navmesh...",
+            "Refreshing threat zones, IADS network, and navmeshes...",
             0,
             total_steps,
         )
+        theater = getattr(self, "theater", None)
+        if theater is not None:
+            for tgo in getattr(theater, "ground_objects", ()):
+                tgo.invalidate_threat_poly()
+        for side_coalition in (getattr(self, "blue", None), getattr(self, "red", None)):
+            if side_coalition is not None and hasattr(
+                side_coalition, "_enemy_cp_buffer_cache"
+            ):
+                setattr(side_coalition, "_enemy_cp_buffer_cache", {})
+        if theater is not None:
+            iads = getattr(theater, "iads_network", None)
+            if iads is not None and hasattr(iads, "refresh"):
+                iads.refresh(theater.ground_objects, events)
         with logged_duration("Threat zone computation"):
             self.compute_threat_zones(events)
 
-        replanned_packages = 0
-        replanned_flights = 0
+        def _should_preserve_package(pkg: Package) -> bool:
+            if pkg.has_players:
+                return True
+            return any(
+                isinstance(f._flight_plan_builder, CustomBuilder)
+                or (
+                    f.flight_type is FlightType.FERRY
+                    and f.squadron.destination is not None
+                )
+                or (f.flight_type is FlightType.TRANSPORT and f.cargo is not None)
+                for f in pkg.flights
+            )
+
+        self._report_progress(
+            progress_callback,
+            f"Removing pure-AI {side_label} packages...",
+            1,
+            total_steps,
+        )
+        cancelled_packages = 0
+        aborted_flights = 0
+        preserved_packages: list[Package] = []
+        for pkg in list(coalition.ato.packages):
+            if _should_preserve_package(pkg):
+                preserved_packages.append(pkg)
+                continue
+            if all(f.state.cancelable for f in pkg.flights):
+                events.delete_flights_in_package(pkg)
+                coalition.ato.remove_package(pkg)
+                cancelled_packages += 1
+            else:
+                for flight in list(pkg.flights):
+                    if flight.state.cancelable:
+                        events.delete_flight(flight)
+                        pkg.remove_flight(flight)
+                    elif (
+                        isinstance(flight.state, InFlight)
+                        and not flight.state.in_combat
+                        and not isinstance(flight._flight_plan_builder, RtbBuilder)
+                    ):
+                        try:
+                            flight.abort()
+                        except PlanningError as ex:
+                            logging.warning(
+                                "Could not abort airborne %s flight %s (%s); keeping it",
+                                side_label,
+                                flight,
+                                ex,
+                            )
+                            continue
+                        aborted_flights += 1
+                        events.update_flight(flight)
+                if not pkg.flights:
+                    coalition.ato.remove_package(pkg)
+                    cancelled_packages += 1
+                else:
+                    preserved_packages.append(pkg)
+
+        self._report_progress(
+            progress_callback,
+            f"Refreshing routes for preserved {side_label} packages...",
+            2,
+            total_steps,
+        )
+        replanned_preserved_packages = 0
+        replanned_preserved_flights = 0
         skipped_custom_flights = 0
         skipped_active_flights = 0
-        failed_packages: list[tuple[Package, str]] = []
+        failed_preserved_packages: list[tuple[Package, str]] = []
 
-        for idx, package in enumerate(packages, start=1):
-            self._report_progress(
-                progress_callback,
-                f"Recalculating {side_label} package {idx}/{len(packages)}...",
-                idx,
-                total_steps,
-            )
+        for package in preserved_packages:
             to_replan: list[Flight] = []
             for flight in package.flights:
                 if isinstance(flight._flight_plan_builder, CustomBuilder):
@@ -821,14 +931,26 @@ class Game:
             ]
             all_waiting = len(to_replan) == len(package.flights)
             target_is_friendly = package.target.is_friendly(player)
-            if old_waypoints is not None and target_is_friendly:
+            support_or_defensive_tasks = {
+                FlightType.BARCAP,
+                FlightType.AEWC,
+                FlightType.REFUELING,
+                FlightType.RECOVERY,
+                FlightType.FERRY,
+                FlightType.TRANSPORT,
+            }
+            if (
+                old_waypoints is not None
+                and target_is_friendly
+                and package.primary_task not in support_or_defensive_tasks
+            ):
                 logging.warning(
                     "Skipping %s package %s (%s): target is now friendly",
                     side_label,
                     package.package_description,
                     package.target.name,
                 )
-                failed_packages.append((package, "target is now friendly"))
+                failed_preserved_packages.append((package, "target is now friendly"))
                 continue
 
             primary = package.primary_flight
@@ -858,43 +980,95 @@ class Game:
                     package.waypoints = None
                 for flight in plan_order:
                     flight.recreate_flight_plan(dump_debug_info=False)
-                if package.auto_asap and all_waiting:
-                    package.set_tot_asap(sim_now)
                 for flight in plan_order:
                     if isinstance(flight.state, WaitingForStart):
                         flight.state.start_time = flight.flight_plan.startup_time()
             except (PlanningError, RuntimeError) as ex:
                 _restore_snapshot()
                 logging.warning(
-                    "Could not recalculate %s package %s (%s): %s",
+                    "Could not reroute preserved %s package %s (%s): %s",
                     side_label,
                     package.package_description,
                     package.target.name,
                     ex,
                 )
-                failed_packages.append((package, str(ex)))
+                failed_preserved_packages.append((package, str(ex)))
                 continue
             except Exception:
                 _restore_snapshot()
                 raise
 
-            events.update_flights_in_package(package)
-            replanned_packages += 1
-            replanned_flights += len(plan_order)
-
-        with logged_duration("Computing culling positions"):
-            self.compute_unculled_zones(events)
+            for flight in plan_order:
+                events.update_flight(flight)
+            replanned_preserved_packages += 1
+            replanned_preserved_flights += len(plan_order)
 
         self._report_progress(
-            progress_callback, "Packages recalculated.", total_steps, total_steps
+            progress_callback,
+            f"Planning new {side_label} AI packages...",
+            3,
+            total_steps,
         )
-        return PackageRecalcResult(
+        preserved_set = set(coalition.ato.packages)
+        has_onmap_cp = True
+        if theater is not None:
+            has_onmap_cp = any(
+                not isinstance(cp, OffMapSpawn)
+                for cp in theater.control_points_for(player)
+            )
+        if not has_onmap_cp:
+            logging.warning(
+                "Skipping %s AI mission planning: no on-map friendly control points",
+                side_label,
+            )
+        else:
+            saved_requests = OrderedSet(coalition.procurement_requests)
+            try:
+                coalition.plan_missions(
+                    sim_now,
+                    preserved_packages=preserved_set,
+                    preserve_front_line_stances=True,
+                    ignore_auto_ato_disabled=True,
+                )
+            finally:
+                coalition.procurement_requests = saved_requests
+
+        new_packages = [
+            pkg for pkg in coalition.ato.packages if pkg not in preserved_set
+        ]
+        for pkg in new_packages:
+            for flight in pkg.flights:
+                if sim_started:
+                    flight.state.reinitialize(sim_now)
+                events.new_flight(flight)
+
+        self._report_progress(
+            progress_callback,
+            "Updating culling zones...",
+            4,
+            total_steps,
+        )
+        with logged_duration("Computing culling positions"):
+            self.compute_unculled_zones(events)
+        self.set_ato_rebuild_dirty(False, player)
+
+        self._report_progress(
+            progress_callback,
+            f"{side_label} packages rebuilt.",
+            total_steps,
+            total_steps,
+        )
+        return PackageRebuildResult(
             player=player,
-            replanned_packages=replanned_packages,
-            replanned_flights=replanned_flights,
+            cancelled_packages=cancelled_packages,
+            aborted_flights=aborted_flights,
+            preserved_packages=len(preserved_set),
+            replanned_preserved_packages=replanned_preserved_packages,
+            replanned_preserved_flights=replanned_preserved_flights,
             skipped_custom_flights=skipped_custom_flights,
             skipped_active_flights=skipped_active_flights,
-            failed_packages=failed_packages,
+            planned_packages=len(new_packages),
+            failed_preserved_packages=failed_preserved_packages,
         )
 
     def threat_zone_for(self, player: Player) -> ThreatZones:

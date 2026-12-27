@@ -257,6 +257,21 @@ class IadsNetwork:
         if not self.nodes:
             self.initialize_basic_iads()
 
+    def refresh(
+        self,
+        ground_objects: Iterator[TheaterGroundObject],
+        events: GameUpdateEvents,
+    ) -> None:
+        """Rebuild all IADS network nodes/connections and emit diff events."""
+        for node in self.nodes:
+            for connection_id in node.connections:
+                events.deleted_iads_connections.add(connection_id)
+        self.nodes.clear()
+        self.ground_objects.clear()
+        self.initialize_network(ground_objects)
+        for node in self.nodes:
+            events.update_iads_node(node)
+
     def initialize_basic_iads(self) -> None:
         """Initialize the IADS Network in basic mode (SAM & EWR only)"""
         for go in self.ground_objects.values():

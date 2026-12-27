@@ -1254,6 +1254,8 @@ class SquadronTabWidget(QWidget):
         adapter = AircraftPurchaseAdapter(
             coalition=self.game_model.game.coalition_for(self.player)
         )
+        before_untasked = squadron.untasked_aircraft
+        before_crewed = squadron.untasked_crewed_aircraft
         try:
             if is_buy:
                 adapter.buy_up_to(squadron, max_amount)
@@ -1269,6 +1271,11 @@ class SquadronTabWidget(QWidget):
             )
         finally:
             self.model.notify_data_changed()
+            if (
+                squadron.untasked_aircraft > before_untasked
+                or squadron.untasked_crewed_aircraft > before_crewed
+            ) and hasattr(self.game_model, "set_packages_rebuild_dirty"):
+                self.game_model.set_packages_rebuild_dirty(True, player=self.player)
             if self.game_model.game is not None:
                 self._in_inline_transaction = True
                 try:
@@ -1609,6 +1616,7 @@ class AirWingDialog(QDialog):
         signal.budgetupdated.connect(self._on_budget_updated)
         signal.gameupdated.connect(self._on_game_updated)
         signal.settings_changed.connect(self._on_settings_changed)
+        signal.ato_changed.connect(self._on_ato_changed)
         sq_tm = getattr(self.game_model, "squadron_transfer_model", None)
         if sq_tm is not None:
             sq_tm.transfers_changed.connect(self._on_squadron_transfers_changed)
@@ -1670,6 +1678,11 @@ class AirWingDialog(QDialog):
         self.tabs.ownfor_tab.refresh_preserving_state(structural=False)
         self.tabs.opfor_tab.refresh_preserving_state(structural=False)
 
+    def _on_ato_changed(self) -> None:
+        self.tabs.ownfor_tab.refresh_preserving_state(structural=False)
+        self.tabs.opfor_tab.refresh_preserving_state(structural=False)
+        self.tabs.inventory_view.update_table()
+
     def _on_squadron_transfers_changed(self) -> None:
         self.tabs.ownfor_tab.refresh_preserving_state(structural=False)
         self.tabs.opfor_tab.refresh_preserving_state(structural=False)
@@ -1683,6 +1696,7 @@ class AirWingDialog(QDialog):
             (signal.budgetupdated, self._on_budget_updated),
             (signal.gameupdated, self._on_game_updated),
             (signal.settings_changed, self._on_settings_changed),
+            (signal.ato_changed, self._on_ato_changed),
         ):
             try:
                 sig.disconnect(slot)

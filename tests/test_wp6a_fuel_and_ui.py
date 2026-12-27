@@ -343,9 +343,9 @@ def test_offscreen_ui_widgets_smoke(
     pkg, flight = _find_any_flight(loaded_game)
     pm = PackageModel(pkg, gm)
 
-    # ATO panel preserves Recalculate Packages button
+    # ATO panel preserves Rebuild Packages button
     ato_panel = QAirTaskingOrderPanel(gm)
-    assert hasattr(ato_panel.package_panel, "recalculate_packages_button")
+    assert hasattr(ato_panel.package_panel, "rebuild_packages_button")
     assert hasattr(ato_panel.package_panel, "search_input")
 
     # Package dialog + TOT timeline strip + Δ TOT spinbox
