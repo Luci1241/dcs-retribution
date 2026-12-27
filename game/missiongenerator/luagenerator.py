@@ -333,6 +333,10 @@ class LuaGenerator:
                 "engagementRangeMeters", str(escort.engagement_range_meters)
             )
 
+        enabled_plugins_object = lua_data.add_item("enabledPlugins")
+        for plugin in LuaPluginManager.plugins():
+            enabled_plugins_object.add_key_value(plugin.identifier, plugin.enabled)
+
         trigger = TriggerStart(comment="Set DCS Retribution data")
         trigger.add_action(DoScript(String(lua_data.create_operations_lua())))
         self.mission.triggerrules.triggers.append(trigger)

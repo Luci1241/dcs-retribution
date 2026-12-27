@@ -491,6 +491,17 @@ local function setupJtac(def)
             .. tostring(def.frontline) .. ")-------")
     end
 
+    -- Belt-and-suspenders: if CTLD somehow started JTACAutoLase for this drone
+    -- (e.g. legacy mission template), stop and clean it up before MOOSE takes over.
+    if ctld then
+        if type(ctld.JTACAutoLaseStop) == "function" then
+            pcall(ctld.JTACAutoLaseStop, def.groupName)
+        end
+        if type(ctld.cleanupJTAC) == "function" then
+            pcall(ctld.cleanupJTAC, def.groupName)
+        end
+    end
+
     -- Step 1: orbit for this one drone.
     local coord     = g:GetCoordinate()
     if not coord then
@@ -538,6 +549,8 @@ local function setupJtac(def)
     inst:SetLaserCodes({ def.laserCode })
 
     inst._currentOrbitAuftrag = racetrack
+    inst._orbitCenter         = coord
+    inst._orbitAlt            = def.orbitAlt
     inst._homeCoord           = coord
     inst._altHomeFt           = def.orbitAlt
     inst._altTgtFt            = def.orbitAlt + 1000
@@ -590,19 +603,56 @@ local function setupJtac(def)
         if MooseAutolaseDebug then MESSAGE:New(text, 15, def.callsign .. " Queue"):ToAll() end
     end
 
+    local function _isOrbitOver(auf)
+        if not auf then return true end
+        local ok, over = pcall(function()
+            return auf.IsOver and auf:IsOver() or false
+        end)
+        return (not ok) or (over == true)
+    end
+
     -- Retask this drone's orbit toward the lased target.
     function inst:_ReplaceOrbitAt(coord2, altFt, reasonTag)
         if not coord2 then return end
-        if self._currentOrbitAuftrag then
-            pcall(function() self._currentOrbitAuftrag:Cancel() end); self._currentOrbitAuftrag = nil
+        local targetAlt = altFt or self._altTgtFt
+        local current = self._currentOrbitAuftrag
+        if not _isOrbitOver(current) and self._orbitCenter and self._orbitAlt == targetAlt then
+            local okDist, dist = pcall(function()
+                return coord2:Get2DDistance(self._orbitCenter)
+            end)
+            if okDist and type(dist) == "number" and dist <= 1500 then
+                if MooseAutolaseDebug then
+                    env.info(string.format(
+                        "JTAC %s keeping existing orbit (delta=%.0fm, alt=%d ft) [%s]",
+                        jtacName, dist, targetAlt, tostring(reasonTag or "update")))
+                end
+                return
+            end
         end
-        local newOrbit = AUFTRAG:NewORBIT_CIRCLE(coord2, altFt or self._altTgtFt, self._orbitSpeedKts)
+        if self._currentOrbitAuftrag then
+            local oldOrbit = self._currentOrbitAuftrag
+            self._currentOrbitAuftrag = nil
+            if not _isOrbitOver(oldOrbit) then
+                pcall(function()
+                    -- Mark replaced orbit as succeeded before cancelling so MOOSE
+                    -- AUFTRAG:Evaluate() (coordinate target still alive / Ntargets > 0)
+                    -- logs success instead of failed!
+                    if type(oldOrbit.AddConditionSuccess) == "function" then
+                        oldOrbit:AddConditionSuccess(function() return true end)
+                    end
+                    oldOrbit:Cancel()
+                end)
+            end
+        end
+        local newOrbit = AUFTRAG:NewORBIT_CIRCLE(coord2, targetAlt, self._orbitSpeedKts)
         newOrbit:SetPriority(1, true, 1)
         fg:AddMission(newOrbit)
         self._currentOrbitAuftrag = newOrbit
+        self._orbitCenter         = coord2
+        self._orbitAlt            = targetAlt
         if MooseAutolaseDebug then
             env.info(string.format("JTAC %s orbit RECENTERED at %s (alt %d ft) [%s]",
-                jtacName, coord2:ToStringMGRS(), altFt or self._altTgtFt, tostring(reasonTag or "update")))
+                jtacName, coord2:ToStringMGRS(), targetAlt, tostring(reasonTag or "update")))
         end
         _DumpMissionQueue(reasonTag or "orbit retask")
     end
@@ -721,8 +771,12 @@ local function setupJtac(def)
     _DumpMissionQueue("initial")
 end
 
-for _, def in ipairs(MooseAutolaseJTACs) do
-    setupJtac(def)
+if not (GROUP and FLIGHTGROUP and AUFTRAG and AUTOLASE and SET_GROUP and SET_CLIENT and ZONE_GROUP and SMOKECOLOR) then
+    env.info("DCSRetribution|MOOSE Autolase plugin - MOOSE not loaded, skipping setup")
+else
+    for _, def in ipairs(MooseAutolaseJTACs) do
+        setupJtac(def)
+    end
 end
 
 env.info("-----DCSRetribution|MOOSE Autolase plugin - configuration end ------")

@@ -143,18 +143,13 @@ class MooseAutolasePlugin(LuaPlugin):
             "end\n"
         )
 
-        # MooseAutolase drives JTAC lasing; when ctld's own JTAC autolase is off,
-        # suppress ctld's stale "JTAC Status" F10 menu (it would report "no active
-        # jtacs"). Runs after ctld's CTLD.lua init (ctld is injected first) and
-        # before ctld's periodic addF10MenuOptions, so the menu is never added.
-        # Guard dcsRetribution/.plugins before indexing .ctld: this block is a
-        # sibling of the MooseAutolase config above, so it also runs when this is
-        # not a full Retribution mission (dcsRetribution nil) — indexing .plugins
-        # then would error.
+        # MooseAutolase owns JTAC lasing when enabled and MOOSE is loaded
+        # (ctld-config.lua defers via dcsRetribution.enabledPlugins.MooseAutolase),
+        # so suppress ctld's stale "JTAC Status" F10 menu when both ctld and MOOSE
+        # are loaded (leaving Pretense / MOOSE-absent missions untouched).
         lua += (
-            "if ctld and dcsRetribution and dcsRetribution.plugins "
-            "and not (dcsRetribution.plugins.ctld "
-            "and dcsRetribution.plugins.ctld.autolase) then\n"
+            "if ctld and GROUP and FLIGHTGROUP and AUFTRAG and AUTOLASE "
+            "and SET_GROUP and SET_CLIENT and ZONE_GROUP and SMOKECOLOR then\n"
             "    ctld.JTAC_jtacStatusF10 = false\n"
             "end\n"
         )
