@@ -77,16 +77,16 @@ local unitPayloads = {
 			["name"] = "ANTISHIP",
 			["pylons"] = {
 				[1] = {
-					["CLSID"] = "{LAU_SNEB68G}",
+					["CLSID"] = "{TELSON8_SNEBT253}",
 					["num"] = 2,
 				},
 				[2] = {
 					["CLSID"] = "{IR_Deflector}",
-					["num"] = 6,
+					["num"] = 4,
 				},
 				[3] = {
 					["CLSID"] = "{FAS}",
-					["num"] = 5,
+					["num"] = 3,
 				},
 			},
 			["tasks"] = {
@@ -111,6 +111,31 @@ local unitPayloads = {
 				[4] = {
 					["CLSID"] = "{TELSON8_SNEBT257}",
 					["num"] = 1,
+				},
+			},
+			["tasks"] = {
+				[1] = 31,
+			},
+		},
+		[6] = {
+			["displayName"] = "Retribution Escort",
+			["name"] = "Retribution Escort",
+			["pylons"] = {
+				[1] = {
+					["CLSID"] = "{SA342_Mistral_R2}",
+					["num"] = 1,
+				},
+				[2] = {
+					["CLSID"] = "{SA342_Mistral_L2}",
+					["num"] = 2,
+				},
+				[3] = {
+					["CLSID"] = "{FAS}",
+					["num"] = 3,
+				},
+				[4] = {
+					["CLSID"] = "{IR_Deflector}",
+					["num"] = 4,
 				},
 			},
 			["tasks"] = {

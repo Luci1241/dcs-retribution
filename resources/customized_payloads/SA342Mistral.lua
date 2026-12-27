@@ -5,26 +5,10 @@ local unitPayloads = {
 			["name"] = "CAS",
 			["pylons"] = {
 				[1] = {
-					["CLSID"] = "{MBDA_MistralD}",
-					["num"] = 1,
-				},
-				[2] = {
-					["CLSID"] = "{MBDA_MistralG}",
-					["num"] = 2,
-				},
-				[3] = {
-					["CLSID"] = "{MBDA_MistralD}",
-					["num"] = 3,
-				},
-				[4] = {
-					["CLSID"] = "{MBDA_MistralG}",
-					["num"] = 4,
-				},
-				[5] = {
 					["CLSID"] = "{IR_Deflector}",
 					["num"] = 6,
 				},
-				[6] = {
+				[2] = {
 					["CLSID"] = "{FAS}",
 					["num"] = 5,
 				},
@@ -37,26 +21,10 @@ local unitPayloads = {
 			["name"] = "SEAD",
 			["pylons"] = {
 				[1] = {
-					["CLSID"] = "{MBDA_MistralD}",
-					["num"] = 1,
-				},
-				[2] = {
-					["CLSID"] = "{MBDA_MistralG}",
-					["num"] = 2,
-				},
-				[3] = {
-					["CLSID"] = "{MBDA_MistralD}",
-					["num"] = 3,
-				},
-				[4] = {
-					["CLSID"] = "{MBDA_MistralG}",
-					["num"] = 4,
-				},
-				[5] = {
 					["CLSID"] = "{FAS}",
 					["num"] = 5,
 				},
-				[6] = {
+				[2] = {
 					["CLSID"] = "{IR_Deflector}",
 					["num"] = 6,
 				},
@@ -69,26 +37,10 @@ local unitPayloads = {
 			["name"] = "CAP",
 			["pylons"] = {
 				[1] = {
-					["CLSID"] = "{MBDA_MistralD}",
-					["num"] = 1,
-				},
-				[2] = {
-					["CLSID"] = "{MBDA_MistralG}",
-					["num"] = 2,
-				},
-				[3] = {
-					["CLSID"] = "{MBDA_MistralD}",
-					["num"] = 3,
-				},
-				[4] = {
-					["CLSID"] = "{MBDA_MistralG}",
-					["num"] = 4,
-				},
-				[5] = {
 					["CLSID"] = "{IR_Deflector}",
 					["num"] = 6,
 				},
-				[6] = {
+				[2] = {
 					["CLSID"] = "{FAS}",
 					["num"] = 5,
 				},
@@ -101,26 +53,10 @@ local unitPayloads = {
 			["name"] = "ANTISHIP",
 			["pylons"] = {
 				[1] = {
-					["CLSID"] = "{SA342_Mistral_R1}",
-					["num"] = 1,
-				},
-				[2] = {
-					["CLSID"] = "{SA342_Mistral_L1}",
-					["num"] = 2,
-				},
-				[3] = {
-					["CLSID"] = "{SA342_Mistral_R1}",
-					["num"] = 3,
-				},
-				[4] = {
-					["CLSID"] = "{SA342_Mistral_L1}",
-					["num"] = 4,
-				},
-				[5] = {
 					["CLSID"] = "{IR_Deflector}",
 					["num"] = 6,
 				},
-				[6] = {
+				[2] = {
 					["CLSID"] = "{FAS}",
 					["num"] = 5,
 				},
@@ -133,26 +69,10 @@ local unitPayloads = {
 			["name"] = "STRIKE",
 			["pylons"] = {
 				[1] = {
-					["CLSID"] = "{MBDA_MistralD}",
-					["num"] = 1,
-				},
-				[2] = {
-					["CLSID"] = "{MBDA_MistralG}",
-					["num"] = 2,
-				},
-				[3] = {
-					["CLSID"] = "{MBDA_MistralD}",
-					["num"] = 3,
-				},
-				[4] = {
-					["CLSID"] = "{MBDA_MistralG}",
-					["num"] = 4,
-				},
-				[5] = {
 					["CLSID"] = "{FAS}",
 					["num"] = 5,
 				},
-				[6] = {
+				[2] = {
 					["CLSID"] = "{IR_Deflector}",
 					["num"] = 6,
 				},

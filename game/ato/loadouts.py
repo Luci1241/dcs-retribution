@@ -268,20 +268,23 @@ class Loadout:
             clsid = p["CLSID"]
             if not clsid:
                 continue
-            if Weapon.with_clsid(clsid) is None:
+            weapon = Weapon.with_clsid(clsid)
+            if weapon is None:
                 return False
             if not pobit_active and clsid in POBIT_WEAPON_CLSIDS:
                 return False
-            if dcs_unit_type is F_16C_50:
+            if dcs_unit_type is not None:
                 p_num = p.get("num", key)
-                if p_num not in F_16C_50.pylons:
+                if p_num not in dcs_unit_type.pylons:
                     return False
-            if dcs_unit_type is FA_18C_hornet and aim174b_active:
-                p_num = p.get("num", key)
                 if (
-                    clsid == CH_AIM174B_CHEEK_CLSID
+                    dcs_unit_type is FA_18C_hornet
+                    and aim174b_active
+                    and clsid == CH_AIM174B_CHEEK_CLSID
                     and p_num in CH_AIM174B_DISALLOWED_CHEEK_STATIONS
                 ):
+                    return False
+                if not Pylon.for_dcs_type(dcs_unit_type, p_num).can_equip(weapon):
                     return False
         return True
 
