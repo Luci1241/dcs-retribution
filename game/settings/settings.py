@@ -160,8 +160,19 @@ class Settings:
         "In game labels",
         page=DIFFICULTY_PAGE,
         section=MISSION_RESTRICTIONS_SECTION,
-        choices=["Full", "Abbreviated", "Dot Only", "Neutral Dot", "Off"],
-        default="Full",
+        choices=[
+            "Player preference",
+            "Full",
+            "Abbreviated",
+            "Dot Only",
+            "Neutral Dot",
+            "Off",
+        ],
+        default="Player preference",
+        detail=(
+            "Leave on 'Player preference' to use each player's DCS settings, "
+            "or enforce a label mode in mission forcedOptions."
+        ),
     )
     map_coalition_visibility: Views = choices_option(
         "Map visibility options",
@@ -176,11 +187,13 @@ class Settings:
         },
         default=Views.All,
     )
-    external_views_allowed: bool = boolean_option(
-        "Allow external views",
-        DIFFICULTY_PAGE,
-        MISSION_RESTRICTIONS_SECTION,
-        default=True,
+    external_views_allowed: Optional[bool] = choices_option(
+        "External views",
+        page=DIFFICULTY_PAGE,
+        section=MISSION_RESTRICTIONS_SECTION,
+        choices={"Player preference": None, "Enforced on": True, "Enforced off": False},
+        default=None,
+        detail="Controls F2/F5/F11 external and spectator views in DCS forcedOptions.",
     )
 
     easy_communication: Optional[bool] = choices_option(
@@ -197,6 +210,38 @@ class Settings:
         section=MISSION_RESTRICTIONS_SECTION,
         choices={"Player preference": None, "Enforced on": True, "Enforced off": False},
         default=None,
+        detail="Controls DCS Battle Damage Assessment (BDA / RBDAI) notifications.",
+    )
+
+    immortal: Optional[bool] = choices_option(
+        "Immortal",
+        page=DIFFICULTY_PAGE,
+        section=MISSION_RESTRICTIONS_SECTION,
+        choices={"Player preference": None, "Enforced on": True, "Enforced off": False},
+        default=None,
+        detail="Enforces DCS mission-wide aircraft immortality in forcedOptions.",
+    )
+
+    unlimited_fuel: Optional[bool] = choices_option(
+        "Unlimited fuel",
+        page=DIFFICULTY_PAGE,
+        section=MISSION_RESTRICTIONS_SECTION,
+        choices={"Player preference": None, "Enforced on": True, "Enforced off": False},
+        default=None,
+        detail=(
+            "Enforces DCS mission-wide unlimited fuel for all aircraft (including players). "
+            "Leave on 'Player preference' or 'Enforced off' to keep AI-only wingman unlimited "
+            "fuel controlled independently by 'AI flights have unlimited fuel'."
+        ),
+    )
+
+    unlimited_weapons: Optional[bool] = choices_option(
+        "Unlimited weapons",
+        page=DIFFICULTY_PAGE,
+        section=MISSION_RESTRICTIONS_SECTION,
+        choices={"Player preference": None, "Enforced on": True, "Enforced off": False},
+        default=None,
+        detail="Enforces DCS mission-wide unlimited weapons in forcedOptions.",
     )
 
     # CAMPAIGN DOCTRINE
@@ -1717,6 +1762,7 @@ class Settings:
         # restore Enum & timedelta types
         s = Settings()
         Settings._migrate_legacy_fast_forward(state)
+        Settings._migrate_forced_options(state)
         for key, value in list(state.items()):
             default = s.__dict__.get(key)
             if isinstance(default, Enum):
@@ -1757,6 +1803,15 @@ class Settings:
             if isinstance(restored, enum_cls):
                 return restored
         return None
+
+    @staticmethod
+    def _migrate_forced_options(state: dict[str, Any]) -> None:
+        """Preserve pre-#490 forcedOptions defaults when loading older saves."""
+        if "immortal" not in state:
+            if state.get("labels") == "Full":
+                state["labels"] = "Player preference"
+            if state.get("external_views_allowed") is True:
+                state["external_views_allowed"] = None
 
     @staticmethod
     def _migrate_legacy_fast_forward(state: dict[str, Any]) -> None:
