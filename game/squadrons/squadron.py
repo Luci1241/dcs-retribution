@@ -532,7 +532,6 @@ class Squadron:
         from game.ato.flightplans.planningerror import PlanningError
         from game.ato.flightplans.waypointbuilder import WaypointBuilder
         from game.ato.flightwaypointtype import FlightWaypointType
-        from game.theater import OffMapSpawn
 
         updated: list[Flight] = []
         for package in list(self.coalition.ato.packages):
@@ -543,22 +542,21 @@ class Squadron:
                     or not flight.state.cancelable
                 ):
                     continue
-                saved_wpts: list[tuple[Any, Any, Any, Any, Any]] = []
+                saved_wpts: list[tuple[Any, Any, Any, Any, Any, Any, Any, Any, Any]] = (
+                    []
+                )
                 if isinstance(flight.flight_plan, CustomFlightPlan):
-                    is_offmap = isinstance(self.arrival, OffMapSpawn)
-                    new_land = (
-                        WaypointBuilder(flight).land(self.arrival)
-                        if is_offmap
-                        else None
-                    )
+                    new_land: Optional[Any] = None
                     for wpt in flight.flight_plan.waypoints:
-                        is_exit = (
-                            wpt.waypoint_type == FlightWaypointType.NAV
-                            and wpt.name == "Exit theater"
+                        is_exit = wpt.waypoint_type == FlightWaypointType.NAV and (
+                            wpt.description == "Exit theater"
+                            or wpt.pretty_name == "Exit theater"
                         )
                         if wpt.waypoint_type == FlightWaypointType.LANDING_POINT or (
-                            is_exit and not is_offmap
+                            is_exit
                         ):
+                            if new_land is None:
+                                new_land = WaypointBuilder(flight).land(self.arrival)
                             saved_wpts.append(
                                 (
                                     wpt,
@@ -566,27 +564,42 @@ class Squadron:
                                     wpt.position,
                                     wpt.waypoint_type,
                                     wpt.name,
+                                    wpt.alt,
+                                    wpt.alt_type,
+                                    wpt.description,
+                                    wpt.pretty_name,
                                 )
                             )
-                            if new_land is not None:
-                                wpt.control_point = new_land.control_point
-                                wpt.position = new_land.position
-                                wpt.waypoint_type = new_land.waypoint_type
-                                wpt.name = new_land.name
-                            else:
-                                wpt.control_point = self.arrival
-                                wpt.position = self.arrival.position
-                                wpt.waypoint_type = FlightWaypointType.LANDING_POINT
-                                if is_exit:
-                                    wpt.name = "LANDING"
+                            wpt.control_point = new_land.control_point
+                            wpt.position = new_land.position
+                            wpt.waypoint_type = new_land.waypoint_type
+                            wpt.name = new_land.name
+                            wpt.alt = new_land.alt
+                            wpt.alt_type = new_land.alt_type
+                            wpt.description = new_land.description
+                            wpt.pretty_name = new_land.pretty_name
                 try:
                     flight.recreate_flight_plan()
                 except PlanningError:
-                    for wpt, cp, pos, wtype, wname in saved_wpts:
+                    for (
+                        wpt,
+                        cp,
+                        pos,
+                        wtype,
+                        wname,
+                        alt,
+                        alt_type,
+                        desc,
+                        pretty_name,
+                    ) in saved_wpts:
                         wpt.control_point = cp
                         wpt.position = pos
                         wpt.waypoint_type = wtype
                         wpt.name = wname
+                        wpt.alt = alt
+                        wpt.alt_type = alt_type
+                        wpt.description = desc
+                        wpt.pretty_name = pretty_name
                     logging.warning(
                         "Could not replan %s after relocation update for %s",
                         flight,

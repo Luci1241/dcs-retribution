@@ -893,35 +893,52 @@ class QPackagePanel(QGroupBox):
         from game.ato.flighttype import FlightType
 
         target_set = set(targets)
-        affected_squadrons = {
-            f.squadron
-            for p in targets
-            for f in p.flights
-            if f.flight_type is FlightType.FERRY
-            and f.state.cancelable
-            and f.squadron.destination is not None
-        }
-        candidates_to_cancel = [
-            sq
-            for sq in affected_squadrons
-            if not any(
-                other.squadron == sq
-                and other.flight_type is FlightType.FERRY
-                and (other_pkg not in target_set or not other.state.cancelable)
-                for other_pkg in self.ato_model.ato.packages
-                for other in other_pkg.flights
+        sim_controller = getattr(self.game_model, "sim_controller", None)
+        pause_ctx = (
+            sim_controller.paused_sim()
+            if (
+                sim_controller is not None
+                and getattr(sim_controller, "game_loop", None) is not None
             )
-        ]
+            else nullcontext()
+        )
         cancelled_reloc_count = 0
-        saved_dests = [(sq, sq.destination) for sq in candidates_to_cancel]
-        try:
-            for sq in candidates_to_cancel:
-                if sq.destination is not None and sq.can_cancel_relocation() is None:
-                    sq.destination = None
-                    cancelled_reloc_count += 1
-        finally:
-            for sq, dest in saved_dests:
-                sq.destination = dest
+        with pause_ctx:
+            saved_dests: list[tuple] = []
+            try:
+                for p in targets:
+                    if not p.flights or not all(
+                        f.flight_type is FlightType.FERRY and f.state.cancelable
+                        for f in p.flights
+                    ):
+                        continue
+                    losing = []
+                    seen = set()
+                    for f in p.flights:
+                        sq = f.squadron
+                        if sq.destination is None or sq in seen:
+                            continue
+                        if not any(
+                            other.squadron == sq
+                            and other.flight_type is FlightType.FERRY
+                            and (
+                                other_pkg not in target_set
+                                or not other.state.cancelable
+                            )
+                            for other_pkg in self.ato_model.ato.packages
+                            for other in other_pkg.flights
+                        ):
+                            seen.add(sq)
+                            losing.append(sq)
+                    if losing and not AtoModel._joint_cancel_errors(losing):
+                        for sq in losing:
+                            if sq.destination is not None:
+                                saved_dests.append((sq, sq.destination))
+                                sq.destination = None
+                                cancelled_reloc_count += 1
+            finally:
+                for sq, dest in saved_dests:
+                    sq.destination = dest
         msg = f"Cancel/abort {len(targets)} AI-only package(s) with no player slots?"
         if cancelled_reloc_count > 0:
             msg += (

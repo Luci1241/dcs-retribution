@@ -79,10 +79,16 @@ class _FakeWaypoint:
         waypoint_type: FlightWaypointType,
         control_point: Optional[_FakeCp] = None,
         name: str = "LANDING",
+        description: str = "Land",
+        pretty_name: str = "Land",
     ) -> None:
         self.waypoint_type = waypoint_type
         self.control_point = control_point
         self.name = name
+        self.alt = 0.0
+        self.alt_type = "RADIO"
+        self.description = description
+        self.pretty_name = pretty_name
         self.position = (
             _FakePoint(control_point.position.x, control_point.position.y)
             if control_point is not None
@@ -332,7 +338,15 @@ def test_cancel_ferry_flights_keeps_unrelated_empty_package() -> None:
     assert ferry_pkg not in blue_ato.packages
 
 
-def test_replan_active_flights_updates_standard_and_custom_skips_airborne() -> None:
+def test_replan_active_flights_updates_standard_and_custom_skips_airborne(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "game.ato.flightplans.waypointbuilder.WaypointBuilder",
+        lambda _fl: SimpleNamespace(
+            land=lambda cp: _FakeWaypoint(FlightWaypointType.LANDING_POINT, cp)
+        ),
+    )
     game, _gm, home, dest, blue_ato, _red_ato = _make_world()
     sq = _FakeSquadron("77th FS", home, dest, blue_ato)
     combat_pkg = _FakePackage(dest)
@@ -733,3 +747,70 @@ def test_squadron_transfer_model_comms_release_blue_only() -> None:
     assert gm.squadron_transfer_model.cancel_transfer(cast(Any, red_sq)) is True
     gm.release_freq.assert_not_called()
     gm.release_tacan.assert_not_called()
+
+
+def test_abort_non_cancelable_flight_does_not_raise() -> None:
+    game, gm, home, dest, blue_ato, _red_ato = _make_world()
+    sq = _FakeSquadron("77th FS", home, dest, blue_ato)
+    pkg = _FakePackage(dest)
+    airborne = _FakeFlight(sq, FlightType.DEAD, pkg, cancelable=False)
+    pkg.add_flight(airborne)
+    blue_ato.add_package(cast(Any, pkg))
+
+    pkg_model = PackageModel(cast(Any, pkg), cast(Any, gm))
+    pkg_model.cancel_or_abort_flight(cast(Any, airborne))
+    assert getattr(airborne, "aborted", False) is True
+
+
+def test_shared_origin_parking_contention_mixed_packages() -> None:
+    origin = _SharedOriginCp("Shared Base", total_parking=6)
+    game, gm, _home, dest, blue_ato, _red_ato = _make_world(home_parking=20)
+    sq1 = _FakeSquadron("Sq1", origin, dest, blue_ato, owned=4)
+    sq2 = _FakeSquadron("Sq2", origin, dest, blue_ato, owned=4)
+    origin.squadrons.extend([sq1, sq2])
+    game.blue_squadrons.extend([sq1, sq2])
+
+    # Single mixed package with two relocating squadrons sharing 6 slots
+    mixed = _FakePackage(dest)
+    f1 = _FakeFlight(sq1, FlightType.FERRY, mixed, cancelable=True)
+    f2 = _FakeFlight(sq2, FlightType.FERRY, mixed, cancelable=True)
+    aewc = _FakeFlight(sq1, FlightType.AEWC, mixed, cancelable=True)
+    mixed.add_flight(f1)
+    mixed.add_flight(f2)
+    mixed.add_flight(aewc)
+    blue_ato.add_package(cast(Any, mixed))
+
+    errors: list[str] = []
+    gm.ato_model.relocation_cancel_failed.connect(errors.append)
+
+    gm.ato_model.cancel_or_abort_package(cast(Any, mixed))
+    assert sq1.destination is None
+    assert f1 not in mixed.flights
+    assert sq2.destination is dest
+    assert f2 in mixed.flights
+    assert aewc not in mixed.flights
+    assert len(errors) == 1
+
+    # Bulk mixed packages sharing 6 slots
+    sq1.destination = dest
+    blue_ato.clear()
+    errors.clear()
+    mix1 = _FakePackage(dest)
+    mf1 = _FakeFlight(sq1, FlightType.FERRY, mix1, cancelable=True)
+    mix1.add_flight(mf1)
+    mix1.add_flight(_FakeFlight(sq1, FlightType.AEWC, mix1, cancelable=True))
+    mix2 = _FakePackage(dest)
+    mf2 = _FakeFlight(sq2, FlightType.FERRY, mix2, cancelable=True)
+    mix2.add_flight(mf2)
+    mix2.add_flight(_FakeFlight(sq2, FlightType.AEWC, mix2, cancelable=True))
+    blue_ato.add_package(cast(Any, mix1))
+    blue_ato.add_package(cast(Any, mix2))
+
+    gm.ato_model.cancel_or_abort_packages(
+        [cast(Any, mix1), cast(Any, mix2)], cancel_pending_relocations=True
+    )
+    assert cast(Any, sq1).destination is None
+    assert mf1 not in mix1.flights
+    assert cast(Any, sq2).destination is dest
+    assert mf2 in mix2.flights
+    assert len(errors) == 1
