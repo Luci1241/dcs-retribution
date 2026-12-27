@@ -314,6 +314,11 @@ function CommitBoundary(props: CommitBoundaryProps) {
     return <></>;
   }
   if (error) {
+    // Flights deleted during package rebuilds/cancellations can briefly race
+    // with commit-boundary fetches and return 404; treat that silently.
+    if ("status" in error && error.status === 404) {
+      return <></>;
+    }
     console.error(`Error loading commit boundary for ${props.flightId}`, error);
     return <></>;
   }
