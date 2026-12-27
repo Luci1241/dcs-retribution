@@ -1609,6 +1609,9 @@ class AirWingDialog(QDialog):
         signal.budgetupdated.connect(self._on_budget_updated)
         signal.gameupdated.connect(self._on_game_updated)
         signal.settings_changed.connect(self._on_settings_changed)
+        sq_tm = getattr(self.game_model, "squadron_transfer_model", None)
+        if sq_tm is not None:
+            sq_tm.transfers_changed.connect(self._on_squadron_transfers_changed)
         self.finished.connect(self._disconnect_signals)
 
     def _update_footer(self, game: Optional[Game]) -> None:
@@ -1667,6 +1670,10 @@ class AirWingDialog(QDialog):
         self.tabs.ownfor_tab.refresh_preserving_state(structural=False)
         self.tabs.opfor_tab.refresh_preserving_state(structural=False)
 
+    def _on_squadron_transfers_changed(self) -> None:
+        self.tabs.ownfor_tab.refresh_preserving_state(structural=False)
+        self.tabs.opfor_tab.refresh_preserving_state(structural=False)
+
     def _disconnect_signals(self, _result: int = 0) -> None:
         if self._signals_disconnected:
             return
@@ -1679,6 +1686,12 @@ class AirWingDialog(QDialog):
         ):
             try:
                 sig.disconnect(slot)
+            except (RuntimeError, TypeError):
+                pass
+        sq_tm = getattr(self.game_model, "squadron_transfer_model", None)
+        if sq_tm is not None:
+            try:
+                sq_tm.transfers_changed.disconnect(self._on_squadron_transfers_changed)
             except (RuntimeError, TypeError):
                 pass
 

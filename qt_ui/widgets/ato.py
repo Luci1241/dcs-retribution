@@ -670,22 +670,46 @@ class QPackagePanel(QGroupBox):
 
     def _connect_game_signals(self) -> None:
         signal = GameUpdateSignal.get_instance()
-        if signal is None:
-            return
-        self._connected_game_signal = signal
-        signal.packages_recalc_dirty_changed.connect(self.update_recalculate_button)
-        signal.gameupdated.connect(self.update_recalculate_button)
+        if signal is not None:
+            self._connected_game_signal = signal
+            signal.packages_recalc_dirty_changed.connect(self.update_recalculate_button)
+            signal.gameupdated.connect(self.update_recalculate_button)
+        sq_tm = getattr(self.game_model, "squadron_transfer_model", None)
+        if sq_tm is not None:
+            sq_tm.transfers_changed.connect(self.update_clear_buttons)
+        for model in (
+            getattr(self.game_model, "ato_model", None),
+            getattr(self.game_model, "red_ato_model", None),
+        ):
+            if model is not None and hasattr(model, "relocation_cancel_failed"):
+                model.relocation_cancel_failed.connect(self.on_relocation_cancel_failed)
 
     def _disconnect_game_signals(self, *_args) -> None:
         signal = self._connected_game_signal
         self._connected_game_signal = None
-        if signal is None:
-            return
-        for sig in (signal.packages_recalc_dirty_changed, signal.gameupdated):
+        if signal is not None:
+            for sig in (signal.packages_recalc_dirty_changed, signal.gameupdated):
+                try:
+                    sig.disconnect(self.update_recalculate_button)
+                except (RuntimeError, TypeError):
+                    pass
+        sq_tm = getattr(self.game_model, "squadron_transfer_model", None)
+        if sq_tm is not None:
             try:
-                sig.disconnect(self.update_recalculate_button)
+                sq_tm.transfers_changed.disconnect(self.update_clear_buttons)
             except (RuntimeError, TypeError):
                 pass
+        for model in (
+            getattr(self.game_model, "ato_model", None),
+            getattr(self.game_model, "red_ato_model", None),
+        ):
+            if model is not None and hasattr(model, "relocation_cancel_failed"):
+                try:
+                    model.relocation_cancel_failed.disconnect(
+                        self.on_relocation_cancel_failed
+                    )
+                except (RuntimeError, TypeError):
+                    pass
 
     def update_recalculate_button(self, *_args) -> None:
         player = self.current_player
@@ -794,6 +818,9 @@ class QPackagePanel(QGroupBox):
             except RuntimeError:
                 pass
 
+    def on_relocation_cancel_failed(self, reason: str) -> None:
+        QMessageBox.warning(self, "Transfer not cancelled", reason)
+
     def on_client_slots_changed(self, *_args) -> None:
         self.package_list.proxy_model.invalidateFilter()
         self.update_clear_buttons()
@@ -809,12 +836,24 @@ class QPackagePanel(QGroupBox):
         self.on_current_changed()
         self.update_recalculate_button()
 
+    def _pending_relocating_squadrons(self) -> list:
+        game = self.game_model.game
+        if game is None or not hasattr(game, "coalition_for"):
+            return []
+        coalition = game.coalition_for(self.current_player)
+        return [
+            sq
+            for sq in coalition.air_wing.iter_squadrons()
+            if sq.destination is not None and not sq.has_non_cancelable_flights()
+        ]
+
     def update_clear_buttons(self, *_args) -> None:
         packages = self.ato_model.ato.packages
         has_any = len(packages) > 0
         has_ai_only = any(not p.has_players for p in packages)
+        has_pending_relocations = bool(self._pending_relocating_squadrons())
         self.clear_ai_button.setEnabled(has_ai_only)
-        self.clear_all_button.setEnabled(has_any)
+        self.clear_all_button.setEnabled(has_any or has_pending_relocations)
 
     @property
     def current_changed(self):
@@ -851,10 +890,102 @@ class QPackagePanel(QGroupBox):
         targets = [p for p in list(self.ato_model.ato.packages) if not p.has_players]
         if not targets:
             return
+        from game.ato.flighttype import FlightType
+
+        target_set = set(targets)
+        sim_controller = getattr(self.game_model, "sim_controller", None)
+        pause_ctx = (
+            sim_controller.paused_sim()
+            if (
+                sim_controller is not None
+                and getattr(sim_controller, "game_loop", None) is not None
+            )
+            else nullcontext()
+        )
+        cancelled_reloc_count = 0
+        with pause_ctx:
+            saved_dests: list[tuple] = []
+            try:
+                pure_ferry_pkgs = [
+                    p
+                    for p in targets
+                    if p.flights
+                    and all(
+                        f.flight_type is FlightType.FERRY and f.state.cancelable
+                        for f in p.flights
+                    )
+                ]
+                pure_ferry_sq_set = {
+                    f.squadron for p in pure_ferry_pkgs for f in p.flights
+                }
+                other_pkgs = [p for p in targets if p not in pure_ferry_pkgs]
+
+                def _has_rem(sq) -> bool:
+                    return any(
+                        other.squadron == sq
+                        and other.flight_type is FlightType.FERRY
+                        and (other_pkg not in target_set or not other.state.cancelable)
+                        for other_pkg in self.ato_model.ato.packages
+                        for other in other_pkg.flights
+                    )
+
+                # Mirror AtoModel.cancel_or_abort_packages(): mixed first, then pure-FERRY.
+                seen_mixed = set()
+                for p in other_pkgs:
+                    for f in p.flights:
+                        sq = f.squadron
+                        if (
+                            f.state.cancelable
+                            and f.flight_type is FlightType.FERRY
+                            and sq.destination is not None
+                            and sq not in pure_ferry_sq_set
+                            and sq not in seen_mixed
+                            and not _has_rem(sq)
+                        ):
+                            seen_mixed.add(sq)
+                            if sq.can_cancel_relocation() is None:
+                                saved_dests.append((sq, sq.destination))
+                                sq.destination = None
+                                cancelled_reloc_count += 1
+
+                remaining_pure = list(pure_ferry_pkgs)
+                for p in pure_ferry_pkgs:
+                    losing = []
+                    seen = set()
+                    for f in p.flights:
+                        sq = f.squadron
+                        if sq.destination is None or sq in seen:
+                            continue
+                        if not _has_rem(sq):
+                            seen.add(sq)
+                            losing.append(sq)
+                    if losing and not AtoModel._joint_cancel_errors(losing):
+                        remaining_pure.remove(p)
+                        for sq in losing:
+                            if sq.destination is None:
+                                continue
+                            still_in_pure = any(
+                                other_f.squadron == sq
+                                for rem_p in remaining_pure
+                                for other_f in rem_p.flights
+                            )
+                            if not still_in_pure:
+                                saved_dests.append((sq, sq.destination))
+                                sq.destination = None
+                                cancelled_reloc_count += 1
+            finally:
+                for sq, dest in saved_dests:
+                    sq.destination = dest
+        msg = f"Cancel/abort {len(targets)} AI-only package(s) with no player slots?"
+        if cancelled_reloc_count > 0:
+            msg += (
+                f"\n\nThis will also cancel {cancelled_reloc_count} pending "
+                f"squadron transfer(s)."
+            )
         reply = QMessageBox.question(
             self,
             "Clear AI Packages",
-            f"Cancel/abort {len(targets)} AI-only package(s) with no player slots?",
+            msg,
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
@@ -865,18 +996,37 @@ class QPackagePanel(QGroupBox):
 
     def clear_all_packages(self) -> None:
         targets = list(self.ato_model.ato.packages)
-        if not targets:
+        pending_relocations = self._pending_relocating_squadrons()
+        if not targets and not pending_relocations:
             return
+        if targets and pending_relocations:
+            msg = (
+                f"Cancel/abort ALL {len(targets)} package(s) in this ATO "
+                f"(including player flights) and cancel {len(pending_relocations)} "
+                f"pending squadron transfer(s)?"
+            )
+        elif targets:
+            msg = (
+                f"Cancel/abort ALL {len(targets)} package(s) in this ATO "
+                f"(including player flights)?"
+            )
+        else:
+            msg = (
+                f"Cancel {len(pending_relocations)} pending squadron transfer(s) "
+                f"in this coalition?"
+            )
         reply = QMessageBox.question(
             self,
             "Clear All Packages",
-            f"Cancel/abort ALL {len(targets)} package(s) in this ATO (including player flights)?",
+            msg,
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
         if reply != QMessageBox.StandardButton.Yes:
             return
-        self.ato_model.cancel_or_abort_packages(targets)
+        self.ato_model.cancel_or_abort_packages(
+            targets, cancel_pending_relocations=True
+        )
         self.on_current_changed()
 
     def on_edit(self) -> None:
