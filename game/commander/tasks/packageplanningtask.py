@@ -47,18 +47,22 @@ class PackagePlanningTask(TheaterCommanderTask, Generic[MissionTargetT]):
         if (
             state.context.coalition.player.is_blue
             and state.context.settings.auto_ato_behavior is AutoAtoBehavior.Disabled
+            and not state.context.ignore_auto_ato_disabled
         ):
             return False
         return self.fulfill_mission(state)
 
     def apply_effects(self, state: TheaterState) -> None:
-        seen: set[ControlPoint] = set()
         if not self.package:
             return
         for f in self.package.flights:
-            if f.departure.is_fleet and not f.is_helo and f.departure not in seen:
-                state.recovery_targets[f.departure] += f.count
-                seen.add(f.departure)
+            if (
+                f.arrival.is_fleet
+                and not f.is_helo
+                and f.flight_type is not FlightType.RECOVERY
+                and f.arrival in state.recovery_targets
+            ):
+                state.recovery_targets[f.arrival] += f.count
 
     def execute(self, coalition: Coalition) -> None:
         if self.package is None:

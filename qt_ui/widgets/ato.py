@@ -581,7 +581,7 @@ class QPackagePanel(QGroupBox):
         super().__init__("Packages")
         self.game_model = game_model
         self.ato_model = ato_model
-        self._recalculating = False
+        self._rebuilding = False
         self._connected_game_signal: Optional[GameUpdateSignal] = None
 
         self.vbox = QVBoxLayout()
@@ -648,9 +648,9 @@ class QPackagePanel(QGroupBox):
         self.clear_all_button.clicked.connect(self.clear_all_packages)
         self.bulk_clear_row.addWidget(self.clear_all_button)
 
-        self.recalculate_packages_button = QPushButton()
-        self.recalculate_packages_button.clicked.connect(self.on_recalculate_packages)
-        self.vbox.addWidget(self.recalculate_packages_button)
+        self.rebuild_packages_button = QPushButton()
+        self.rebuild_packages_button.clicked.connect(self.on_rebuild_packages)
+        self.vbox.addWidget(self.rebuild_packages_button)
 
         self._connect_game_signals()
         self.destroyed.connect(self._disconnect_game_signals)
@@ -658,7 +658,7 @@ class QPackagePanel(QGroupBox):
         self._connect_ato_model_signals(self.ato_model)
         self.current_changed.connect(self.on_current_changed)
         self.on_current_changed()
-        self.update_recalculate_button()
+        self.update_rebuild_button()
 
     @property
     def current_player(self) -> Player:
@@ -672,8 +672,8 @@ class QPackagePanel(QGroupBox):
         signal = GameUpdateSignal.get_instance()
         if signal is not None:
             self._connected_game_signal = signal
-            signal.packages_recalc_dirty_changed.connect(self.update_recalculate_button)
-            signal.gameupdated.connect(self.update_recalculate_button)
+            signal.packages_rebuild_dirty_changed.connect(self.update_rebuild_button)
+            signal.gameupdated.connect(self.update_rebuild_button)
         sq_tm = getattr(self.game_model, "squadron_transfer_model", None)
         if sq_tm is not None:
             sq_tm.transfers_changed.connect(self.update_clear_buttons)
@@ -688,9 +688,9 @@ class QPackagePanel(QGroupBox):
         signal = self._connected_game_signal
         self._connected_game_signal = None
         if signal is not None:
-            for sig in (signal.packages_recalc_dirty_changed, signal.gameupdated):
+            for sig in (signal.packages_rebuild_dirty_changed, signal.gameupdated):
                 try:
-                    sig.disconnect(self.update_recalculate_button)
+                    sig.disconnect(self.update_rebuild_button)
                 except (RuntimeError, TypeError):
                     pass
         sq_tm = getattr(self.game_model, "squadron_transfer_model", None)
@@ -711,53 +711,67 @@ class QPackagePanel(QGroupBox):
                 except (RuntimeError, TypeError):
                     pass
 
-    def update_recalculate_button(self, *_args) -> None:
+    def update_rebuild_button(self, *_args) -> None:
         player = self.current_player
         side = "Blue" if player.is_blue else "Red"
         has_game = self.game_model.game is not None
-        is_dirty_fn = getattr(self.game_model, "is_packages_recalc_dirty", None)
+        is_dirty_fn = getattr(self.game_model, "is_packages_rebuild_dirty", None)
         dirty = has_game and callable(is_dirty_fn) and bool(is_dirty_fn(player))
-        btn = self.recalculate_packages_button
-        btn.setEnabled(has_game and not self._recalculating)
+        btn = self.rebuild_packages_button
+        btn.setEnabled(has_game and not self._rebuilding)
         if dirty:
-            btn.setText(f"Recalculate {side} Packages (Pending)")
+            btn.setText(f"Rebuild {side} Packages (Pending)")
             btn.setProperty("style", "btn-warning")
             btn.setToolTip(
-                f"Ground/SAM changes are pending. Click to rebuild threat zones/"
-                f"navmeshes and recalculate flight routes for existing {side} "
-                f"packages only (preserves all planned packages, custom flight "
-                f"plans, and the opposing ATO)."
+                f"Threat, ground/SAM, or Air Wing changes are pending. Click to "
+                f"refresh threat zones, IADS links, and navmeshes and rebuild AI "
+                f"packages for {side} only (preserves player-slotted packages, "
+                f"custom flight plans, pending ferry/cargo flights, and the "
+                f"opposing ATO)."
             )
         else:
-            btn.setText(f"Recalculate {side} Packages")
+            btn.setText(f"Rebuild {side} Packages")
             btn.setProperty("style", "")
             btn.setToolTip(
-                f"Rebuild threat zones/navmeshes and recalculate flight routes for "
-                f"existing {side} packages only (preserves all planned packages, "
-                f"custom flight plans, and the opposing ATO)."
+                f"Refresh threat zones, IADS links, and navmeshes and rebuild AI "
+                f"packages for {side} only (preserves player-slotted packages, "
+                f"custom flight plans, pending ferry/cargo flights, and the "
+                f"opposing ATO)."
             )
         style = btn.style()
         if style is not None:
             style.unpolish(btn)
             style.polish(btn)
 
-    def on_recalculate_packages(self) -> None:
-        if self._recalculating or self.game_model.game is None:
+    def on_rebuild_packages(self) -> None:
+        if self._rebuilding or self.game_model.game is None:
             return
         game = self.game_model.game
         player = self.current_player
         side = "Blue" if player.is_blue else "Red"
+        was_dirty = bool(
+            callable(getattr(self.game_model, "is_packages_rebuild_dirty", None))
+            and self.game_model.is_packages_rebuild_dirty(player)
+        )
         sim_controller = self.game_model.sim_controller
         sim_now = (
             sim_controller.current_time_in_sim_if_game_loaded
             if sim_controller is not None
             else None
         )
+        game_loop = getattr(sim_controller, "game_loop", None)
+        sim_started = bool(
+            getattr(game_loop, "started", False)
+            or (
+                sim_controller is not None and getattr(sim_controller, "started", False)
+            )
+        )
         events = GameUpdateEvents()
-        self._recalculating = True
-        self.update_recalculate_button()
+        self._rebuilding = True
+        self.update_rebuild_button()
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         result = None
+        published = False
         try:
             pause_ctx = (
                 sim_controller.paused_sim()
@@ -767,35 +781,61 @@ class QPackagePanel(QGroupBox):
             with pause_ctx:
                 result = run_turn_with_progress(
                     self.window(),
-                    f"Recalculating {side} Packages",
-                    "Rebuilding threat zones and navmesh...",
-                    lambda cb: game.recalculate_packages(
-                        events, player=player, now=sim_now, progress_callback=cb
+                    f"Rebuilding {side} Packages",
+                    "Refreshing threat zones, IADS network, and navmeshes...",
+                    lambda cb: game.rebuild_packages(
+                        events,
+                        player=player,
+                        now=sim_now,
+                        progress_callback=cb,
+                        sim_started=sim_started,
                     ),
                 )
-            self.game_model.set_packages_recalc_dirty(False, player=player)
+                game_loop = getattr(sim_controller, "game_loop", None)
+                sim = getattr(game_loop, "sim", None)
+                if sim is not None and hasattr(game, "ato_has_clients"):
+                    sim._has_clients = game.ato_has_clients()
+                if events.deleted_flights:
+                    events.deselect_flight()
+                if not events.empty:
+                    EventStream.put_nowait(events)
+                published = True
+            self.game_model.set_packages_rebuild_dirty(
+                False, player=player, force_notify=was_dirty
+            )
         finally:
-            if not events.empty:
-                EventStream.put_nowait(events)
-            self.game_model.ato_model_for(player).notify_packages_recalculated()
+            if not published:
+                if events.deleted_flights:
+                    events.deselect_flight()
+                if not events.empty:
+                    EventStream.put_nowait(events)
+            self.game_model.ato_model_for(player).replace_from_game(
+                player=player.is_blue
+            )
+            if hasattr(self.game_model, "init_comms_registry"):
+                self.game_model.init_comms_registry()
+            signal = GameUpdateSignal.get_instance()
+            if signal is not None and hasattr(signal, "atoChanged"):
+                signal.atoChanged()
             QApplication.restoreOverrideCursor()
-            self._recalculating = False
-            self.update_recalculate_button()
+            self._rebuilding = False
+            self.on_current_changed()
+            self.update_rebuild_button()
 
-        if result is not None and result.failed_packages:
+        if result is not None and result.failed_preserved_packages:
             max_shown = 10
             lines = [
                 f"- {pkg.package_description} {pkg.target.name}: {reason}"
-                for pkg, reason in result.failed_packages[:max_shown]
+                for pkg, reason in result.failed_preserved_packages[:max_shown]
             ]
-            extra = len(result.failed_packages) - max_shown
+            extra = len(result.failed_preserved_packages) - max_shown
             if extra > 0:
                 lines.append(f"... and {extra} more")
             QMessageBox.warning(
                 self,
-                f"Some {side} Packages Kept Previous Routes",
-                "The following packages could not be rerouted and kept their "
-                "previous flight plans:\n\n" + "\n".join(lines),
+                f"Some Preserved {side} Packages Kept Previous Routes",
+                "The following preserved packages could not be rerouted and kept "
+                "their previous flight plans:\n\n" + "\n".join(lines),
             )
 
     def _connect_ato_model_signals(self, model: AtoModel) -> None:
@@ -834,7 +874,7 @@ class QPackagePanel(QGroupBox):
         self.package_list.set_ato_model(model)
         self._connect_ato_model_signals(model)
         self.on_current_changed()
-        self.update_recalculate_button()
+        self.update_rebuild_button()
 
     def _pending_relocating_squadrons(self) -> list:
         game = self.game_model.game

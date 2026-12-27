@@ -21,6 +21,7 @@ from game.threatzones import ThreatZones
 from game.transfers import PendingTransfers
 
 if TYPE_CHECKING:
+    from .ato.package import Package
     from .campaignloader import CampaignAirWingConfig
     from .data.doctrine import Doctrine
     from .factions.faction import Faction
@@ -193,6 +194,8 @@ class Coalition:
         if not is_turn_0:
             self.plan_missions(self.game.conditions.start_time)
         self.plan_procurement(events)
+        if hasattr(self.game, "set_ato_rebuild_dirty"):
+            self.game.set_ato_rebuild_dirty(False, self.player)
 
     def refund_outstanding_orders(self) -> None:
         # TODO: Split orders between air and ground units.
@@ -212,16 +215,29 @@ class Coalition:
         for squadron in self.air_wing.iter_squadrons():
             squadron.refund_orders()
 
-    def plan_missions(self, now: datetime) -> None:
+    def plan_missions(
+        self,
+        now: datetime,
+        *,
+        preserved_packages: Optional[set[Package]] = None,
+        preserve_front_line_stances: bool = False,
+        ignore_auto_ato_disabled: bool = False,
+    ) -> None:
         color = "Blue" if self.player.is_blue else "Red"
         with MultiEventTracer() as tracer:
             with tracer.trace(f"{color} mission planning"):
                 with tracer.trace(f"{color} mission identification"):
-                    TheaterCommander(self.game, self.player).plan_missions(now, tracer)
+                    TheaterCommander(self.game, self.player).plan_missions(
+                        now,
+                        tracer,
+                        existing_packages=preserved_packages,
+                        preserve_front_line_stances=preserve_front_line_stances,
+                        ignore_auto_ato_disabled=ignore_auto_ato_disabled,
+                    )
                 with tracer.trace(f"{color} mission scheduling"):
                     MissionScheduler(
                         self, self.game.settings.desired_player_mission_duration
-                    ).schedule_missions(now)
+                    ).schedule_missions(now, preserved_packages=preserved_packages)
 
     def process_tgo_procurement(self, events: GameUpdateEvents) -> None:
         """Apply irreversible OPFOR TGO repairs/rebuilds once per turn in finish_turn."""

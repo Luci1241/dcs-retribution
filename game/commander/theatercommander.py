@@ -55,8 +55,9 @@ https://en.wikipedia.org/wiki/Hierarchical_task_network
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Optional
 
 from game.ato.starttype import StartType
 from game.commander.tasks.compound.nextaction import PlanNextAction
@@ -67,6 +68,7 @@ from game.profiling import MultiEventTracer
 
 if TYPE_CHECKING:
     from game import Game
+    from game.ato.package import Package
     from game.theater.player import Player
 
 
@@ -92,13 +94,36 @@ class TheaterCommander(Planner[TheaterState, TheaterCommanderTask]):
 
         self.__dict__.update(state)
 
-    def plan_missions(self, now: datetime, tracer: MultiEventTracer) -> None:
-        state = TheaterState.from_game(self.game, self.player, now, tracer)
+    def plan_missions(
+        self,
+        now: datetime,
+        tracer: MultiEventTracer,
+        *,
+        existing_packages: Optional[Iterable[Package]] = None,
+        preserve_front_line_stances: bool = False,
+        ignore_auto_ato_disabled: bool = False,
+    ) -> None:
+        from game.commander.tasks.frontlinestancetask import FrontLineStanceTask
+
+        state = TheaterState.from_game(
+            self.game,
+            self.player,
+            now,
+            tracer,
+            ignore_auto_ato_disabled=ignore_auto_ato_disabled,
+        )
+        if existing_packages:
+            state.account_for_existing_packages(existing_packages)
+        coalition = self.game.coalition_for(self.player)
         while True:
             result = self.plan(state)
             if result is None:
                 # Planned all viable tasks this turn.
                 return
             for task in result.tasks:
-                task.execute(self.game.coalition_for(self.player))
+                if preserve_front_line_stances and isinstance(
+                    task, FrontLineStanceTask
+                ):
+                    continue
+                task.execute(coalition)
             state = result.end_state

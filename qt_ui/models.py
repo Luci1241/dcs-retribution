@@ -392,14 +392,6 @@ class AtoModel(QAbstractListModel):
         idx = self.index(row, 0)
         self.dataChanged.emit(idx, idx)
 
-    def notify_packages_recalculated(self) -> None:
-        for pkg_model in list(self.package_models.models.values()):
-            pkg_model.tot_changed.emit()
-            pkg_model.layoutChanged.emit()
-        count = self.rowCount()
-        if count > 0:
-            self.dataChanged.emit(self.index(0, 0), self.index(count - 1, 0))
-
     def add_package(self, package: Package) -> None:
         """Adds a package to the ATO."""
         with self.game_model.sim_controller.paused_sim():
@@ -1163,6 +1155,7 @@ class SquadronTransferModel(QAbstractListModel):
         )
         cancel_error: Optional[str] = None
         cancelled = False
+        before_untasked = getattr(squadron, "untasked_aircraft", None)
         with pause_ctx:
             if squadron in self._all_relocations() and squadron.destination is not None:
                 cancel_error = squadron.can_cancel_relocation()
@@ -1213,6 +1206,14 @@ class SquadronTransferModel(QAbstractListModel):
         self.game_model.ato_model_for(squadron.player).replace_from_game(
             player=squadron.player.is_blue
         )
+        after_untasked = getattr(squadron, "untasked_aircraft", None)
+        if (
+            isinstance(before_untasked, int)
+            and isinstance(after_untasked, int)
+            and after_untasked > before_untasked
+            and hasattr(self.game_model, "set_packages_rebuild_dirty")
+        ):
+            self.game_model.set_packages_rebuild_dirty(True, player=squadron.player)
         self.refresh()
         return True
 
@@ -1362,7 +1363,7 @@ class GameModel:
             self.ato_model = AtoModel(self, self.game.blue.ato)
             self.red_ato_model = AtoModel(self, self.game.red.ato)
         self.is_ownfor = True
-        self._dirty_recalc_players: set[Player] = set()
+        self._dirty_rebuild_players: set[Player] = set()
 
         # For UI purposes
         self.allocated_freqs: list[RadioFrequency] = list()
@@ -1375,26 +1376,40 @@ class GameModel:
             return self.ato_model
         return self.red_ato_model
 
-    def is_packages_recalc_dirty(self, player: Player) -> bool:
-        return player in self._dirty_recalc_players
+    def is_packages_rebuild_dirty(self, player: Player) -> bool:
+        if player.is_neutral:
+            return False
+        if self.game is not None and hasattr(self.game, "is_ato_rebuild_dirty"):
+            return bool(self.game.is_ato_rebuild_dirty(player))
+        return player in self._dirty_rebuild_players
 
-    def set_packages_recalc_dirty(
-        self, dirty: bool, player: Optional[Player] = None
+    def set_packages_rebuild_dirty(
+        self,
+        dirty: bool,
+        player: Optional[Player] = None,
+        *,
+        force_notify: bool = False,
     ) -> None:
-        targets = {Player.BLUE, Player.RED} if player is None else {player}
-        before = set(self._dirty_recalc_players)
-        if dirty:
-            self._dirty_recalc_players.update(targets)
+        if player is not None and player.is_neutral:
+            return
+        if self.game is not None and hasattr(self.game, "set_ato_rebuild_dirty"):
+            changed = bool(self.game.set_ato_rebuild_dirty(dirty, player=player))
         else:
-            self._dirty_recalc_players.difference_update(targets)
-        if self._dirty_recalc_players != before:
+            targets = {Player.BLUE, Player.RED} if player is None else {player}
+            before = set(self._dirty_rebuild_players)
+            if dirty:
+                self._dirty_rebuild_players.update(targets)
+            else:
+                self._dirty_rebuild_players.difference_update(targets)
+            changed = self._dirty_rebuild_players != before
+        if changed or force_notify:
             from qt_ui.windows.GameUpdateSignal import GameUpdateSignal
 
             signal = GameUpdateSignal.get_instance()
             if signal is not None and hasattr(
-                signal, "notifyPackagesRecalcDirtyChanged"
+                signal, "notifyPackagesRebuildDirtyChanged"
             ):
-                signal.notifyPackagesRecalcDirtyChanged()
+                signal.notifyPackagesRebuildDirtyChanged()
 
     def set(self, game: Optional[Game]) -> None:
         """Updates the managed Game object.
@@ -1411,7 +1426,12 @@ class GameModel:
         # object is replaced so its visible rows match the new game's settings.
         self.transfer_model.sync_game_and_visibility()
         self.squadron_transfer_model.sync_game_and_visibility()
-        self.set_packages_recalc_dirty(False)
+        self._dirty_rebuild_players.clear()
+        from qt_ui.windows.GameUpdateSignal import GameUpdateSignal
+
+        signal = GameUpdateSignal.get_instance()
+        if signal is not None and hasattr(signal, "notifyPackagesRebuildDirtyChanged"):
+            signal.notifyPackagesRebuildDirtyChanged()
 
     def get(self) -> Game:
         if self.game is None:
