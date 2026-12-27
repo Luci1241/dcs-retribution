@@ -166,6 +166,44 @@ class AirWing:
     def iter_squadrons(self) -> Iterator[Squadron]:
         return itertools.chain.from_iterable(self.squadrons.values())
 
+    def repropagate_qra_reserve(self, old_default: int, new_default: int) -> bool:
+        """Re-apply a changed QRA-reserve default to this wing's squadrons.
+
+        BARCAP-capable squadrons still carrying the (clamped) old default move to
+        the clamped new default; everything else is untouched. No-op when the
+        default did not change. Returns True if any squadron's available
+        (untasked) airframe count changed.
+        """
+        if old_default == new_default:
+            return False
+        from ..ato.flighttype import FlightType
+        from .intercept_reserve import repropagated_intercept_reserve
+
+        changed = False
+        for squadron in self.iter_squadrons():
+            before_reserve = squadron.intercept_reserve
+            before_untasked = squadron.untasked_aircraft
+            capable = getattr(
+                squadron, "qra_capable", squadron.capable_of(FlightType.BARCAP)
+            )
+            # set_intercept_reserve (not a direct write) so untasked_aircraft stays
+            # in sync and mid-turn tasked aircraft are never over-reserved.
+            squadron.set_intercept_reserve(
+                repropagated_intercept_reserve(
+                    capable,
+                    squadron.intercept_reserve,
+                    old_default,
+                    new_default,
+                    squadron.max_size,
+                )
+            )
+            if (
+                squadron.intercept_reserve != before_reserve
+                or squadron.untasked_aircraft != before_untasked
+            ):
+                changed = True
+        return changed
+
     def squadron_at_index(self, index: int) -> Squadron:
         return list(self.iter_squadrons())[index]
 

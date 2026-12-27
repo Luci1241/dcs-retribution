@@ -5,7 +5,12 @@ from typing import TYPE_CHECKING
 
 from game.debriefing import Debriefing
 from game.ground_forces.combat_stance import CombatStance
+from game.missiongenerator.interceptattrition import (
+    fielded_qra_by_squadron,
+    reconcile_intercept_losses,
+)
 from game.profiling import logged_duration
+from game.squadrons.squadron import Squadron
 from game.theater import ControlPoint
 from .gameupdateevents import GameUpdateEvents
 from ..ato.airtaaskingorder import AirTaskingOrder
@@ -27,6 +32,8 @@ class MissionResultsProcessor:
         with logged_duration("Committing mission results"):
             with logged_duration("commit_air_losses"):
                 self.commit_air_losses(debriefing)
+            with logged_duration("commit_intercept_losses"):
+                self.commit_intercept_losses(debriefing)
             with logged_duration("commit_pilot_experience"):
                 self.commit_pilot_experience()
             with logged_duration("commit_front_line_losses"):
@@ -91,6 +98,38 @@ class MissionResultsProcessor:
             logging.info(f"{aircraft} destroyed from {squadron}")
             squadron.owned_aircraft -= 1
             squadron.destroyed_aircraft += 1
+
+    def commit_intercept_losses(self, debriefing: Debriefing) -> None:
+        snapshot = getattr(debriefing, "qra_losses_by_squadron", None)
+        if snapshot is not None:
+            items: list[tuple[Squadron, int]] = list(snapshot.values())
+        else:
+            all_squadrons: list[Squadron] = list(
+                self.game.blue.air_wing.iter_squadrons()
+            ) + list(self.game.red.air_wing.iter_squadrons())
+            fielded_by_squadron, squadrons_by_id = fielded_qra_by_squadron(
+                all_squadrons
+            )
+            if not fielded_by_squadron:
+                return
+            losses = reconcile_intercept_losses(
+                fielded_by_squadron, debriefing.state_data.intercept_survivors
+            )
+            items = [
+                (squadrons_by_id[sq_id], loss)
+                for sq_id, loss in losses.items()
+                if loss > 0 and sq_id in squadrons_by_id
+            ]
+
+        for squadron, loss in items:
+            if loss <= 0:
+                continue
+            logging.info(f"{loss} QRA aircraft lost from {squadron}")
+            squadron.owned_aircraft = max(0, squadron.owned_aircraft - loss)
+            squadron.destroyed_aircraft = (
+                getattr(squadron, "destroyed_aircraft", 0) + loss
+            )
+            squadron.lose_pilots(loss)
 
     @staticmethod
     def _commit_pilot_experience(ato: AirTaskingOrder) -> None:

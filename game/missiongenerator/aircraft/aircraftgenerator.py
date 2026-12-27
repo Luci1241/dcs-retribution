@@ -23,12 +23,16 @@ from dcs.unitgroup import FlyingGroup, StaticGroup
 
 from game.ato.airtaaskingorder import AirTaskingOrder
 from game.ato.flight import Flight
+from game.ato.flightroster import FlightRoster
 from game.ato.flightstate import Completed, WaitingForStart
 from game.ato.flighttype import FlightType
 from game.ato.package import Package
 from game.ato.starttype import StartType
+from game.data.weapons import Pylon, WeaponType
 from game.missiongenerator.countryassigner import CountryAssigner
+from game.missiongenerator.interceptluadata import InterceptEntry
 from game.missiongenerator.missiondata import MissionData
+from game.squadrons.intercept_reserve import qra_resource_count
 from game.radio.radios import RadioRegistry
 from game.radio.tacan import TacanRegistry
 from game.runways import RunwayData
@@ -40,10 +44,10 @@ from game.theater.controlpoint import (
 )
 from game.unitmap import UnitMap
 from .aircraftpainter import AircraftPainter
+from .ewrj import member_ew_capabilities
 from .flightdata import FlightData
 from .flightgroupconfigurator import FlightGroupConfigurator
 from .flightgroupspawner import FlightGroupSpawner
-from ...data.weapons import WeaponType
 from ...radio.datalink import DataLinkRegistry
 
 if TYPE_CHECKING:
@@ -347,6 +351,160 @@ class AircraftGenerator:
                 except NoParkingSlotError:
                     # If we run out of parking, stop spawning aircraft at this base.
                     break
+
+    def spawn_intercept_templates(
+        self, player_country: Country, enemy_country: Country
+    ) -> None:
+        """Emits a late-activated QRA template group for every Airfield squadron with
+        a QRA reserve and appends an InterceptEntry to mission_data.
+
+        Template groups are placed with late_activation=True so that the Moose
+        AI_A2A_DISPATCHER can spawn live intercept flights from them. FOBs and
+        other non-Airfield control points are silently skipped — the QRA system
+        only supports proper runways. Nothing is emitted when no squadron has a
+        QRA reserve (resource_count <= 0); the reserve is then left plannable
+        instead — see Squadron.return_all_pilots_and_aircraft.
+
+        QRA tuning (scramble radius, engagement range, radio callouts) is read
+        from the Campaign Doctrine settings and copied onto each InterceptEntry,
+        which carries it into the dcsRetribution.Intercept Lua table. Moose is
+        always loaded (base plugin), so there is no plugin to gate on — the QRA
+        reserves are the on/off switch.
+        """
+        engagement_range_nm = self.game.settings.qra_engagement_range_nm
+        gci_max_radius_nm = self.game.settings.qra_gci_max_radius_nm
+        comms_enabled = self.game.settings.qra_comms_enabled
+        ai_jammer_enabled = bool(self.ewrj) and bool(
+            self.game.settings.plugin_option("ewrj.ai_jammer_enabled")
+        )
+
+        for control_point in self.game.theater.controlpoints:
+            if not isinstance(control_point, Airfield):
+                continue
+            # A cratered runway cannot launch jets, so field no QRA there; the
+            # reserve auto-resumes once the runway repairs. Mirrors the normal-
+            # flight runway guard in generate_flights. debug, not warning: a downed
+            # runway skipping QRA is expected and recurs every turn until repair.
+            if not control_point.runway_is_operational():
+                logging.debug(
+                    f"Runway not operational, skipping QRA at {control_point.name}"
+                )
+                continue
+
+            base_is_blue = control_point.captured.is_blue
+
+            for squadron in control_point.squadrons:
+                if not squadron.capable_of(FlightType.BARCAP):
+                    continue
+
+                available_pilots = squadron.available_qra_pilots
+                resource_count = qra_resource_count(
+                    squadron.intercept_reserve,
+                    squadron.owned_aircraft,
+                    available_pilots,
+                )
+                if resource_count <= 0:
+                    continue
+
+                country = self.country_assigner.for_squadron(squadron)
+                template_prefix = f"Intercept|{control_point.name}|{squadron.id}"
+
+                # Use a non-claiming AI-only roster so template creation never
+                # claims or mutates squadron.available_pilots (and never marks a
+                # QRA template as a human Client slot under any AutoAtoBehavior).
+                qra_roster = FlightRoster(squadron, initial_size=0)
+                qra_roster.pilots = [None, None]
+                flight = Flight(
+                    Package(squadron.location, self.game.db.flights),
+                    squadron,
+                    2,
+                    FlightType.BARCAP,
+                    StartType.COLD,
+                    divert=None,
+                    roster=qra_roster,
+                    claim_inv=False,
+                )
+                flight.state = Completed(flight, self.game.settings)
+
+                try:
+                    group = FlightGroupSpawner(
+                        flight,
+                        country,
+                        self.mission,
+                        self.helipads,
+                        self.ground_spawns_roadbase,
+                        self.ground_spawns_large,
+                        self.ground_spawns,
+                        self.mission_data,
+                        parking_slot_cache=self._parking_slot_cache,
+                    ).create_intercept_template(template_prefix)
+                except NoParkingSlotError:
+                    logging.warning(
+                        f"No parking slots available for QRA template at "
+                        f"{control_point.name} ({squadron}); skipping intercept entry."
+                    )
+                    # Skip just this squadron's QRA template and continue with others
+                    # at this base; unlike untasked filler we don't abandon the whole
+                    # base.
+                    continue
+                else:
+                    if group is None:
+                        # create_intercept_template returns None for non-Airfield CPs;
+                        # this branch should not be reached since we filtered above.
+                        continue
+
+                    self._configure_intercept_template(flight, group)
+
+                    ewrj_enabled = False
+                    ewrj_pod = "SPJ"
+                    if ai_jammer_enabled:
+                        for member in flight.iter_members():
+                            can_def, _can_off, pod_profile = member_ew_capabilities(
+                                flight, member, bool(self.need_ecm)
+                            )
+                            if can_def:
+                                ewrj_enabled = True
+                                ewrj_pod = pod_profile
+                                break
+
+                    self.mission_data.intercept_entries.append(
+                        InterceptEntry(
+                            squadron_id=str(squadron.id),
+                            squadron_name=str(squadron),
+                            airbase_name=control_point.name,
+                            template_prefix=template_prefix,
+                            coalition="BLUE" if base_is_blue else "RED",
+                            resource_count=resource_count,
+                            engagement_range_nm=engagement_range_nm,
+                            gci_max_radius_nm=gci_max_radius_nm,
+                            comms_enabled=comms_enabled,
+                            ewrj_enabled=ewrj_enabled,
+                            ewrj_pod=ewrj_pod,
+                        )
+                    )
+
+    def _configure_intercept_template(
+        self, flight: Flight, group: FlyingGroup[Any]
+    ) -> None:
+        """Apply squadron livery, AI skill, BARCAP payload, and fuel to a QRA template."""
+        AircraftPainter(flight, group).apply_livery()
+        for unit, member in zip(group.units, flight.iter_members()):
+            unit.skill = flight.squadron.base_skill
+            unit.fuel = flight.fuel
+            unit.pylons.clear()
+            loadout = member.loadout
+            if self.game.settings.restrict_weapons_by_date:
+                loadout = loadout.degrade_for_date(
+                    flight.unit_type,
+                    self.game.date,
+                    flight.squadron.coalition.faction,
+                    flight.package.target,
+                )
+            for pylon_number, weapon in loadout.pylons.items():
+                if weapon is None:
+                    continue
+                pylon = Pylon.for_aircraft(flight.unit_type, pylon_number)
+                pylon.equip(unit, weapon, loadout.pylon_settings.get(pylon_number))
 
     def _spawn_unused_for(self, squadron: Squadron, country: Country) -> None:
         assert isinstance(squadron.location, Airfield) or isinstance(

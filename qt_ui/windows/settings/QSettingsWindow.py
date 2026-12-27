@@ -446,6 +446,10 @@ class QSettingsWindow(QDialog):
     def __init__(self, game: Game):
         super().__init__()
         self.game = game
+        self._qra_reserve_baseline = (
+            game.settings.ownfor_default_qra_reserve,
+            game.settings.opfor_default_qra_reserve,
+        )
         self.settings_widget = QSettingsWidget(game.settings, game)
         self.setLayout(self.settings_widget.layout)
         # Forward successful settings completion to the outer window signal.
@@ -456,9 +460,28 @@ class QSettingsWindow(QDialog):
         self.setWindowIcon(CONST.ICONS["Settings"])
         self.setMinimumSize(840, 480)
 
+    def done(self, result: int) -> None:
+        self._propagate_qra_reserve_changes()
+        self._handle_mod_settings()
+        super().done(result)
+
     def closeEvent(self, event: QCloseEvent) -> None:
+        self._propagate_qra_reserve_changes()
         self._handle_mod_settings()
         super().closeEvent(event)
+
+    def _propagate_qra_reserve_changes(self) -> None:
+        old_ownfor, old_opfor = self._qra_reserve_baseline
+        new_ownfor = self.game.settings.ownfor_default_qra_reserve
+        new_opfor = self.game.settings.opfor_default_qra_reserve
+        if old_ownfor != new_ownfor or old_opfor != new_opfor:
+            self._qra_reserve_baseline = (new_ownfor, new_opfor)
+            self.game.repropagate_qra_reserves(old_ownfor, old_opfor)
+            signal = GameUpdateSignal.get_instance()
+            if signal is not None:
+                signal.notifyPackagesRebuildDirtyChanged()
+                signal.ato_changed.emit()
+                signal.settings_changed.emit()
 
     def _handle_mod_settings(self) -> None:
         if self.game.settings.use_bandit_clouds:

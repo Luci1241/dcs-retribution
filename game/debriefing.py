@@ -18,12 +18,17 @@ from uuid import UUID
 
 from game.dcs.aircrafttype import AircraftType
 from game.dcs.groundunittype import GroundUnitType
+from game.missiongenerator.interceptattrition import (
+    fielded_qra_by_squadron,
+    reconcile_intercept_losses,
+)
 from game.theater import Airfield, ControlPoint, Player
 
 if TYPE_CHECKING:
     from game import Game
     from game.ato.flight import Flight
     from game.sim.simulationresults import SimulationResults
+    from game.squadrons import Squadron
     from game.transfers import CargoShip
     from game.unitmap import (
         AirliftUnits,
@@ -128,6 +133,10 @@ class StateData:
     #: Mangled names of bases that were captured during the mission.
     base_capture_events: List[str]
 
+    #: Per-squadron QRA survivor counts reported by the intercept plugin,
+    #: keyed by stringified squadron UUID.
+    intercept_survivors: dict[str, int]
+
     @classmethod
     def from_json(cls, data: Dict[str, Any], unit_map: UnitMap) -> StateData:
         def clean_unit_list(unit_list: List[Any]) -> List[str]:
@@ -160,12 +169,20 @@ class StateData:
             else:
                 killed_ground_units.append(unit)
 
+        raw_survivors = data.get("intercept_survivors", {})
+        # An empty Lua table serializes to a JSON array ([]) rather than an
+        # object, so coerce any non-dict to an empty mapping before iterating.
+        if not isinstance(raw_survivors, dict):
+            raw_survivors = {}
+        intercept_survivors = {str(k): int(v) for k, v in raw_survivors.items()}
+
         return cls(
             mission_ended=data.get("mission_ended", False),
             killed_aircraft=killed_aircraft,
             killed_ground_units=killed_ground_units,
             destroyed_statics=data.get("destroyed_objects_positions", []),
             base_capture_events=data.get("base_capture_events", []),
+            intercept_survivors=intercept_survivors,
         )
 
 
@@ -183,6 +200,13 @@ class Debriefing:
         self.air_losses = self.dead_aircraft()
         self.ground_losses = self.dead_ground_units()
         self.base_captures = self.base_capture_events()
+        # Snapshot QRA losses pre-commit while squadron.owned_aircraft and
+        # available_qra_pilots still reflect what was fielded this turn.
+        # MissionResultsProcessor.commit() mutates owned_aircraft before
+        # TurnDebriefRecord.from_debriefing() records campaign history.
+        self.qra_losses_by_squadron: Dict[str, tuple[Squadron, int]] = (
+            self._snapshot_qra_losses()
+        )
 
     def merge_simulation_results(self, results: SimulationResults) -> None:
         for air_loss in results.air_losses:
@@ -316,6 +340,58 @@ class Debriefing:
             losses_by_type[loss.trigger_zone.name] += 1
         return losses_by_type
 
+    def _snapshot_qra_losses(self) -> Dict[str, tuple[Squadron, int]]:
+        survivors = self.state_data.intercept_survivors
+        all_squadrons = list(self.game.blue.air_wing.iter_squadrons()) + list(
+            self.game.red.air_wing.iter_squadrons()
+        )
+        fielded_by_squadron, squadrons_by_id = fielded_qra_by_squadron(all_squadrons)
+        reconciled = reconcile_intercept_losses(fielded_by_squadron, survivors)
+        return {
+            sq_id: (squadrons_by_id[sq_id], loss)
+            for sq_id, loss in reconciled.items()
+            if loss > 0
+        }
+
+    def qra_losses_by_type(self, player: Player) -> Dict[AircraftType, int]:
+        """QRA interceptor losses for one coalition, keyed by aircraft type.
+
+        Uses the immutable pre-commit snapshot taken in ``__init__`` so results
+        remain accurate both before and after ``MissionResultsProcessor.commit``
+        (including ``TurnDebriefRecord.from_debriefing``). Falls back to live
+        computation only for test stubs constructed via ``Debriefing.__new__``.
+        """
+        losses_by_type: Dict[AircraftType, int] = defaultdict(int)
+        snapshot = getattr(self, "qra_losses_by_squadron", None)
+        if snapshot is not None:
+            for squadron, loss in snapshot.values():
+                if loss > 0 and squadron.player == player:
+                    losses_by_type[squadron.aircraft] += loss
+            return losses_by_type
+
+        survivors = self.state_data.intercept_survivors
+        squadrons = (
+            self.game.blue.air_wing.iter_squadrons()
+            if player.is_blue
+            else self.game.red.air_wing.iter_squadrons()
+        )
+        fielded_by_squadron, squadrons_by_id = fielded_qra_by_squadron(squadrons)
+        for squadron_id, loss in reconcile_intercept_losses(
+            fielded_by_squadron, survivors
+        ).items():
+            if loss > 0:
+                losses_by_type[squadrons_by_id[squadron_id].aircraft] += loss
+        return losses_by_type
+
+    def aircraft_losses_by_type(self, player: Player) -> Dict[AircraftType, int]:
+        """Aircraft losses by type including survivor-based QRA losses."""
+        merged: Dict[AircraftType, int] = defaultdict(int)
+        for unit_type, count in self.air_losses.by_type(player).items():
+            merged[unit_type] += count
+        for unit_type, count in self.qra_losses_by_type(player).items():
+            merged[unit_type] += count
+        return dict(merged)
+
     def loss_counts(self, player: Player) -> SideLossCounts:
         gl = self.ground_losses
         if player.is_blue:
@@ -339,7 +415,7 @@ class Debriefing:
             scenery = gl.enemy_scenery
             airfields = gl.enemy_airfields
         return SideLossCounts(
-            aircraft=len(air),
+            aircraft=len(air) + sum(self.qra_losses_by_type(player).values()),
             front_line=len(front_line),
             motorpool=len(motorpool),
             convoy=len(convoy),

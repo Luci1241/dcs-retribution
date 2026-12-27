@@ -124,6 +124,10 @@ function write_state()
         error("Unable to save DCS Retribution state, JSON library is not loaded")
     end
 
+    if type(refresh_intercept_survivors_once) == "function" then
+        pcall(refresh_intercept_survivors_once)
+    end
+
     local game_state = {
         ["crash_events"] = crash_events,
         ["dead_events"] = dead_events,
@@ -132,6 +136,7 @@ function write_state()
 		["kill_events"] = kill_events,
         ["mission_ended"] = mission_ended,
         ["destroyed_objects_positions"] = destroyed_objects_positions,
+        ["intercept_survivors"] = intercept_survivors or {},
     }
     local ok_enc, encoded = pcall(function()
         return json:encode(game_state)

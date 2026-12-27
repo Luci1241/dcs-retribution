@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QListView,
     QPushButton,
+    QSpinBox,
     QVBoxLayout,
     QApplication,
     QInputDialog,
@@ -28,7 +29,9 @@ from game.purchaseadapter import AircraftPurchaseAdapter, TransactionError
 from game.server import EventStream
 from game.sim import GameUpdateEvents
 from game.squadrons import Pilot, Squadron
+from game.squadrons.intercept_reserve import max_intercept_reserve
 from game.theater import ConflictTheater, ControlPoint, ParkingType
+from qt_ui.blocksignals import block_signals
 from qt_ui.delegates import TwoColumnRowDelegate
 from qt_ui.errorreporter import report_errors
 from qt_ui.models import AtoModel, SquadronModel
@@ -344,6 +347,14 @@ class SquadronDialog(QDialog):
 
             self._refresh_aircraft_controls()
 
+        left_column.addWidget(QLabel("QRA reserve"))
+        self.qra_reserve_selector = QSpinBox()
+        self.qra_reserve_selector.lineEdit().setEnabled(False)
+        self.qra_reserve_selector.setMinimum(0)
+        self._refresh_qra_controls()
+        self.qra_reserve_selector.valueChanged.connect(self.on_qra_reserve_changed)
+        left_column.addWidget(self.qra_reserve_selector)
+
         auto_assigned_tasks = AutoAssignedTaskControls(
             squadron_model,
             on_task_toggled=self._on_auto_assignable_task_toggled,
@@ -404,6 +415,18 @@ class SquadronDialog(QDialog):
     def squadron(self) -> Squadron:
         return self.squadron_model.squadron
 
+    def on_qra_reserve_changed(self, value: int) -> None:
+        # set_intercept_reserve also updates untasked_aircraft so the freed (or
+        # newly reserved) jets are immediately available to the planner this turn,
+        # rather than only after the next turn's return_all_pilots_and_aircraft.
+        before_untasked = self.squadron.untasked_aircraft
+        self.squadron.set_intercept_reserve(value)
+        if hasattr(self, "purchase_adapter"):
+            self._refresh_aircraft_controls()
+        if self.squadron.untasked_aircraft != before_untasked:
+            self._mark_ato_dirty()
+        self.squadron_changed.emit(self.squadron)
+
     def _aircraft_stats_text(self) -> str:
         s = self.squadron
         return (
@@ -454,6 +477,30 @@ class SquadronDialog(QDialog):
             if can_sell
             else sell_reason
         )
+        self._refresh_qra_controls()
+
+    def _refresh_qra_controls(self) -> None:
+        if not hasattr(self, "qra_reserve_selector"):
+            return
+        qra_capable = self.squadron.qra_capable
+        with block_signals(self.qra_reserve_selector):
+            # Aircraft already tasked to flights cannot be pulled onto QRA, so cap the
+            # reserve at the unplanned airframes (owned - tasked = untasked + reserve).
+            self.qra_reserve_selector.setMaximum(
+                max_intercept_reserve(
+                    self.squadron.untasked_aircraft,
+                    self.squadron.intercept_reserve,
+                    self.squadron.max_size,
+                )
+            )
+            self.qra_reserve_selector.setValue(self.squadron.intercept_reserve)
+            self.qra_reserve_selector.setEnabled(qra_capable)
+            self.qra_reserve_selector.setToolTip(
+                "Aircraft held on quick-reaction alert; scramble airborne to intercept. "
+                "Capped at the airframes not already tasked to flights this turn."
+                if qra_capable
+                else "QRA is only available for BARCAP-capable squadrons based at an airfield."
+            )
 
     @staticmethod
     def _count_increased(before: object, after: object) -> bool:
@@ -624,6 +671,8 @@ class SquadronDialog(QDialog):
                 sq_tm.refresh()
             if hasattr(self, "purchase_adapter"):
                 self._refresh_aircraft_controls()
+            elif hasattr(self, "qra_reserve_selector"):
+                self._refresh_qra_controls()
             if (
                 SquadronDialog._count_increased(
                     before_untasked, getattr(self.squadron, "untasked_aircraft", None)

@@ -662,6 +662,9 @@ class SupportPage(KneeboardPage):
         writer.heading("JTAC")
         jtacs = []
         for jtac in self.jtacs:
+            freq_text = self.format_frequency(jtac.freq)
+            if jtac.freq_vhf is not None:
+                freq_text = f"{freq_text}\n{self.format_frequency(jtac.freq_vhf)}"
             jtacs.append(
                 [
                     jtac.callsign,
@@ -670,7 +673,7 @@ class SupportPage(KneeboardPage):
                         self.JTAC_REGION_MAX_LEN,
                     ),
                     jtac.code,
-                    self.format_frequency(jtac.freq),
+                    freq_text,
                 ]
             )
         writer.table(jtacs, headers=["Callsign", "Region", "Laser Code", "FREQ"])

@@ -130,10 +130,44 @@ def build_comm_plan_preview(flight: Flight, game: Game) -> str:
     except Exception:
         conflicts = []
     if coalition.faction.has_jtac and conflicts:
+        from game.missiongenerator.flotgenerator import (
+            JTACS_PER_FRONTLINE_OPTION,
+            is_moose_autolase_enabled,
+            jtacs_per_frontline,
+        )
+
+        plugins = getattr(game.settings, "plugins", {})
+        fc3 = bool(plugins.get("ctld.fc3LaserCode"))
+        moose_autolase_enabled = is_moose_autolase_enabled(plugins)
+        n_requested = (
+            1
+            if (fc3 or not moose_autolase_enabled)
+            else jtacs_per_frontline(plugins.get(JTACS_PER_FRONTLINE_OPTION))
+        )
+        freq_label = "UHF/VHF AUTO" if moose_autolase_enabled else "AUTO"
         for fl in conflicts:
-            code = getattr(fl, "laser_code", None)
-            code_txt = str(code) if code is not None else "N/A"
-            lines.append(f"  {fl.name} | Laser: {code_txt} | Freq: AUTO")
+            if fc3:
+                fc3_code = getattr(
+                    getattr(game, "laser_code_registry", None), "fc3_code", "1113"
+                )
+                code_txt = str(fc3_code)
+            else:
+                primary = getattr(fl, "laser_code", None)
+                extras = list(getattr(fl, "extra_laser_codes", []))
+                all_codes = [c for c in [primary, *extras] if c is not None][
+                    :n_requested
+                ]
+                if all_codes:
+                    code_txt = ", ".join(str(c) for c in all_codes)
+                    remaining = n_requested - len(all_codes)
+                    if remaining > 0:
+                        code_txt += f" (+{remaining} AUTO)"
+                else:
+                    code_txt = "N/A"
+            fl_label = getattr(
+                fl, "name", f"Frontline {fl.blue_cp.name}/{fl.red_cp.name}"
+            )
+            lines.append(f"  {fl_label} | Laser: {code_txt} | Freq: {freq_label}")
     else:
         lines.append("  None")
 

@@ -17,6 +17,11 @@ from game.ato import Flight, FlightType, Package
 from game.settings import AutoAtoBehavior, Settings
 from game.theater import ParkingType
 from game.theater.player import Player
+from .intercept_reserve import (
+    clamp_intercept_reserve,
+    max_intercept_reserve,
+    untasked_after_reserve_change,
+)
 from .pilot import Pilot, PilotStatus
 from .pilotnames import faker_for_country
 from ..db.database import Database
@@ -82,6 +87,9 @@ class Squadron:
 
     use_livery_set: bool = False  # if livery-set should be used when present
 
+    #: Number of airframes held on QRA (hot-alert intercept). 0 = none.
+    intercept_reserve: int = 0
+
     def __setstate__(self, state: dict[str, Any]) -> None:
         if "id" not in state:
             state["id"] = uuid4()
@@ -95,6 +103,8 @@ class Squadron:
             state["destroyed_aircraft"] = 0
         if "purchased_aircraft" not in state:
             state["purchased_aircraft"] = 0
+        if "intercept_reserve" not in state:
+            state["intercept_reserve"] = 0
         self.__dict__.update(state)
 
     def __str__(self) -> str:
@@ -263,9 +273,108 @@ class Squadron:
         if self.pilot_limits_enabled and self.replenish_count > 0:
             self._recruit_pilots(self.replenish_count)
 
+    @property
+    def qra_capable(self) -> bool:
+        """True when this squadron can field QRA interceptors.
+
+        QRA requires both BARCAP capability and an Airfield base (carriers,
+        LHAs, FOBs, and off-map spawns cannot launch QRA dispatchers).
+        """
+        from game.theater.controlpoint import Airfield
+
+        location = getattr(self, "location", None)
+        if location is not None and not isinstance(location, Airfield):
+            return False
+        return self.capable_of(FlightType.BARCAP)
+
     def return_all_pilots_and_aircraft(self) -> None:
         self.available_pilots = list(self.active_pilots)
-        self.untasked_aircraft = self.owned_aircraft
+        # QRA-reserved airframes are held hot on alert by the intercept dispatcher,
+        # so they are not available to the auto-planner or spawned as ramp filler.
+        # Non-Airfield squadrons (carriers, LHAs, FOBs) never spawn QRA templates,
+        # so never bench airframes for them.
+        from game.theater.controlpoint import Airfield
+
+        location = getattr(self, "location", None)
+        effective_reserve = (
+            self.intercept_reserve
+            if (location is None or isinstance(location, Airfield))
+            else 0
+        )
+        self.untasked_aircraft = max(0, self.owned_aircraft - effective_reserve)
+
+    def set_intercept_reserve(self, value: int) -> None:
+        """Set the QRA reserve and reflect the change in the plannable pool now.
+
+        The planner reads ``untasked_aircraft``, which is otherwise only
+        recomputed at turn init. Editing the reserve between turns adjusts the
+        pool by the delta so freed jets are immediately available (and newly
+        reserved jets immediately benched) without a full
+        ``return_all_pilots_and_aircraft`` reset that would return already-tasked
+        flights.
+
+        Clamps to ``max_intercept_reserve`` (``untasked_aircraft + intercept_reserve``
+        and ``max_size``) so mid-turn edits or default repropagation can never
+        over-reserve aircraft already tasked to ATO flights or fabricate phantom
+        airframes on a subsequent decrement. Non-Airfield squadrons always clamp
+        to 0.
+        """
+        from game.theater.controlpoint import Airfield
+
+        location = getattr(self, "location", None)
+        if location is not None and not isinstance(location, Airfield):
+            clamped = 0
+        else:
+            max_size = getattr(self, "max_size", max(self.owned_aircraft, value))
+            ceiling = (
+                max_intercept_reserve(
+                    self.untasked_aircraft, self.intercept_reserve, max_size
+                )
+                if self.owned_aircraft > 0
+                else max_size
+            )
+            clamped = max(0, min(value, ceiling))
+        self.untasked_aircraft = untasked_after_reserve_change(
+            self.intercept_reserve, clamped, self.untasked_aircraft, self.owned_aircraft
+        )
+        self.intercept_reserve = clamped
+
+    @property
+    def available_qra_pilots(self) -> Optional[int]:
+        """Number of untasked pilots eligible to crew AI-flown QRA jets.
+
+        Returns ``None`` when pilot limits are disabled. Under
+        ``AutoAtoBehavior.Never`` / ``Disabled``, player pilots are never
+        counted toward QRA staffing.
+        """
+        if not self.pilot_limits_enabled:
+            return None
+        if getattr(self.settings, "auto_ato_behavior", None) in (
+            AutoAtoBehavior.Never,
+            AutoAtoBehavior.Disabled,
+        ):
+            return sum(1 for p in self.available_pilots if not p.player)
+        return self.number_of_available_pilots
+
+    def lose_pilots(self, count: int) -> None:
+        """Kill ``count`` pilots to account for lost airframes (e.g. QRA attrition).
+
+        Only *untasked* pilots (``available_pilots``) are eligible: pilots claimed
+        by a flight this turn flew a different mission and must not die for a QRA
+        loss. QRA jets are AI-flown, so AI pilots are killed first to spare the
+        player's named pilots; player pilots are never killed when protected by
+        ``invulnerable_player_pilots`` or when ``auto_ato_behavior`` is
+        ``Never`` / ``Disabled``. Kills fewer than ``count`` if too few untasked
+        pilots remain.
+        """
+        candidates = [p for p in self.available_pilots if not p.player]
+        if not self.settings.invulnerable_player_pilots and getattr(
+            self.settings, "auto_ato_behavior", None
+        ) not in (AutoAtoBehavior.Never, AutoAtoBehavior.Disabled):
+            candidates += [p for p in self.available_pilots if p.player]
+        for pilot in candidates[:count]:
+            pilot.kill()
+            self.available_pilots.remove(pilot)
 
     @staticmethod
     def send_on_leave(pilot: Pilot) -> None:
@@ -453,6 +562,10 @@ class Squadron:
         self.location = destination
         if self.location == self.destination:
             self.destination = None
+        from game.theater.controlpoint import Airfield
+
+        if not isinstance(destination, Airfield) and self.intercept_reserve > 0:
+            self.set_intercept_reserve(0)
 
     def cancel_overflow_orders(self) -> None:
         from game.theater import ParkingType
@@ -725,6 +838,13 @@ class Squadron:
         game: Game,
     ) -> Squadron:
         squadron_def.claimed = True
+        from game.theater.controlpoint import Airfield
+
+        initial_reserve = (
+            clamp_intercept_reserve(squadron_def.intercept_reserve, max_size)
+            if isinstance(base, Airfield)
+            else 0
+        )
         return Squadron(
             squadron_def.name,
             squadron_def.nickname,
@@ -744,4 +864,5 @@ class Squadron:
             game.db.flights,
             game.settings,
             base,
+            intercept_reserve=initial_reserve,
         )
