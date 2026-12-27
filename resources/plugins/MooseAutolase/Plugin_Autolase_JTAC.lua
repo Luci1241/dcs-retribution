@@ -334,16 +334,43 @@ if not _G.__AutolaseMenuPatched and AUTOLASE then
                         end
                         for _,_grp in pairs(self.RecceSet.Set)do
                             local grp=_grp
-                            local unit=grp:GetUnit(1)
-                            if unit and unit:IsAlive()then
-                                local name=unit:GetName()
+                            local grpUnits=(grp.GetUnits and grp:GetUnits())or nil
+                            if(not grpUnits or #grpUnits==0)and grp.GetUnit then
+                                local u1=grp:GetUnit(1)
+                                if u1 then grpUnits={u1}end
+                            end
+                            local repUnit=nil
+                            for _,u in pairs(grpUnits or{})do
+                                if u and u:IsAlive()then
+                                    repUnit=u
+                                    break
+                                end
+                            end
+                            if repUnit then
+                                local name=repUnit:GetName()
                                 local mname=string.gsub(name,".%d+.%d+$","")
                                 local code=self:GetLaserCode(name)
                                 local unittop=MENU_GROUP:New(Group,"Change laser code for "..mname,lasetopm)
                                 for _,_code in pairs(self.LaserCodes)do
                                     local text=tostring(_code)
                                     if _code==code then text=text.."(*)"end
-                                    local changemenu=MENU_GROUP_COMMAND:New(Group,text,unittop,self.SetRecceLaserCode,self,name,_code,true)
+                                    local changemenu=MENU_GROUP_COMMAND:New(Group,text,unittop,function(autolaseInst,targetGrp,newCode)
+                                        local curUnits=(targetGrp.GetUnits and targetGrp:GetUnits())or nil
+                                        if(not curUnits or #curUnits==0)and targetGrp.GetUnit then
+                                            local u1=targetGrp:GetUnit(1)
+                                            if u1 then curUnits={u1}end
+                                        end
+                                        local unitNames={}
+                                        for _,u in pairs(curUnits or{})do
+                                            if u and u.GetName then
+                                                local un=u:GetName()
+                                                if un then unitNames[#unitNames+1]=un end
+                                            end
+                                        end
+                                        for idx,un in ipairs(unitNames)do
+                                            autolaseInst:SetRecceLaserCode(un,newCode,idx==#unitNames)
+                                        end
+                                    end,self,grp,_code)
                                 end
                             end
                         end
@@ -382,6 +409,7 @@ end
 
 -- Unified transmitter (uses the JTAC’s own unit(1))
 local function TransmitRadio(forGroup, freqMHz, sfx, text, dbgTag)
+    if not freqMHz then return end
     local unit = forGroup and forGroup:GetUnit(1)
     if not unit then
         if MooseAutolaseDebug then env.info(string.format("[%s] No unit to transmit on", dbgTag or "TX")) end
@@ -469,10 +497,16 @@ local function PickSFX(dangerClose, smokeOn)
     return (smokeOn and "TargetSmoke.ogg") or "LaserOn.ogg"
 end
 
+_G.__MooseAutolaseRegisteredGroups = _G.__MooseAutolaseRegisteredGroups or {}
+_G.__MooseAutolasePendingGroups    = _G.__MooseAutolasePendingGroups or {}
+
 -----------------------------------------------------------------
--- setupJtac: configure ONE AUTOLASE instance for a single drone.
--- def fields (flat per-drone shape from Python):
---   frontline, callsign, groupName, laserCode, uhf, vhf, orbitAlt, maxLasing(=1)
+-- setupJtac: configure ONE AUTOLASE instance for a single JTAC
+-- (airborne frontline drone or mid-mission CTLD ground JTAC).
+-- def fields:
+--   frontline (optional), callsign, groupName, laserCode,
+--   uhf (optional), vhf (optional), orbitAlt (optional for ground),
+--   coalition (optional), maxLasing(=1)
 -- Shared globals consumed: JtacSmoke, JtacRadiusNM, MooseAutolaseFrontlines,
 --   AutolaseSmokeDurationSec, MooseAutolaseDebug, ScanDangerClose, PickSFX,
 --   GetSfxDuration, TransmitRadio, FormatWithCommas, AM (all file-scope).
@@ -481,17 +515,17 @@ local function setupJtac(def)
     local g = GROUP:FindByName(def.groupName)
     if not g then
         if MooseAutolaseDebug then
-            env.info("------JTAC drone " .. tostring(def.groupName) .. " NOT Located (frontline="
+            env.info("------JTAC " .. tostring(def.groupName) .. " NOT Located (frontline="
                 .. tostring(def.frontline) .. ")-------")
         end
-        return
+        return nil
     end
     if MooseAutolaseDebug then
-        env.info("------JTAC drone " .. tostring(def.groupName) .. " Located (frontline="
+        env.info("------JTAC " .. tostring(def.groupName) .. " Located (frontline="
             .. tostring(def.frontline) .. ")-------")
     end
 
-    -- Belt-and-suspenders: if CTLD somehow started JTACAutoLase for this drone
+    -- Belt-and-suspenders: if CTLD somehow started JTACAutoLase for this group
     -- (e.g. legacy mission template), stop and clean it up before MOOSE takes over.
     if ctld then
         if type(ctld.JTACAutoLaseStop) == "function" then
@@ -502,22 +536,28 @@ local function setupJtac(def)
         end
     end
 
-    -- Step 1: orbit for this one drone.
-    local coord     = g:GetCoordinate()
+    -- Step 1: verify live coordinate; create orbit only for airborne JTACs.
+    local coord = g:GetCoordinate()
     if not coord then
         -- Group exists but has no live unit yet (e.g. late activation); without a
-        -- coord the orbit AUFTRAG would error and abort setup for this drone.
+        -- coord setup cannot anchor a zone or orbit.
         if MooseAutolaseDebug then
-            env.info("------JTAC drone " .. tostring(def.groupName)
+            env.info("------JTAC " .. tostring(def.groupName)
                 .. " has no coordinate (no live unit), skipping-------")
         end
-        return
+        return nil
     end
-    local fg        = FLIGHTGROUP:New(g)
-    local racetrack = AUFTRAG:NewORBIT_CIRCLE(coord, def.orbitAlt, 120)
-    fg:SetDefaultInvisible(true)
-    fg:SetDefaultImmortal(true)
-    fg:AddMission(racetrack)
+
+    local isGround = (g.IsGround and g:IsGround() == true) or false
+    local fg, racetrack = nil, nil
+    if not isGround then
+        local orbitAlt = def.orbitAlt or 15000
+        fg        = FLIGHTGROUP:New(g)
+        racetrack = AUFTRAG:NewORBIT_CIRCLE(coord, orbitAlt, 120)
+        fg:SetDefaultInvisible(true)
+        fg:SetDefaultImmortal(true)
+        fg:AddMission(racetrack)
+    end
 
     if MooseAutolaseDebug then
         MESSAGE:New("SETTING UP JTAC " .. tostring(def.callsign) .. " FOR AUTOLASE (MOOSE)",
@@ -525,17 +565,58 @@ local function setupJtac(def)
     end
 
     local jtacName = def.callsign
+    local side     = (g.GetCoalition and g:GetCoalition()) or def.coalition or coalition.side.BLUE
+    local sideStr  = (side == coalition.side.RED and "red")
+        or (side == coalition.side.BLUE and "blue")
+        or "neutral"
 
-    -- Step 2: recce SET_GROUP over this single drone group.
-    local set = SET_GROUP:New():FilterPrefixes({ def.groupName }):FilterCoalitions("blue"):FilterOnce()
+    -- Step 2: recce SET_GROUP over this single JTAC group.
+    local set = SET_GROUP:New()
+    if not def.groupName:find("[%(%)%.%%%+%*%?%[%]%^%$]") then
+        set:FilterPrefixes({ def.groupName })
+    end
+    set:FilterCoalitions(sideStr)
+    if type(set.FilterFunction) == "function" then
+        set:FilterFunction(function(grp) return grp and grp:GetName() == def.groupName end)
+    end
+    set:FilterOnce()
     set:AddGroup(g)
 
-    -- Pilot menu zone anchored on this drone.
+    -- Pilot menu zone anchored on this JTAC; seed active coalition clients immediately
+    -- so mid-mission CTLD drops/unpacks appear in F10 menus right away.
     local droneZone = ZONE_GROUP:New(def.callsign .. " Zone", g, 1852 * JtacRadiusNM)
-    local pilotSet  = SET_CLIENT:New():FilterCoalitions("blue"):FilterZones({ droneZone }):FilterActive():FilterStart()
+    local pilotSet  = SET_CLIENT:New():FilterCoalitions(sideStr):FilterZones({ droneZone }):FilterActive():FilterStart()
+    if type(pilotSet.FilterOnce) == "function" then
+        pcall(function() pilotSet:FilterOnce() end)
+    end
+    if coalition and type(coalition.getPlayers) == "function" and type(pilotSet.Add) == "function" then
+        local okPlayers, players = pcall(coalition.getPlayers, side)
+        if okPlayers and type(players) == "table" then
+            for _, dcsUnit in pairs(players) do
+                if dcsUnit and dcsUnit.isExist and dcsUnit:isExist() and dcsUnit.getName then
+                    local pName = dcsUnit:getName()
+                    if pName and not (pilotSet.Set and pilotSet.Set[pName]) then
+                        local mClient = (_DATABASE and _DATABASE.FindClient and _DATABASE:FindClient(pName))
+                            or (CLIENT and CLIENT.FindByName and CLIENT:FindByName(pName, nil, true))
+                            or (_DATABASE and _DATABASE.AddClient and _DATABASE:AddClient(pName))
+                        if mClient then
+                            local inZone = true
+                            if type(pilotSet.IsIncludeObject) == "function" then
+                                local okInc, inc = pcall(pilotSet.IsIncludeObject, pilotSet, mClient)
+                                inZone = okInc and inc == true
+                            end
+                            if inZone then
+                                pcall(pilotSet.Add, pilotSet, pName, mClient)
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
 
-    -- Step 3: one AUTOLASE instance for this drone.
-    local inst = AUTOLASE:New(set, coalition.side.BLUE, def.callsign .. " Autolase", pilotSet)
+    -- Step 3: one AUTOLASE instance for this JTAC.
+    local inst = AUTOLASE:New(set, side, def.callsign .. " Autolase", pilotSet)
         :SetMaxLasingTargets(1)
         :SetLasingParameters(15000, AutolaseSmokeDurationSec)
         :SetNotifyPilots(false)
@@ -544,8 +625,8 @@ local function setupJtac(def)
         :EnableSmokeMenu({ Angle = 30, Distance = 40 })
 
     -- Dual assignment is intentional: SetLaserCodes constrains the instance's
-    -- code pool to this drone's code (kills the shared-default "same code" bug);
-    -- SetRecceLaserCode (Step 4) binds that code to this recce unit.
+    -- code pool to this JTAC's code (kills the shared-default "same code" bug);
+    -- SetRecceLaserCode (Step 4) binds that code to every unit in the group.
     inst:SetLaserCodes({ def.laserCode })
 
     inst._currentOrbitAuftrag = racetrack
@@ -553,17 +634,19 @@ local function setupJtac(def)
     inst._orbitAlt            = def.orbitAlt
     inst._homeCoord           = coord
     inst._altHomeFt           = def.orbitAlt
-    inst._altTgtFt            = def.orbitAlt + 1000
+    inst._altTgtFt            = def.orbitAlt and (def.orbitAlt + 1000) or nil
     inst._orbitSpeedKts       = 120
     inst._lastLaserInfo       = {}
-    inst._frontlineSegment    = MooseAutolaseFrontlines[def.frontline]
+    inst._frontlineSegment    = def.frontline and MooseAutolaseFrontlines[def.frontline] or nil
     -- B+ deconfliction: region keys the shared MooseAutolaseClaims set;
     -- _claimedUnits is the set of unit names this instance currently lases
     -- (rebuilt from CurrentLasing each monitor cycle). One-time region init here
     -- so the monitor loop never has to nil-check the per-region table.
     inst._frontlineRegion     = def.frontline
     inst._claimedUnits        = {}
-    MooseAutolaseClaims[def.frontline] = MooseAutolaseClaims[def.frontline] or {}
+    if def.frontline then
+        MooseAutolaseClaims[def.frontline] = MooseAutolaseClaims[def.frontline] or {}
+    end
     inst.MenuTitle            = "JTAC - " .. def.callsign
 
     -- Mission-queue debug helper (closes over fg / jtacName).
@@ -611,9 +694,9 @@ local function setupJtac(def)
         return (not ok) or (over == true)
     end
 
-    -- Retask this drone's orbit toward the lased target.
+    -- Retask this drone's orbit toward the lased target (no-op for ground JTACs).
     function inst:_ReplaceOrbitAt(coord2, altFt, reasonTag)
-        if not coord2 then return end
+        if not fg or not coord2 then return end
         local targetAlt = altFt or self._altTgtFt
         local current = self._currentOrbitAuftrag
         if not _isOrbitOver(current) and self._orbitCenter and self._orbitAlt == targetAlt then
@@ -629,27 +712,26 @@ local function setupJtac(def)
                 return
             end
         end
-        if self._currentOrbitAuftrag then
-            local oldOrbit = self._currentOrbitAuftrag
-            self._currentOrbitAuftrag = nil
-            if not _isOrbitOver(oldOrbit) then
-                pcall(function()
-                    -- Mark replaced orbit as succeeded before cancelling so MOOSE
-                    -- AUFTRAG:Evaluate() (coordinate target still alive / Ntargets > 0)
-                    -- logs success instead of failed!
-                    if type(oldOrbit.AddConditionSuccess) == "function" then
-                        oldOrbit:AddConditionSuccess(function() return true end)
-                    end
-                    oldOrbit:Cancel()
-                end)
-            end
-        end
+        local oldOrbit = self._currentOrbitAuftrag
+        -- Add newOrbit BEFORE cancelling oldOrbit so fg:CountRemainingMissison()
+        -- never drops to 0 and triggers MOOSE OPSGROUP:_CheckGroupDone() RTB.
         local newOrbit = AUFTRAG:NewORBIT_CIRCLE(coord2, targetAlt, self._orbitSpeedKts)
         newOrbit:SetPriority(1, true, 1)
         fg:AddMission(newOrbit)
         self._currentOrbitAuftrag = newOrbit
         self._orbitCenter         = coord2
         self._orbitAlt            = targetAlt
+        if oldOrbit and not _isOrbitOver(oldOrbit) then
+            pcall(function()
+                -- Mark replaced orbit as succeeded before cancelling so MOOSE
+                -- AUFTRAG:Evaluate() (coordinate target still alive / Ntargets > 0)
+                -- logs success instead of failed!
+                if type(oldOrbit.AddConditionSuccess) == "function" then
+                    oldOrbit:AddConditionSuccess(function() return true end)
+                end
+                oldOrbit:Cancel()
+            end)
+        end
         if MooseAutolaseDebug then
             env.info(string.format("JTAC %s orbit RECENTERED at %s (alt %d ft) [%s]",
                 jtacName, coord2:ToStringMGRS(), targetAlt, tostring(reasonTag or "update")))
@@ -704,11 +786,16 @@ local function setupJtac(def)
                         local sfx      = PickSFX(dangerClose, inst.smoketargets)
                         local firstDur = GetSfxDuration(sfx)
 
-                        TransmitRadio(g, def.uhf, sfx, text, def.callsign .. " UHF")
+                        if def.uhf then
+                            TransmitRadio(g, def.uhf, sfx, text, def.callsign .. " UHF")
+                        end
 
-                        TIMER:New(function()
-                            TransmitRadio(g, def.vhf, sfx, text, def.callsign .. " VHF")
-                        end):Start(firstDur + 0.15)
+                        if def.vhf then
+                            local vhfDelay = def.uhf and (firstDur + 0.15) or 0.05
+                            TIMER:New(function()
+                                TransmitRadio(g, def.vhf, sfx, text, def.callsign .. " VHF")
+                            end):Start(vhfDelay)
+                        end
                     end
 
                     MESSAGE:New(text, 60, def.callsign):ToLog()
@@ -721,7 +808,7 @@ local function setupJtac(def)
         env.info("----JTAC " .. def.callsign .. "'s target destroyed, returning to home orbit-----")
         -- Free the claim on the unit that was destroyed (by its name, not our
         -- current claim) so a peer can take its slot before our next rebuild.
-        local claims = MooseAutolaseClaims[self._frontlineRegion]
+        local claims = self._frontlineRegion and MooseAutolaseClaims[self._frontlineRegion]
         if claims and UnitName then claims[UnitName] = nil end
         if self._claimedUnits and UnitName then self._claimedUnits[UnitName] = nil end
         self:_ReplaceOrbitAt(self._homeCoord, self._altHomeFt, "target destroyed")
@@ -741,34 +828,201 @@ local function setupJtac(def)
                 local sfx      = (inst.smoketargets and "TargetLost.ogg") or "LaserOff.ogg"
                 local firstDur = GetSfxDuration(sfx)
 
-                TransmitRadio(g, def.uhf, sfx, text, def.callsign .. " UHF LOST")
+                if def.uhf then
+                    TransmitRadio(g, def.uhf, sfx, text, def.callsign .. " UHF LOST")
+                end
 
-                TIMER:New(function()
-                    TransmitRadio(g, def.vhf, sfx, text, def.callsign .. " VHF LOST")
-                end):Start(firstDur + 0.15)
+                if def.vhf then
+                    local vhfDelay = def.uhf and (firstDur + 0.15) or 0.05
+                    TIMER:New(function()
+                        TransmitRadio(g, def.vhf, sfx, text, def.callsign .. " VHF LOST")
+                    end):Start(vhfDelay)
+                end
 
                 MESSAGE:New(text, 60, def.callsign):ToLog()
             end
         end)
 
-        local claims = MooseAutolaseClaims[self._frontlineRegion]
+        local claims = self._frontlineRegion and MooseAutolaseClaims[self._frontlineRegion]
         if claims and UnitName then claims[UnitName] = nil end
         if self._claimedUnits and UnitName then self._claimedUnits[UnitName] = nil end
         self:_ReplaceOrbitAt(self._homeCoord, self._altHomeFt, "target lost")
     end
 
-    -- Step 4: assign this drone its distinct laser code + smoke color.
-    local u = g:GetUnit(1)
-    if u then
-        inst:SetRecceLaserCode(u:GetName(), def.laserCode)
-        inst:SetRecceSmokeColor(u:GetName(), SMOKECOLOR.Red)
-        if MooseAutolaseDebug then
-            env.info(string.format("%s assigned laser code %d (frontline=%s)",
-                u:GetName(), def.laserCode, tostring(def.frontline)))
+    -- Step 4: assign distinct laser code + smoke color across EVERY unit in the group
+    -- (critical for multi-unit CTLD troop drops such as Retribution Troops (24)).
+    local units = (g.GetUnits and g:GetUnits()) or nil
+    if (not units or #units == 0) and g.GetUnit then
+        local u1 = g:GetUnit(1)
+        if u1 then units = { u1 } end
+    end
+    for _, u in pairs(units or {}) do
+        if u and u.GetName then
+            local uname = u:GetName()
+            if uname then
+                inst:SetRecceLaserCode(uname, def.laserCode)
+                inst:SetRecceSmokeColor(uname, SMOKECOLOR.Red)
+                if MooseAutolaseDebug then
+                    env.info(string.format("%s assigned laser code %d (frontline=%s)",
+                        uname, def.laserCode, tostring(def.frontline)))
+                end
+            end
         end
     end
 
-    _DumpMissionQueue("initial")
+    if type(inst.SetPilotMenu) == "function" then
+        inst:SetPilotMenu()
+    end
+
+    _G.__MooseAutolaseRegisteredGroups[def.groupName] = inst
+    if not isGround then
+        _DumpMissionQueue("initial")
+    end
+    return inst
+end
+
+local function _isValidCtldLaserCode(code)
+    local n = tonumber(code)
+    if not n then return false end
+    n = math.floor(n)
+    if n < 1111 or n > 1777 then return false end
+    local s = tostring(n)
+    return (not s:find("8", 1, true)) and (not s:find("9", 1, true)) and (not s:find("0", 1, true))
+end
+
+local function _nextCtldLaserCode()
+    if ctld and type(ctld.jtacGeneratedLaserCodes) == "table" and #ctld.jtacGeneratedLaserCodes > 0 then
+        local count = #ctld.jtacGeneratedLaserCodes
+        for _ = 1, count do
+            local code = table.remove(ctld.jtacGeneratedLaserCodes, 1)
+            table.insert(ctld.jtacGeneratedLaserCodes, code)
+            local num = tonumber(code)
+            if num and not tostring(math.floor(num)):find("8", 1, true) then
+                return math.floor(num)
+            end
+        end
+    end
+    _G.__MooseAutolaseCtldCodeIdx = (_G.__MooseAutolaseCtldCodeIdx or 0) + 1
+    local candidate = 1511 + _G.__MooseAutolaseCtldCodeIdx
+    while not _isValidCtldLaserCode(candidate) do
+        _G.__MooseAutolaseCtldCodeIdx = _G.__MooseAutolaseCtldCodeIdx + 1
+        candidate = 1511 + _G.__MooseAutolaseCtldCodeIdx
+        if candidate > 1777 then
+            _G.__MooseAutolaseCtldCodeIdx = 1
+            candidate = 1512
+        end
+    end
+    return candidate
+end
+
+local function _pickNearestFrontline(dcsGroup, fallbackUnit)
+    if type(MooseAutolaseFrontlines) ~= "table" or not next(MooseAutolaseFrontlines) then
+        return nil
+    end
+    local pt = nil
+    if dcsGroup and dcsGroup.getUnits then
+        local okUnits, units = pcall(dcsGroup.getUnits, dcsGroup)
+        if okUnits and type(units) == "table" then
+            for _, u in pairs(units) do
+                if u and u.getPoint then
+                    local okPt, p = pcall(u.getPoint, u)
+                    if okPt and p and p.x and p.z then
+                        pt = p
+                        break
+                    end
+                end
+            end
+        end
+    end
+    if not pt and fallbackUnit and fallbackUnit.getPoint then
+        local okPt, p = pcall(fallbackUnit.getPoint, fallbackUnit)
+        if okPt and p and p.x and p.z then
+            pt = p
+        end
+    end
+    if not pt then return nil end
+
+    local bestRegion, bestDist = nil, nil
+    for region, seg in pairs(MooseAutolaseFrontlines) do
+        if seg and seg.a and seg.b then
+            local d = pointSegmentDistance(pt.x, pt.z, seg.a.x, seg.a.y, seg.b.x, seg.b.y)
+            if not bestDist or d < bestDist or (d == bestDist and tostring(region) < tostring(bestRegion)) then
+                bestDist   = d
+                bestRegion = region
+            end
+        end
+    end
+    return bestRegion
+end
+
+local function _groupHasJtacUnit(dcsGroup)
+    if not dcsGroup then return false end
+    local okName, gName = pcall(function() return dcsGroup.getName and dcsGroup:getName() end)
+    if okName and type(gName) == "string" and gName:lower():find("jtac") then
+        return true
+    end
+    if ctld and type(ctld.isJTACUnitType) == "function" and dcsGroup.getUnits then
+        local okUnits, units = pcall(dcsGroup.getUnits, dcsGroup)
+        if okUnits and type(units) == "table" then
+            for _, u in pairs(units) do
+                local okType, tName = pcall(function() return u and u.getTypeName and u:getTypeName() end)
+                if okType and type(tName) == "string" and ctld.isJTACUnitType(tName) then
+                    return true
+                end
+            end
+        end
+    end
+    return false
+end
+
+local function _registerCtldJtac(dcsGroup, heliUnit)
+    if not dcsGroup or not dcsGroup.getName then return end
+    local okName, groupName = pcall(dcsGroup.getName, dcsGroup)
+    if not okName or type(groupName) ~= "string" or groupName == "" then return end
+    if _G.__MooseAutolaseRegisteredGroups[groupName] or _G.__MooseAutolasePendingGroups[groupName] then
+        return
+    end
+
+    local side = nil
+    if dcsGroup.getCoalition then
+        local okSide, s = pcall(dcsGroup.getCoalition, dcsGroup)
+        if okSide and s then side = s end
+    end
+    if not side and heliUnit and heliUnit.getCoalition then
+        local okSide, s = pcall(heliUnit.getCoalition, heliUnit)
+        if okSide and s then side = s end
+    end
+
+    _G.__MooseAutolaseCtldCounter = (_G.__MooseAutolaseCtldCounter or 0) + 1
+    local laserCode = _nextCtldLaserCode()
+    local frontline = _pickNearestFrontline(dcsGroup, heliUnit)
+    local def = {
+        frontline = frontline,
+        callsign  = "CTLD JTAC " .. tostring(_G.__MooseAutolaseCtldCounter),
+        groupName = groupName,
+        laserCode = laserCode,
+        coalition = side or coalition.side.BLUE,
+        maxLasing = 1,
+    }
+
+    if setupJtac(def) then
+        return
+    end
+
+    -- MOOSE GROUP:FindByName may not have indexed mist.dynAdd yet; retry after 0.2s.
+    if TIMER and type(TIMER.New) == "function" then
+        _G.__MooseAutolasePendingGroups[groupName] = true
+        TIMER:New(function()
+            _G.__MooseAutolasePendingGroups[groupName] = nil
+            if _G.__MooseAutolaseRegisteredGroups[groupName] then return end
+            if _DATABASE and type(_DATABASE.AddGroup) == "function"
+                and Group and type(Group.getByName) == "function"
+                and Group.getByName(groupName) then
+                pcall(_DATABASE.AddGroup, _DATABASE, groupName)
+            end
+            setupJtac(def)
+        end):Start(0.2)
+    end
 end
 
 if not (GROUP and FLIGHTGROUP and AUFTRAG and AUTOLASE and SET_GROUP and SET_CLIENT and ZONE_GROUP and SMOKECOLOR) then
@@ -776,6 +1030,27 @@ if not (GROUP and FLIGHTGROUP and AUFTRAG and AUTOLASE and SET_GROUP and SET_CLI
 else
     for _, def in ipairs(MooseAutolaseJTACs) do
         setupJtac(def)
+    end
+
+    if ctld and type(ctld.addCallback) == "function" and not _G.__MooseAutolaseCtldHooked then
+        _G.__MooseAutolaseCtldHooked = true
+        ctld.addCallback(function(_args)
+            if type(_args) ~= "table" then return end
+            if _args.action == "dropped_troops" then
+                local isJtac = (_args.jtac ~= nil and _args.jtac ~= false and _args.jtac ~= 0)
+                    or _groupHasJtacUnit(_args.unloaded)
+                if isJtac and _args.unloaded then
+                    _registerCtldJtac(_args.unloaded, _args.unit)
+                end
+            elseif _args.action == "unpack" then
+                if _args.crate and _args.crate.details and _args.crate.details.unit
+                    and ctld and type(ctld.isJTACUnitType) == "function"
+                    and ctld.isJTACUnitType(_args.crate.details.unit)
+                    and _args.spawnedGroup then
+                    _registerCtldJtac(_args.spawnedGroup, _args.unit)
+                end
+            end
+        end)
     end
 end
 

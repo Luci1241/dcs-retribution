@@ -154,7 +154,9 @@ if dcsRetribution then
             local mooseLoaded = GROUP and FLIGHTGROUP and AUFTRAG and AUTOLASE and SET_GROUP and SET_CLIENT and ZONE_GROUP and SMOKECOLOR
             local mooseAutolaseEnabled = mooseLoaded and dcsRetribution.enabledPlugins and dcsRetribution.enabledPlugins.MooseAutolase == true
             if mooseAutolaseEnabled then
+                ctld.JTAC_dropEnabled = false
                 ctld.JTAC_jtacStatusF10 = false
+                ctld.JTAC_handoffToMoose = true
                 if autolase then
                     env.info("DCSRetribution|CTLD plugin - skipping CTLD JTACAutoLase because MooseAutolase is enabled")
                 end

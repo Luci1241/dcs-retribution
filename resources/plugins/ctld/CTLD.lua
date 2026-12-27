@@ -133,6 +133,7 @@ ctld.JTAC_LIMIT_RED = 10 -- max number of JTAC Crates for the RED Side
 ctld.JTAC_LIMIT_BLUE = 10 -- max number of JTAC Crates for the BLUE Side
 
 ctld.JTAC_dropEnabled = true -- allow JTAC Crate spawn from F10 menu
+ctld.JTAC_handoffToMoose = false -- allow JTAC crate spawn for MooseAutolase handoff when JTAC_dropEnabled is false
 
 ctld.JTAC_maxDistance = 10000 -- How far a JTAC can "see" in meters (with Line of Sight)
 
@@ -1861,7 +1862,9 @@ function ctld.deployTroops(_heli, _troops)
 
                     local _droppedTroops = ctld.spawnDroppedGroup(_heli:getPoint(), _onboard.troops, false)
                     ctld.logTrace(string.format("_onboard.troops=%s", ctld.p(_onboard.troops)))
-                    if _onboard.troops.jtac or _droppedTroops:getName():lower():find("jtac") then
+                    local _isJtacTroopDrop = (_onboard.troops.jtac ~= nil and _onboard.troops.jtac ~= false and _onboard.troops.jtac ~= 0)
+                            or (_droppedTroops:getName():lower():find("jtac") ~= nil)
+                    if ctld.JTAC_dropEnabled and _isJtacTroopDrop then
                         local _code = table.remove(ctld.jtacGeneratedLaserCodes, 1)
                         ctld.logTrace(string.format("_code=%s", ctld.p(_code)))
                         table.insert(ctld.jtacGeneratedLaserCodes, _code)
@@ -1886,7 +1889,7 @@ function ctld.deployTroops(_heli, _troops)
                         trigger.action.outTextForCoalition(_heli:getCoalition(), ctld.getPlayerNameOrType(_heli) .. " dropped troops from " .. _heli:getTypeName() .. " into combat", 10)
                     end
 
-                    ctld.processCallback({unit = _heli, unloaded = _droppedTroops, action = "dropped_troops"})
+                    ctld.processCallback({unit = _heli, unloaded = _droppedTroops, jtac = _isJtacTroopDrop, action = "dropped_troops"})
 
 
                 else
@@ -5096,7 +5099,7 @@ function ctld.addTransportAircraftCommands(_groupId, _rootPath, _unit, _unitName
                                     for _, _crate in pairs(_crates) do
 
                                         if ctld.isJTACUnitType(_crate.unit) == false
-                                                or (ctld.isJTACUnitType(_crate.unit) == true and ctld.JTAC_dropEnabled) then
+                                                or (ctld.isJTACUnitType(_crate.unit) == true and (ctld.JTAC_dropEnabled or ctld.JTAC_handoffToMoose)) then
                                             if _crate.side == nil or (_crate.side == _unit:getCoalition()) then
 
                                                 local _crateRadioMsg = _crate.desc
