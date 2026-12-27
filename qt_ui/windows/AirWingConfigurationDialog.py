@@ -478,11 +478,6 @@ class SquadronConfigurationBox(QGroupBox):
         self.squadron.name = self.name_edit.text()
         self.squadron.nickname = self.nickname_edit.text()
         self.squadron.max_size = self.max_size_selector.value()
-        # Route through set_intercept_reserve (not a bare write) so untasked_aircraft
-        # stays in sync. accept() re-runs initialize_turn only at turn > 0; the turn-0
-        # setup path and save_config's apply() have no reinit, so a direct write would
-        # leave the planner pool stale.
-        self.squadron.set_intercept_reserve(self.qra_reserve_selector.value())
         if (primary_task := self.primary_task_selector.selected_task) is not None:
             self.squadron.primary_task = primary_task
         else:
@@ -490,7 +485,11 @@ class SquadronConfigurationBox(QGroupBox):
         base = self.base_selector.currentData()
         if base is None:
             raise RuntimeError("Base cannot be none")
+        # Assign base BEFORE setting intercept_reserve so Carrier/FOB -> Airfield
+        # moves preserve the user's QRA reserve while Airfield -> Carrier/FOB
+        # moves still clamp it to 0.
         self.squadron.assign_to_base(base)
+        self.squadron.set_intercept_reserve(self.qra_reserve_selector.value())
         self.return_players_to_squadron()
 
         # Also update the auto assignable mission types

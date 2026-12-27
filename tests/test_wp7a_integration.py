@@ -622,3 +622,77 @@ def test_qra_losses_persist_in_debriefing_history_and_destroyed_aircraft() -> No
     record = TurnDebriefRecord.from_debriefing(debrief)
     assert record.blue.aircraft_losses == 3
     assert record.squadron_losses[str(sq)] == 3
+
+
+def test_airwing_config_carrier_to_airfield_relocation_preserves_qra_reserve() -> None:
+    from game.theater.controlpoint import Airfield, Carrier
+    from qt_ui.windows.AirWingConfigurationDialog import SquadronConfigurationBox
+
+    carrier = Carrier.__new__(Carrier)
+    airfield = Airfield.__new__(Airfield)
+    sq = Squadron.__new__(Squadron)
+    sq.name = "VF-41"
+    sq.nickname = None
+    sq.location = carrier
+    sq.owned_aircraft = 0
+    sq.untasked_aircraft = 0
+    sq.max_size = 12
+    sq.intercept_reserve = 0
+    sq.settings = Settings()
+    sq.primary_task = FlightType.BARCAP
+
+    # Exercise SquadronConfigurationBox.apply() directly with lightweight stub controls
+    box = SquadronConfigurationBox.__new__(SquadronConfigurationBox)
+    box.squadron = sq
+    box.name_edit = SimpleNamespace(text=lambda: "VF-41")  # type: ignore[assignment]
+    box.nickname_edit = SimpleNamespace(text=lambda: "")  # type: ignore[assignment]
+    box.max_size_selector = SimpleNamespace(value=lambda: 12)  # type: ignore[assignment]
+    box.qra_reserve_selector = SimpleNamespace(value=lambda: 4)  # type: ignore[assignment]
+    box.primary_task_selector = SimpleNamespace(selected_task=FlightType.BARCAP)  # type: ignore[assignment]
+    box.base_selector = SimpleNamespace(currentData=lambda: airfield)  # type: ignore[assignment]
+    box.mission_types = SimpleNamespace(auto_assignable_mission_types={FlightType.BARCAP})  # type: ignore[assignment]
+    box.return_players_to_squadron = lambda: None  # type: ignore[method-assign]
+    sq.assign_to_base = lambda base: setattr(sq, "location", base)  # type: ignore[method-assign]
+    sq.set_auto_assignable_mission_types = lambda mission_types: None  # type: ignore[method-assign]
+
+    box.apply()
+    assert sq.location is airfield
+    assert sq.intercept_reserve == 4
+
+
+def test_settings_window_done_propagates_qra_and_notifies_dirty_signal() -> None:
+    from PySide6.QtWidgets import QApplication
+    from qt_ui.windows.GameUpdateSignal import GameUpdateSignal
+    from qt_ui.windows.settings.QSettingsWindow import QSettingsWindow
+
+    app = QApplication.instance() or QApplication([])
+    assert app is not None
+
+    settings = Settings()
+    settings.ownfor_default_qra_reserve = 0
+    settings.opfor_default_qra_reserve = 0
+    reprop_calls: list[tuple[int, int]] = []
+    fake_game = SimpleNamespace(
+        settings=settings,
+        repropagate_qra_reserves=lambda old_own, old_op: reprop_calls.append(
+            (old_own, old_op)
+        ),
+    )
+
+    dirty_hits: list[bool] = []
+    sig = GameUpdateSignal()
+    sig.packages_rebuild_dirty_changed.connect(lambda: dirty_hits.append(True))
+
+    win = QSettingsWindow.__new__(QSettingsWindow)
+    win.game = fake_game  # type: ignore[assignment]
+    win._qra_reserve_baseline = (0, 0)
+
+    # Simulate user raising OWNFOR QRA default 0 -> 4 and dismissing with Escape (done/reject)
+    settings.ownfor_default_qra_reserve = 4
+    win._propagate_qra_reserve_changes()
+    # Second call (e.g., if closeEvent also fires after done) must be idempotent
+    win._propagate_qra_reserve_changes()
+
+    assert reprop_calls == [(0, 0)]
+    assert len(dirty_hits) == 1
+    assert win._qra_reserve_baseline == (4, 0)

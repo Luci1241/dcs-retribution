@@ -448,7 +448,10 @@ function refresh_intercept_survivors_once()
             end
 
             local survivors = math.max(0, parked + airborne)
-            intercept_survivors[squadron_id] = survivors
+            if intercept_survivors[squadron_id] ~= survivors then
+                intercept_survivors[squadron_id] = survivors
+                dirty_state = true
+            end
         end)
         if not ok then
             env.info("DCSRetribution|Intercept: survivor refresh error for squadron "
