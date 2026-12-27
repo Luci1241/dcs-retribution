@@ -74,9 +74,7 @@ class FlightData:
 
     group_name: str = ""
 
-    radio_presets: dict[Union[str, int], list[RadioFrequency]] = field(
-        default_factory=dict
-    )
+    radio_presets: Optional[dict[Union[str, int], list[RadioFrequency]]] = None
 
     callsign: str = field(init=False)
 

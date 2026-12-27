@@ -165,3 +165,35 @@ def test_carrier_settings_legacy_save_migration() -> None:
     restored.__setstate__({})
     assert restored.carrier_min_standoff_nm == 10
     assert restored.carrier_realistic_recovery_heading is True
+
+
+def test_fast_fallback_course_covers_full_mission_duration_in_strong_onshore_wind() -> (
+    None
+):
+    landmap = load_landmap(PG_LANDMAP_PATH)
+    assert landmap is not None
+    terrain = PersianGulf()
+    theater = SimpleNamespace(landmap=landmap, terrain=terrain)
+
+    # Central-north Persian Gulf with strong 18 kt wind blowing FROM north
+    # (ideal into-wind heading is slow ~7 kts north toward Iran, forcing a
+    # faster crosswind/downwind fallback leg). The fallback leg MUST scale to
+    # its actual faster speed so the carrier doesn't stop mid-mission.
+    start = Point.from_latlng(LatLng(26.15, 54.0), terrain)
+    mission_duration = timedelta(minutes=60)
+    leg = plan_carrier_recovery_leg(
+        start=start,
+        wind_direction_to_deg=180.0,  # wind FROM 000 deg (north)
+        wind_speed_mps=knots(18.0).meters_per_second,
+        theater=cast(Any, theater),
+        carrier_type=CVN_73,
+        mission_duration=mission_duration,
+        min_standoff_nm=10.0,
+        realistic_heading=True,
+    )
+    assert leg is not None
+    # Distance must be enough for at least the full 60-minute mission at leg.speed.
+    assert (
+        leg.distance_m
+        >= leg.speed.meters_per_second * mission_duration.total_seconds() - 1.0
+    )

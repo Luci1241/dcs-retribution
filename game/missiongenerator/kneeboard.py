@@ -702,12 +702,12 @@ class SupportPage(KneeboardPage):
             intra_idx = (
                 allocator.intra_flight_radio_index
                 if isinstance(allocator, CommonRadioChannelAllocator)
-                else None
+                else 1
             )
             inter_idx = (
                 allocator.inter_flight_radio_index
                 if isinstance(allocator, CommonRadioChannelAllocator)
-                else None
+                else 1
             )
             preset_rows: list[list[str]] = []
             for radio_key, freqs in custom_presets.items():

@@ -155,22 +155,17 @@ def compute_parking_breakdown(
     compatible_slots: Optional[int] = None
     if aircraft is not None:
         airport = getattr(cp, "airport", None)
-        if airport is not None and hasattr(airport, "free_parking_slots"):
-            try:
-                # Inspect static compatibility on pydcs ParkingSlots without
-                # mutating slot claims.
-                compatible_slots = len(
-                    airport.free_parking_slots(aircraft.dcs_unit_type)
-                )
-            except Exception:
-                compatible_slots = None
+        if airport is not None and hasattr(airport, "parking_slots"):
+            compatible_slots = _count_static_compatible_slots(
+                airport, aircraft.dcs_unit_type
+            )
 
     breakdown = ParkingSlotBreakdown(
         base_name=cp.name,
         is_offmap=False,
         total_capacity=total_capacity,
         current_aircraft=alloc.total_present,
-        projected_aircraft=alloc.total_value,
+        projected_aircraft=alloc.total,
         large_slots=large_slots,
         fighter_slots=fighter_slots,
         shelter_slots=shelter_slots,
@@ -182,3 +177,55 @@ def compute_parking_breakdown(
     if cache is not None:
         cache[cache_key] = breakdown
     return breakdown
+
+
+def _count_static_compatible_slots(
+    airport: object, dcs_unit_type: object
+) -> Optional[int]:
+    """Count statically compatible parking slots without filtering on ``unit_id``.
+
+    Mirrors pydcs's v1/v2 parking resolvers so UI capacity stays accurate even
+    after a previous ``generate_miz()`` run left ``slot.unit_id`` populated on
+    the live airport parking slots.
+    """
+    slots = getattr(airport, "parking_slots", None)
+    if slots is None:
+        return None
+    slot_version = getattr(airport, "slot_version", 2)
+    is_helo = bool(getattr(dcs_unit_type, "helicopter", False))
+    if slot_version == 1:
+        is_large = bool(getattr(dcs_unit_type, "large_parking_slot", False))
+        if is_large:
+            return sum(1 for s in slots if getattr(s, "large", False))
+        if is_helo:
+            return sum(
+                1
+                for s in slots
+                if getattr(s, "large", False) or getattr(s, "helicopter", False)
+            )
+        return sum(
+            1
+            for s in slots
+            if getattr(s, "large", False) or not getattr(s, "helicopter", False)
+        )
+
+    width = getattr(dcs_unit_type, "width", None)
+    height = getattr(dcs_unit_type, "height", None)
+    length = getattr(dcs_unit_type, "length", None)
+    if width is None or height is None or length is None:
+        return None
+    count = 0
+    for s in slots:
+        s_width = getattr(s, "width", None)
+        s_length = getattr(s, "length", None)
+        if s_width is None or s_length is None:
+            continue
+        s_height = getattr(s, "height", None) or 1000
+        if not (width < s_width and height < s_height and length < s_length):
+            continue
+        if is_helo:
+            if getattr(s, "helicopter", False):
+                count += 1
+        elif getattr(s, "airplanes", False) or getattr(s, "large", False):
+            count += 1
+    return count

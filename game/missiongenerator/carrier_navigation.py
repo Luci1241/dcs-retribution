@@ -232,10 +232,8 @@ def plan_carrier_recovery_leg(
     )
 
     window_s = max(1800.0, mission_duration.total_seconds() * 1.25)
-    base_dist_m = max(
-        nautical_miles(15).meters,
-        min(nautical_miles(55).meters, ideal_speed.meters_per_second * window_s),
-    )
+    max_leg_m = nautical_miles(55).meters
+    min_full_leg_m = nautical_miles(10).meters
 
     standoff_m = max(0.0, nautical_miles(min_standoff_nm).meters)
     standoff_tiers: list[float] = [standoff_m]
@@ -249,6 +247,8 @@ def plan_carrier_recovery_leg(
     offsets = _heading_search_offsets()
 
     # Pass 1 & 2: Full mission-window leg length, relaxing standoff only if needed.
+    # Always compute leg distance from the candidate heading's actual speed so a
+    # faster crosswind/downwind fallback leg still covers the full mission window.
     for clearance_m in standoff_tiers:
         for offset in offsets:
             brc = Heading.from_degrees(ideal_brc.degrees + offset)
@@ -260,8 +260,8 @@ def plan_carrier_recovery_leg(
                 )
             )
             leg_m = max(
-                nautical_miles(10).meters,
-                min(base_dist_m, speed.meters_per_second * window_s),
+                min_full_leg_m,
+                min(max_leg_m, speed.meters_per_second * window_s),
             )
             dest = start.point_from_heading(brc.degrees, leg_m)
             if is_leg_in_open_water(start, dest, theater, clearance_m):
@@ -275,7 +275,6 @@ def plan_carrier_recovery_leg(
 
     # Pass 3: Tight straits / bays — shorten leg length while keeping 100% open water.
     for frac in (0.65, 0.4, 0.25):
-        leg_m = max(nautical_miles(3).meters, base_dist_m * frac)
         for clearance_m in (min(standoff_m, meters(500).meters), 0.0):
             for offset in offsets:
                 brc = Heading.from_degrees(ideal_brc.degrees + offset)
@@ -285,6 +284,10 @@ def plan_carrier_recovery_leg(
                     else speed_for_fallback_course(
                         brc, wind_direction_to_deg, wind_speed_mps, deck_angle
                     )
+                )
+                leg_m = max(
+                    nautical_miles(3).meters,
+                    min(max_leg_m, speed.meters_per_second * window_s) * frac,
                 )
                 dest = start.point_from_heading(brc.degrees, leg_m)
                 if is_leg_in_open_water(start, dest, theater, clearance_m):

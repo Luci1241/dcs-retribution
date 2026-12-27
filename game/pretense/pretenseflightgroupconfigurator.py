@@ -166,6 +166,8 @@ class PretenseFlightGroupConfigurator(FlightGroupConfigurator):
             joker_fuel=bingo_estimator.estimate_joker(),
             custom_name=self.flight.custom_name,
             laser_codes=laser_codes,
+            group_name=str(self.group.name),
+            radio_presets=self.flight.effective_radio_presets(),
         )
 
         self.register_escort_leash()

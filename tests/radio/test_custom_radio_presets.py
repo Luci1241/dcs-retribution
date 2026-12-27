@@ -285,3 +285,89 @@ def test_radio_presets_dialog_quick_fm_and_no_panel_guard() -> None:
     fc3_dlg = QRadioPresetsDialog(fc3, {}, "Test FC3")
     assert not hasattr(fc3_dlg, "radio_combo")
     assert fc3_dlg.result_presets() == {}
+
+
+def test_clearing_inherited_squadron_preset_does_not_resurrect_in_miz() -> None:
+    apache = _apache_aircraft_stub()
+    unit = _FakeClientUnit(AH_64D_BLK_II.panel_radio)
+    sq_fm = MHz(30, 500, Modulation.FM)
+    vhf_am = MHz(131, 0, Modulation.AM)
+
+    # Flight explicitly cleared the inherited squadron FM preset, so
+    # effective_radio_presets() passed {} into FlightData.radio_presets.
+    fd = FlightData(
+        package=cast(Any, SimpleNamespace(frequency=MHz(255))),
+        flight_type=FlightType.CAS,
+        aircraft_type=apache,
+        squadron=cast(Any, SimpleNamespace(radio_presets={"intra_flight": [sq_fm]})),
+        units=[cast(Any, unit)],
+        size=1,
+        friendly=Player.BLUE,
+        departure_delay=cast(Any, None),
+        arrival=cast(Any, SimpleNamespace(atc=MHz(260))),
+        departure=cast(Any, SimpleNamespace(atc=MHz(260))),
+        divert=None,
+        waypoints=[],
+        intra_flight_channel=vhf_am,
+        bingo_fuel=None,
+        joker_fuel=None,
+        laser_codes=[None],
+        custom_name=None,
+        group_name="Apache-Cleared",
+        radio_presets={},
+    )
+
+    allocator = CommonRadioChannelAllocator(
+        inter_flight_radio_index=2, intra_flight_radio_index=1
+    )
+    allocator.assign_channels_for_flight(fd, MissionData())
+
+    assert unit.radio is not None
+    # Cleared FM preset must NOT be resurrected onto FM1 Ch 1 (remains default 30.0).
+    assert unit.radio[3]["channels"][1] != 30.5
+    assert unit.radio[1]["channels"][1] == 131.0
+
+
+def test_non_common_allocator_applies_custom_presets() -> None:
+    from dcs.planes import P_51D
+    from game.radio.channels import SCR522ChannelNamer, SCR522RadioChannelAllocator
+
+    p51_stub = SimpleNamespace(
+        display_name="P-51D Mustang",
+        dcs_unit_type=P_51D,
+        channel_allocator=SCR522RadioChannelAllocator(),
+        channel_namer=SCR522ChannelNamer,
+        channel_name=SCR522ChannelNamer.channel_name,
+    )
+    unit = _FakeClientUnit(P_51D.panel_radio)
+    custom_ch1 = MHz(124, 500, Modulation.AM)
+    custom_ch2 = MHz(126, 250, Modulation.AM)
+
+    fd = FlightData(
+        package=cast(Any, SimpleNamespace(frequency=MHz(130))),
+        flight_type=FlightType.BARCAP,
+        aircraft_type=cast(Any, p51_stub),
+        squadron=cast(Any, SimpleNamespace(radio_presets={})),
+        units=[cast(Any, unit)],
+        size=1,
+        friendly=Player.BLUE,
+        departure_delay=cast(Any, None),
+        arrival=cast(Any, SimpleNamespace(atc=MHz(121))),
+        departure=cast(Any, SimpleNamespace(atc=MHz(122))),
+        divert=None,
+        waypoints=[],
+        intra_flight_channel=MHz(125),
+        bingo_fuel=None,
+        joker_fuel=None,
+        laser_codes=[None],
+        custom_name=None,
+        group_name="Mustang-1",
+        radio_presets={1: [custom_ch1, custom_ch2]},
+    )
+
+    SCR522RadioChannelAllocator().assign_channels_for_flight(fd, MissionData())
+    assert unit.radio is not None
+    assert unit.radio[1]["channels"][1] == 124.5
+    assert unit.radio[1]["channels"][2] == 126.25
+    # Unclaimed Ch 3 still receives arrival ATC.
+    assert unit.radio[1]["channels"][3] == 121.0

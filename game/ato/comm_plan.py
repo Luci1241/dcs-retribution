@@ -208,12 +208,12 @@ def build_comm_plan_preview(flight: Flight, game: Game) -> str:
             intra_idx = (
                 allocator.intra_flight_radio_index
                 if isinstance(allocator, CommonRadioChannelAllocator)
-                else None
+                else 1
             )
             inter_idx = (
                 allocator.inter_flight_radio_index
                 if isinstance(allocator, CommonRadioChannelAllocator)
-                else None
+                else 1
             )
             preset_lines: list[str] = []
             for radio_key, freqs in effective_presets.items():
