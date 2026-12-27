@@ -216,9 +216,10 @@ def test_wp2a_expltable_entries_present_and_calibrated() -> None:
 
     # Stock & Decoys
     assert expl["GBU_39"]["explosive"] == 23
-    assert expl["ADM_141A"]["explosive"] == 0
-    assert expl["ADM_141A"]["Skip_larger_explosions"] is True
-    assert expl["ADM_141A"]["Skip_damage_model"] is True
+    for decoy_key in ("ADM_141A", "ADM_141B"):
+        assert expl[decoy_key]["explosive"] == 0, decoy_key
+        assert expl[decoy_key]["Skip_larger_explosions"] is True, decoy_key
+        assert expl[decoy_key]["Skip_damage_model"] is True, decoy_key
 
     # All 12 newly added PoBit F-16V A/G weapons (+ existing SIAW)
     expected_pobit = {
@@ -257,26 +258,28 @@ def test_wp2a_expltable_entries_present_and_calibrated() -> None:
 
     # Cluster artillery optimization
     expected_clusters = {
-        "M26": (644, 0.1),
-        "M30": (644, 0.1),
-        "M39A1": (300, 0.1),
-        "9M723": (54, 0.5),
+        "M26": (644, 0.1, "M77"),
+        "M30": (644, 0.1, "M77"),
+        "M39A1": (300, 0.1, "M74"),
+        "9M723": (50, 0.5, "9N722"),
     }
-    for key, (sub_count, sub_expl) in expected_clusters.items():
+    for key, (sub_count, sub_expl, sub_name) in expected_clusters.items():
         entry = expl[key]
         assert entry is not None, key
         assert entry["explosive"] == 0, key
         assert entry["cluster"] is True, key
         assert entry["submunition_count"] == sub_count, key
         assert entry["submunition_explosive"] == pytest.approx(sub_expl), key
+        assert entry["submunition_name"] == sub_name, key
         assert entry["Skip_larger_explosions"] is True, key
         assert entry["Skip_damage_model"] is True, key
         assert entry["groundordnance"] is True, key
 
-    # Priority-1 CH_USA ground/naval/air weapons
+    # Priority-1 CH_USA ground/naval/air weapons (including CAT_SHELLS weapons.shells.* runtime keys)
     expected_ch_usa_ground: dict[str, tuple[float, bool | None]] = {
         "M777LTH_M982": (22, None),
         "M777_M795": (60, None),
+        "weapons.shells.M777_M795": (60, None),
         "M270A1_ATACMS": (230, None),
         "M270A1_GLSDB": (93, None),
         "M2A3_BGM71E": (6, True),
@@ -285,6 +288,7 @@ def test_wp2a_expltable_entries_present_and_calibrated() -> None:
         "FGM-148": (8.4, True),
         "FGM_148_2_MISSILE": (8.4, True),
         "USInfantry_M933": (18, None),
+        "weapons.shells.USInfantry_M933": (18, None),
         "ArleighBurkeIIA_RGM_109C_III": (450, None),
         "ArleighBurkeIII_RGM_109E_V": (450, None),
         "ArleighBurkeIII_RGM_109E_MST": (450, None),
@@ -341,8 +345,13 @@ def test_wp2a_expltable_entries_present_and_calibrated() -> None:
         "jas_gbu-49": 100,
         "jas_m70bhe": 21.6,
         "jas_m70bap": 19.7,
+        "M71HD": 55,
+        "M71LD": 55,
         "jas39_M71HD": 55,
         "jas39_M71LD": 55,
+        "Mk-82 500 lb GP Bomb": 100,
+        "Mk-83 1000 lb GP Bomb": 274,
+        "Mk-84 2000 lb GP Bomb": 400,
     }
     for key, jas_power in expected_jas39.items():
         assert expl[key] is not None, key
@@ -399,27 +408,41 @@ def test_aam_sam_and_decoy_suppression_no_missing_spam() -> None:
         _fire(_make_weapon(2004, "SA9M330", Weapon.Category.MISSILE, 2), "Tor 9A331", nil)
         -- Explicit explTable decoys (even if class_name is omitted by DCS)
         _fire(_make_weapon(2005, "ADM_141A", Weapon.Category.MISSILE, 6, nil), "F-16C_50", "Viper1")
-        _fire(_make_weapon(2006, "SPEAR-EW Decoy", Weapon.Category.MISSILE, 6, nil), "JAS39Gripen", "Gripen1")
-        _fire(_make_weapon(2007, "JAS_SPEAREW_MISSILE", Weapon.Category.MISSILE, 6, nil), "JAS39Gripen", "Gripen1")
+        _fire(_make_weapon(2006, "ADM_141B", Weapon.Category.MISSILE, 6, nil), "FA-18C_hornet", "Hornet1")
+        _fire(_make_weapon(2007, "SPEAR-EW Decoy", Weapon.Category.MISSILE, 6, nil), "JAS39Gripen", "Gripen1")
+        _fire(_make_weapon(2008, "JAS_SPEAREW_MISSILE", Weapon.Category.MISSILE, 6, nil), "JAS39Gripen", "Gripen1")
         -- Unknown decoy identified via desc.class_name == "wAmmunitionDecoy"
-        _fire(_make_weapon(2008, "FUTURE_MALD_X", Weapon.Category.MISSILE, 6, "wAmmunitionDecoy"), "F-16C_50", "Viper1")
+        _fire(_make_weapon(2009, "FUTURE_MALD_X", Weapon.Category.MISSILE, 6, "wAmmunitionDecoy"), "F-16C_50", "Viper1")
     """)
 
     tracked = lua.globals().tracked_weapons
-    for wid in range(2001, 2009):
+    for wid in range(2001, 2010):
         assert tracked[wid] is None, wid
 
     infos = list(lua.globals()._env_infos.values())
     assert not any("missing from script" in m for m in infos), infos
 
-    # Genuinely unknown A/G weapons must still log "missing from script"
+    # Genuinely unknown A/G weapons across missileCategory 3..6 and non-missile with missileCategory==1 must still log missing
     lua.execute("""
-        _fire(_make_weapon(2098, "UNKNOWN_AG_BOMB", Weapon.Category.BOMB, nil), "F-16C_50", "Viper1")
-        _fire(_make_weapon(2099, "UNKNOWN_AG_MISSILE", Weapon.Category.MISSILE, 6), "F-16C_50", "Viper1")
+        _fire(_make_weapon(2093, "UNKNOWN_AG_BOMB", Weapon.Category.BOMB, nil), "F-16C_50", "Viper1")
+        _fire(_make_weapon(2094, "UNKNOWN_BOMB_MISCAT1", Weapon.Category.BOMB, 1), "F-16C_50", "Viper1")
+        _fire(_make_weapon(2095, "UNKNOWN_MIS_CAT3", Weapon.Category.MISSILE, 3), "F-16C_50", "Viper1")
+        _fire(_make_weapon(2096, "UNKNOWN_MIS_CAT4", Weapon.Category.MISSILE, 4), "F-16C_50", "Viper1")
+        _fire(_make_weapon(2097, "UNKNOWN_MIS_CAT5", Weapon.Category.MISSILE, 5), "F-16C_50", "Viper1")
+        _fire(_make_weapon(2098, "UNKNOWN_AG_MISSILE", Weapon.Category.MISSILE, 6), "F-16C_50", "Viper1")
     """)
     infos_after = list(lua.globals()._env_infos.values())
-    assert any("UNKNOWN_AG_BOMB missing from script" in m for m in infos_after)
-    assert any("UNKNOWN_AG_MISSILE missing from script" in m for m in infos_after)
+    for unknown_name in (
+        "UNKNOWN_AG_BOMB",
+        "UNKNOWN_BOMB_MISCAT1",
+        "UNKNOWN_MIS_CAT3",
+        "UNKNOWN_MIS_CAT4",
+        "UNKNOWN_MIS_CAT5",
+        "UNKNOWN_AG_MISSILE",
+    ):
+        assert any(
+            f"{unknown_name} missing from script" in m for m in infos_after
+        ), unknown_name
     assert list(lua.globals()._env_errors.values()) == []
 
 
@@ -474,30 +497,115 @@ def test_cluster_artillery_skipped_when_cluster_disabled_and_tracked_when_enable
         assert tracked[wid] is not None, wid
         assert tracked[wid]["isGroundUnitOrdnance"] is True, wid
 
-    # Impact M30 under cluster_enabled=true -> cluster scan scheduled with 644 submunitions, zero standard blast
+    # Impact M30, M39A1, and 9M723 under cluster_enabled=true -> cluster scans scheduled with DCS submunition names/counts
     lua.execute("""
         _c_m30._kill()
+        _c_m39._kill()
+        _c_9m._kill()
         track_wpns()
     """)
     assert tracked[3101] is None
+    assert tracked[3102] is None
+    assert tracked[3103] is None
     assert len(list(lua.globals()._explosions.values())) == 0
     new_sched = list(lua.globals()._scheduled.values())[
         lua.globals()._scheduled_before :
     ]
-    m30_scans = [s for s in new_sched if s["arg"] is not None and s["arg"][3] == "M30"]
-    assert len(m30_scans) == 1
-    assert m30_scans[0]["arg"][5] == 644
+    scans_by_wpn = {
+        s["arg"][3]: (s["arg"][4], s["arg"][5])
+        for s in new_sched
+        if s["arg"] is not None and s["arg"][3] in ("M30", "M39A1", "9M723")
+    }
+    assert scans_by_wpn == {
+        "M30": ("M77", 644),
+        "M39A1": ("M74", 300),
+        "9M723": ("9N722", 50),
+    }
 
-    # Toggle cluster_enabled=false mid-flight before M39A1/9M723/M26 impact -> Skip flags prevent 0-power puffs
+    # Toggle cluster_enabled=false mid-flight before M26 impacts -> Skip flags prevent 0-power puffs
     lua.execute("""
         splash_damage_options.cluster_enabled = false
         _explosions = {}
-        _c_m39._kill()
-        _c_9m._kill()
         _c_m26._kill()
         track_wpns()
     """)
+    assert tracked[3104] is None
     assert len(list(lua.globals()._explosions.values())) == 0
+    assert list(lua.globals()._env_errors.values()) == []
+
+
+def test_ch_usa_shells_jas39_bombs_and_onwpnevent_boundary_inputs() -> None:
+    lua = _make_sd3_env()
+    lua.execute("""
+        -- CH_USA CAT_SHELLS fire as weapons.shells.* with category == 0 and must be tracked & explode
+        _m795 = _make_weapon(5001, "weapons.shells.M777_M795", Weapon.Category.SHELL, nil)
+        _m933 = _make_weapon(5002, "weapons.shells.USInfantry_M933", Weapon.Category.SHELL, nil)
+        _fire(_m795, "CH_M777LTH_MTVR_M795", nil)
+        _fire(_m933, "CH_USInfantry_M120", nil)
+
+        -- JAS39 M/71 and custom Mk-82/83/84 runtime names must be tracked without missing logs
+        _m71hd = _make_weapon(5003, "M71HD", Weapon.Category.BOMB, nil)
+        _m71ld = _make_weapon(5004, "M71LD", Weapon.Category.BOMB, nil)
+        _mk82 = _make_weapon(5005, "Mk-82 500 lb GP Bomb", Weapon.Category.BOMB, nil)
+        _mk83 = _make_weapon(5006, "Mk-83 1000 lb GP Bomb", Weapon.Category.BOMB, nil)
+        _mk84 = _make_weapon(5007, "Mk-84 2000 lb GP Bomb", Weapon.Category.BOMB, nil)
+        _fire(_m71hd, "JAS39Gripen_AG", "Gripen1")
+        _fire(_m71ld, "JAS39Gripen_AG", "Gripen1")
+        _fire(_mk82, "JAS39Gripen_AG", "Gripen1")
+        _fire(_mk83, "JAS39Gripen_AG", "Gripen1")
+        _fire(_mk84, "JAS39Gripen_AG", "Gripen1")
+    """)
+
+    tracked = lua.globals().tracked_weapons
+    assert tracked[5001] is not None and tracked[5001]["isGroundUnitOrdnance"] is True
+    assert tracked[5002] is not None and tracked[5002]["isGroundUnitOrdnance"] is True
+    for wid in range(5003, 5008):
+        assert tracked[wid] is not None, wid
+
+    lua.execute("""
+        _explosions = {}
+        _m795._kill()
+        _m933._kill()
+        track_wpns()
+    """)
+    shell_powers = sorted(e["power"] for e in lua.globals()._explosions.values())
+    assert shell_powers == [pytest.approx(18.0), pytest.approx(60.0)]
+
+    # Boundary inputs: desc == nil, desc == {}, initiator == nil must never throw Lua errors
+    lua.execute("""
+        local handler = _handlers[1]
+        local w_nil_desc = {
+            id_ = 5101,
+            isExist = function() return true end,
+            getTypeName = function() return "GBU_39" end,
+            getCategory = function() return Weapon.Category.BOMB end,
+            getDesc = function() return nil end,
+            getPoint = function() return { x = 0, y = 0, z = 0 } end,
+            getPosition = function() return { p = { x = 0, y = 0, z = 0 }, x = { x = 1, y = 0, z = 0 } } end,
+            getVelocity = function() return { x = 100, y = -10, z = 0 } end,
+        }
+        local w_empty_desc = {
+            id_ = 5102,
+            isExist = function() return true end,
+            getTypeName = function() return "GBU_39" end,
+            getCategory = function() return Weapon.Category.BOMB end,
+            getDesc = function() return {} end,
+            getPoint = function() return { x = 0, y = 0, z = 0 } end,
+            getPosition = function() return { p = { x = 0, y = 0, z = 0 }, x = { x = 1, y = 0, z = 0 } } end,
+            getVelocity = function() return { x = 100, y = -10, z = 0 } end,
+        }
+        local w_no_init = _make_weapon(5103, "GBU_39", Weapon.Category.BOMB, nil)
+
+        handler:onEvent({ id = world.event.S_EVENT_SHOT, initiator = _make_initiator("F-16C_50", "Viper1"), weapon = w_nil_desc })
+        handler:onEvent({ id = world.event.S_EVENT_SHOT, initiator = _make_initiator("F-16C_50", "Viper1"), weapon = w_empty_desc })
+        handler:onEvent({ id = world.event.S_EVENT_SHOT, initiator = nil, weapon = w_no_init })
+    """)
+    assert tracked[5101] is None
+    assert tracked[5102] is not None
+    assert tracked[5103] is None
+
+    infos = list(lua.globals()._env_infos.values())
+    assert not any("missing from script" in m for m in infos), infos
     assert list(lua.globals()._env_errors.values()) == []
 
 

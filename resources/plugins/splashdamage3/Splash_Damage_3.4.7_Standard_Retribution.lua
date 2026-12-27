@@ -881,6 +881,7 @@ explTable = {
 
     --*** DECOYS (silently skipped) ***
     ["ADM_141A"] = { explosive = 0, Skip_larger_explosions = true, Skip_damage_model = true }, --PPC ADM-160B MALD / TALD decoy
+    ["ADM_141B"] = { explosive = 0, Skip_larger_explosions = true, Skip_damage_model = true }, --Stock ITALD decoy
   
     --*** ROCKETS ***
     ["M8rocket"] = { explosive = 2 }, --US, 18 kg 4.5-inch-rocket, ca. 13 kg warhead, 2 kg explosives, fragmentation
@@ -1011,8 +1012,13 @@ explTable = {
     ["jas_gbu-49"] = { explosive = 100 },
     ["jas_m70bhe"] = { explosive = 21.6 },
     ["jas_m70bap"] = { explosive = 19.7, shaped_charge = true },
+    ["M71HD"] = { explosive = 55 },
+    ["M71LD"] = { explosive = 55 },
     ["jas39_M71HD"] = { explosive = 55 },
     ["jas39_M71LD"] = { explosive = 55 },
+    ["Mk-82 500 lb GP Bomb"] = { explosive = 100, Skip_larger_explosions = true, Skip_damage_model = false },
+    ["Mk-83 1000 lb GP Bomb"] = { explosive = 274 },
+    ["Mk-84 2000 lb GP Bomb"] = { explosive = 400, Skip_larger_explosions = true, Skip_damage_model = false },
 	
     --==--==--==--==--==--==--==--==--==--==--==--==--==--==--==--==--==--==--==--
 	                        --*** Vehicle/Ship based ***--	
@@ -1025,9 +1031,9 @@ explTable = {
     ["M26"] = { explosive = 0, cluster = true, submunition_count = 644, submunition_explosive = 0.1, submunition_name = "M77", Skip_larger_explosions = true, Skip_damage_model = true, groundordnance = true }, --227mm cluster rocket, M270 MLRS (adjusted for cluster)
     ["M30"] = { explosive = 0, cluster = true, submunition_count = 644, submunition_explosive = 0.1, submunition_name = "M77", Skip_larger_explosions = true, Skip_damage_model = true, groundordnance = true }, --227mm GMLRS DPICM cluster rocket, CHAP M142 HIMARS (644 submunitions)
     ["M31"] = { explosive = 91, groundordnance = true }, --227mm GMLRS unitary HE rocket, CHAP M142 HIMARS (91 kg warhead)
-    ["M39A1"] = { explosive = 0, cluster = true, submunition_count = 300, submunition_explosive = 0.1, Skip_larger_explosions = true, Skip_damage_model = true, groundordnance = true }, --ATACMS cluster missile, TechWeaponPack
+    ["M39A1"] = { explosive = 0, cluster = true, submunition_count = 300, submunition_explosive = 0.1, submunition_name = "M74", Skip_larger_explosions = true, Skip_damage_model = true, groundordnance = true }, --ATACMS cluster missile, TechWeaponPack (300 M74 submunitions)
     ["M48"] = { explosive = 227, groundordnance = true }, --ATACMS unitary HE missile, TechWeaponPack
-    ["9M723"] = { explosive = 0, cluster = true, submunition_count = 54, submunition_explosive = 0.5, Skip_larger_explosions = true, Skip_damage_model = true, groundordnance = true }, --Iskander-M cluster missile, TechWeaponPack
+    ["9M723"] = { explosive = 0, cluster = true, submunition_count = 50, submunition_explosive = 0.5, submunition_name = "9N722", Skip_larger_explosions = true, Skip_damage_model = true, groundordnance = true }, --Iskander-M cluster missile, TechWeaponPack (50 9N722 submunitions)
     ["9M723_HE"] = { explosive = 480, groundordnance = true }, --Iskander-M unitary HE missile, TechWeaponPack
     ["MO_10104M"] = { explosive = 90, groundordnance = true }, --TOS-1A 220mm thermobaric rocket, CHAP
     ["M270A1_GMLRS"] = { explosive = 91, groundordnance = true }, --227mm GMLRS unitary HE rocket, CH M270A1 (91 kg warhead)
@@ -1063,7 +1069,9 @@ explTable = {
 	--***Tank etc***	
 	["weapons.shells.M_105mm_HE"] = { explosive = 12, groundordnance = true }, --105mm HE shell, M119/M102 (~10-15 kg TNT equiv)
 	["weapons.shells.M_155mm_HE"] = { explosive = 60, groundordnance = true }, --155mm HE shell, M777/M109 (~50-70 kg TNT equiv)
+	["weapons.shells.M777_M795"] = { explosive = 60, groundordnance = true }, --155mm HE shell, CH_USA M777 (CAT_SHELLS)
 	["weapons.shells.2A60_120"] = { explosive = 18, groundordnance = true }, --120mm HE shell, 2B11 mortar (~15-20 kg TNT equiv)
+	["weapons.shells.USInfantry_M933"] = { explosive = 18, groundordnance = true }, --120mm mortar shell, CH_USA infantry (CAT_SHELLS)
 	["weapons.shells.2A18_122"] = { explosive = 22, groundordnance = true }, --122mm HE shell, D-30 (~20-25 kg TNT equiv)
 	["weapons.shells.2A33_152"] = { explosive = 50, groundordnance = true }, --152mm HE shell, SAU Akatsia (~40-60 kg TNT equiv)
 	["weapons.shells.PLZ_155_HE"] = { explosive = 60, groundordnance = true }, --155mm HE shell, PLZ05 (~50-70 kg TNT equiv)
