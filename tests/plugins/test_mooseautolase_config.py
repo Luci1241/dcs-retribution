@@ -293,18 +293,22 @@ def test_lua_frontlines_keyed_by_region_deduped() -> None:
     assert lua.count("a = {") == 2
 
 
-def test_inject_hides_ctld_jtac_status_when_ctld_autolase_off() -> None:
-    # MooseAutolase's computed config must emit a guarded override that turns off
-    # ctld's JTAC Status F10 menu, gated on ctld.autolase being falsy.
+def test_inject_hides_ctld_jtac_status_when_mooseautolase_enabled() -> None:
+    # MooseAutolase owns JTAC lasing whenever enabled and MOOSE is loaded,
+    # so it turns off ctld's stale JTAC Status F10 menu only when both ctld
+    # and MOOSE globals are present (preserving Pretense / MOOSE-absent fallback).
     gen = _RecordingLuaGenerator(
         jtacs=[_FakeJtac(group_name="Solo", callsign="Eagle 1")]
     )
     plugin = _make_plugin()
     plugin._inject_computed_config(gen)  # type: ignore[arg-type]
     lua = gen.injected_lua()
-    assert "ctld.JTAC_jtacStatusF10 = false" in lua
-    # guarded so it is inert when ctld is absent or ctld's own autolase is on
-    assert "dcsRetribution.plugins.ctld.autolase" in lua
+    assert (
+        "if ctld and GROUP and FLIGHTGROUP and AUFTRAG and AUTOLASE "
+        "and SET_GROUP and SET_CLIENT and ZONE_GROUP and SMOKECOLOR then\n"
+        "    ctld.JTAC_jtacStatusF10 = false\n"
+        "end"
+    ) in lua
 
 
 from game.plugins.manager import LuaPluginManager
