@@ -1366,3 +1366,247 @@ def test_squadron_dialog_refreshes_qra_enabled_and_tooltip_on_relocation() -> No
     dlg._refresh_qra_controls()
     assert not dlg.qra_reserve_selector.isEnabled()
     assert "based at an airfield" in dlg.qra_reserve_selector.toolTip()
+
+
+def test_intercept_config_loads_cleanly_without_moose_in_pretense() -> None:
+    """Pretense blocks Moose.lua (BASE == nil, AI_A2A_DISPATCHER == nil) while
+    still loading intercept-config.lua. Must exit cleanly with zero Lua errors."""
+    repo_root = Path(__file__).resolve().parents[1]
+    script = (repo_root / "resources/plugins/intercept/intercept-config.lua").read_text(
+        encoding="utf-8"
+    )
+
+    # Case 1: Pretense environment where BASE, AI_A2A_DISPATCHER, and
+    # dcsRetribution are all nil.
+    lua_nil = LuaRuntime(unpack_returned_tuples=True)
+    lua_nil.execute("""
+        env = { info = function() end }
+        assert(BASE == nil)
+        assert(AI_A2A_DISPATCHER == nil)
+        assert(dcsRetribution == nil)
+        """)
+    exports = lua_nil.execute(script)
+    assert exports is not None
+
+    # Case 2: BASE and AI_A2A_DISPATCHER are nil, even when
+    # dcsRetribution.Intercept has records — must skip setup without scheduling
+    # any callbacks or raising errors.
+    lua_with_records = LuaRuntime(unpack_returned_tuples=True)
+    lua_with_records.execute("""
+        logs = {}
+        env = { info = function(msg) logs[#logs + 1] = msg end }
+        timer = { getTime = function() return 0 end }
+        scheduled_count = 0
+        mist = {
+            scheduleFunction = function()
+                scheduled_count = scheduled_count + 1
+            end,
+        }
+        dcsRetribution = {
+            Intercept = {
+                BLUE = {
+                    {
+                        squadronId = "sq-pretense-1",
+                        squadronName = "VF-1",
+                        airbaseName = "Batumi",
+                        templatePrefix = "Intercept|Batumi|sq-pretense-1",
+                        resourceCount = "2",
+                    },
+                },
+                RED = {},
+            },
+        }
+        assert(BASE == nil)
+        assert(AI_A2A_DISPATCHER == nil)
+        """)
+    lua_with_records.execute(script)
+    lua_with_records.execute("""
+        assert(scheduled_count == 0, "expected 0 scheduled callbacks when MOOSE is absent")
+        local found_skip_log = false
+        for _, msg in ipairs(logs) do
+            if msg:find("AI_A2A_DISPATCHER not loaded", 1, true) then
+                found_skip_log = true
+            end
+        end
+        assert(found_skip_log, "expected skip log when AI_A2A_DISPATCHER is nil")
+        """)
+
+
+def test_moose_autolase_preserves_defaults_and_smoke_patch_with_plugin_json_keys() -> (
+    None
+):
+    """Plugin_Autolase_JTAC.lua must nil-guard config keys not emitted by
+    plugin.json (notably AutolaseSmokeDurationSec) so defaults survive and
+    COORDINATE:Smoke with Debug Mode enabled never crashes string.format."""
+    import json
+
+    repo_root = Path(__file__).resolve().parents[1]
+    plugin_json = json.loads(
+        (repo_root / "resources/plugins/MooseAutolase/plugin.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    script = (
+        repo_root / "resources/plugins/MooseAutolase/Plugin_Autolase_JTAC.lua"
+    ).read_text(encoding="utf-8")
+
+    # Build a realistic dcsRetribution.plugins.MooseAutolase table directly from
+    # plugin.json's specificOptions (where AutolaseSmokeDurationSec is absent),
+    # with Debug Mode and JtacSmoke enabled.
+    options: dict[str, Any] = {
+        opt["mnemonic"]: opt["defaultValue"] for opt in plugin_json["specificOptions"]
+    }
+    assert "AutolaseSmokeDurationSec" not in options
+    options["MooseAutolaseDebug"] = True
+    options["JtacSmoke"] = True
+
+    lua = LuaRuntime(unpack_returned_tuples=True)
+    lua.globals().py_options = lua.table_from(options)
+    lua.execute("""
+        logs = {}
+        env = { info = function(msg) logs[#logs + 1] = msg end }
+        coalition = { side = { RED = 1, BLUE = 2, NEUTRAL = 0 } }
+        radio = { modulation = { AM = 0 } }
+        SMOKECOLOR = { Green = 0, Red = 1 }
+
+        smoke_calls = {}
+        COORDINATE = {}
+        function COORDINATE:Smoke(color, duration, delay, name, offset, direction, distance)
+            smoke_calls[#smoke_calls + 1] = { color = color, duration = duration }
+            return self
+        end
+
+        lase_params = nil
+        local jtac_unit = { GetName = function() return "JTAC 1 #1" end }
+        local jtac_group = {
+            GetCoordinate = function() return { x = 0, y = 0, z = 0 } end,
+            GetUnit = function() return jtac_unit end,
+        }
+        GROUP = {
+            FindByName = function(_self, name)
+                if name == "JTAC 1" then return jtac_group end
+                return nil
+            end,
+        }
+        FLIGHTGROUP = {
+            New = function()
+                local fg = {}
+                function fg:SetDefaultInvisible() end
+                function fg:SetDefaultImmortal() end
+                function fg:AddMission() end
+                return fg
+            end,
+        }
+        AUFTRAG = { NewORBIT_CIRCLE = function() return {} end }
+        ZONE_GROUP = { New = function() return {} end }
+        MESSAGE = {
+            New = function()
+                local m = {}
+                function m:ToAll() return self end
+                function m:ToLog() return self end
+                return m
+            end,
+        }
+        SET_GROUP = {
+            New = function()
+                local s = {}
+                function s:FilterPrefixes() return self end
+                function s:FilterCoalitions() return self end
+                function s:FilterOnce() return self end
+                function s:AddGroup() return self end
+                return s
+            end,
+        }
+        SET_CLIENT = {
+            New = function()
+                local s = {}
+                function s:FilterCoalitions() return self end
+                function s:FilterZones() return self end
+                function s:FilterActive() return self end
+                function s:FilterStart() return self end
+                return s
+            end,
+        }
+        AUTOLASE = {
+            New = function()
+                local inst = {}
+                function inst:SetMaxLasingTargets() return self end
+                function inst:SetLasingParameters(range, duration)
+                    lase_params = { range = range, duration = duration }
+                    return self
+                end
+                function inst:SetNotifyPilots() return self end
+                function inst:DisableThreatLevelMenu() return self end
+                function inst:SetSmokeTargets() return self end
+                function inst:EnableSmokeMenu() return self end
+                function inst:SetLaserCodes() return self end
+                function inst:SetRecceLaserCode() return self end
+                function inst:SetRecceSmokeColor() return self end
+                return inst
+            end,
+        }
+
+        py_options.JTACs = {
+            {
+                frontline = "Frontline A/B",
+                callsign = "Axeman 1",
+                groupName = "JTAC 1",
+                laserCode = 1688,
+                uhf = 251,
+                vhf = 118,
+                orbitAlt = 15000,
+                maxLasing = 1,
+            },
+        }
+        dcsRetribution = { plugins = { MooseAutolase = py_options } }
+        """)
+    lua.execute(script)
+    lua.execute("""
+        assert(AutolaseSmokeDurationSec == 180,
+            "expected default AutolaseSmokeDurationSec=180, got " .. tostring(AutolaseSmokeDurationSec))
+        assert(DangerCloseNM == 1.0,
+            "expected DangerCloseNM=1.0, got " .. tostring(DangerCloseNM))
+        assert(MooseAutolaseDebug == true,
+            "expected MooseAutolaseDebug=true, got " .. tostring(MooseAutolaseDebug))
+        assert(UseConvoyChaosSFX == true,
+            "expected UseConvoyChaosSFX=true, got " .. tostring(UseConvoyChaosSFX))
+        assert(lase_params ~= nil and lase_params.duration == 180,
+            "expected SetLasingParameters duration=180, got " .. tostring(lase_params and lase_params.duration))
+
+        -- Calling COORDINATE:Smoke with omitted duration while Debug Mode is on
+        -- must format the debug log cleanly and forward duration=180.
+        COORDINATE:Smoke(SMOKECOLOR.Red)
+        assert(#smoke_calls == 1, "expected 1 smoke call")
+        assert(smoke_calls[1].color == SMOKECOLOR.Red)
+        assert(smoke_calls[1].duration == 180,
+            "expected forwarded smoke duration=180, got " .. tostring(smoke_calls[1].duration))
+
+        local found_patch_log = false
+        for _, msg in ipairs(logs) do
+            if msg:find("[AutolaseSmokePatch] default duration 180s", 1, true) then
+                found_patch_log = true
+            end
+        end
+        assert(found_patch_log, "expected debug log with default duration 180s")
+
+        -- Explicit duration overrides the default cleanly.
+        COORDINATE:Smoke(SMOKECOLOR.Green, 60)
+        assert(smoke_calls[2].duration == 60)
+        """)
+
+    # Also verify an empty MooseAutolase table preserves every Lua default.
+    lua_empty = LuaRuntime(unpack_returned_tuples=True)
+    lua_empty.execute("""
+        env = { info = function() end }
+        dcsRetribution = { plugins = { MooseAutolase = {} } }
+        """)
+    lua_empty.execute(script)
+    lua_empty.execute("""
+        assert(DangerCloseNM == 1, "expected default DangerCloseNM=1, got " .. tostring(DangerCloseNM))
+        assert(AutolaseSmokeDurationSec == 180,
+            "expected default AutolaseSmokeDurationSec=180, got " .. tostring(AutolaseSmokeDurationSec))
+        assert(MooseAutolaseDebug == false,
+            "expected default MooseAutolaseDebug=false, got " .. tostring(MooseAutolaseDebug))
+        assert(UseConvoyChaosSFX == true,
+            "expected default UseConvoyChaosSFX=true, got " .. tostring(UseConvoyChaosSFX))
+        """)

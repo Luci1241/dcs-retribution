@@ -105,18 +105,20 @@ local BUILD_DELAY = 5  -- seconds; let mission groups register before SET_GROUP 
 -- the args pass as varargs.
 -- ---------------------------------------------------------------------------
 do
-    local _orig_create_event_takeoff = BASE.CreateEventTakeoff
-    function BASE:CreateEventTakeoff(EventTime, Initiator)
-        if type(self) == "table" and type(self.F) ~= "function" then
-            -- self is the mis-packed {GroupSpawned, time, dcsObject} table.
-            world.onEvent({
-                id = world.event.S_EVENT_TAKEOFF,
-                time = self[2],
-                initiator = self[3],
-            })
-            return
+    local _orig_create_event_takeoff = BASE and BASE.CreateEventTakeoff
+    if type(_orig_create_event_takeoff) == "function" then
+        function BASE:CreateEventTakeoff(EventTime, Initiator)
+            if type(self) == "table" and type(self.F) ~= "function" then
+                -- self is the mis-packed {GroupSpawned, time, dcsObject} table.
+                world.onEvent({
+                    id = world.event.S_EVENT_TAKEOFF,
+                    time = self[2],
+                    initiator = self[3],
+                })
+                return
+            end
+            return _orig_create_event_takeoff(self, EventTime, Initiator)
         end
-        return _orig_create_event_takeoff(self, EventTime, Initiator)
     end
 end
 
@@ -467,7 +469,7 @@ local function refresh_survivors()
     mist.scheduleFunction(refresh_survivors, {}, timer.getTime() + REFRESH_INTERVAL)
 end
 
-if dcsRetribution.Intercept then
+if dcsRetribution and dcsRetribution.Intercept and AI_A2A_DISPATCHER then
     local blue = dcsRetribution.Intercept.BLUE or {}
     local red = dcsRetribution.Intercept.RED or {}
     build_dispatcher("BLUE", blue)
@@ -478,6 +480,8 @@ if dcsRetribution.Intercept then
     if #blue > 0 or #red > 0 then
         mist.scheduleFunction(refresh_survivors, {}, timer.getTime() + 15)
     end
+elseif dcsRetribution and dcsRetribution.Intercept then
+    env.info("DCSRetribution|Intercept: MOOSE AI_A2A_DISPATCHER not loaded; skipping QRA setup.")
 end
 
 -- Test hook: expose the pure filter helpers for tests/missiongenerator/

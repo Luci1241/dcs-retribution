@@ -8,10 +8,10 @@ UseConvoyChaosSFX        = true -- NEW: set false if ConvoyChaos.ogg not in miss
 
 -- Pull from UI if available
 if dcsRetribution and dcsRetribution.plugins and dcsRetribution.plugins.MooseAutolase then
-    local p                  = dcsRetribution.plugins.MooseAutolase
-    DangerCloseNM            = p.DangerCloseNM
-    AutolaseSmokeDurationSec = p.AutolaseSmokeDurationSec
-    MooseAutolaseDebug       = p.MooseAutolaseDebug
+    local p = dcsRetribution.plugins.MooseAutolase
+    if p.DangerCloseNM ~= nil then DangerCloseNM = p.DangerCloseNM end
+    if p.AutolaseSmokeDurationSec ~= nil then AutolaseSmokeDurationSec = p.AutolaseSmokeDurationSec end
+    if p.MooseAutolaseDebug ~= nil then MooseAutolaseDebug = p.MooseAutolaseDebug end
     if p.UseConvoyChaosSFX ~= nil then UseConvoyChaosSFX = p.UseConvoyChaosSFX end
 else
     env.info("-----dcsRetribution.plugins.MooseAutolase NOT FOUND")
