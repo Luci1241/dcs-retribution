@@ -275,8 +275,6 @@ class Loadout:
                 return False
             if dcs_unit_type is not None:
                 p_num = p.get("num", key)
-                if p_num not in dcs_unit_type.pylons:
-                    return False
                 if (
                     dcs_unit_type is FA_18C_hornet
                     and aim174b_active
@@ -284,8 +282,18 @@ class Loadout:
                     and p_num in CH_AIM174B_DISALLOWED_CHEEK_STATIONS
                 ):
                     return False
-                if not Pylon.for_dcs_type(dcs_unit_type, p_num).can_equip(weapon):
-                    return False
+                pylon_ok = p_num in dcs_unit_type.pylons and Pylon.for_dcs_type(
+                    dcs_unit_type, p_num
+                ).can_equip(weapon)
+                if not pylon_ok:
+                    if dcs_unit_type.__module__.startswith("dcs."):
+                        return False
+                    logging.debug(
+                        "Modded aircraft %s pylon %s does not list store %s; keeping payload",
+                        dcs_unit_type.id,
+                        p_num,
+                        clsid,
+                    )
         return True
 
     @classmethod
