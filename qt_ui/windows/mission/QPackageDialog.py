@@ -56,7 +56,25 @@ class SignedDurationSpinBox(QSpinBox):
         super().__init__(parent)
         self.setRange(-3540, 3540)
         self.setSingleStep(30)
-        self.setMinimumWidth(92)
+        self.ensurePolished()
+        le = self.lineEdit()
+        samples = ("+59:59", "-59:59")
+        text_w = max(
+            max(self.fontMetrics().horizontalAdvance(s) for s in samples),
+            (
+                max(le.fontMetrics().horizontalAdvance(s) for s in samples)
+                if le is not None
+                else 0
+            ),
+        )
+        min_w = max(116, text_w + 56)
+        self.setStyleSheet(
+            f"QSpinBox {{ min-width: {min_w}px; padding: 4px 6px; }}"
+            "QSpinBox QLineEdit { padding: 0px 2px; border: none; background: transparent; }"
+        )
+        self.setMinimumWidth(min_w)
+        if le is not None:
+            le.home(False)
         self.setToolTip(
             "Time offset relative to package TOT (negative = ahead, positive = behind)."
         )

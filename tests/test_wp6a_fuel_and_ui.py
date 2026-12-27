@@ -356,6 +356,27 @@ def test_offscreen_ui_widgets_smoke(
     assert format_delta_tot(150) == "+02:30"
     spin = SignedDurationSpinBox()
     assert spin.valueFromText("-02:30") == -150
+    css_path = Path("resources/stylesheets/style-dcs.css")
+    if css_path.exists():
+        orig_ss = qapp.styleSheet()
+        try:
+            qapp.setStyleSheet(css_path.read_text(encoding="utf-8"))
+            styled_spin = SignedDurationSpinBox()
+            styled_spin.resize(
+                styled_spin.minimumWidth(), styled_spin.sizeHint().height()
+            )
+            styled_spin.show()
+            qapp.processEvents()
+            assert styled_spin.minimumWidth() >= 116
+            le = styled_spin.lineEdit()
+            assert le is not None
+            max_text_w = max(
+                le.fontMetrics().horizontalAdvance(s) for s in ("+59:59", "-59:59")
+            )
+            assert le.contentsRect().width() >= max_text_w
+            styled_spin.close()
+        finally:
+            qapp.setStyleSheet(orig_ss)
     pkg_dlg.close()
 
     # Payload summary bar live refresh
