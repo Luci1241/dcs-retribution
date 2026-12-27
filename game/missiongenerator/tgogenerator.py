@@ -725,21 +725,29 @@ class GenericCarrierGenerator(GroundObjectGenerator):
         return self.control_point.get_carrier_group_type()
 
     def steam_into_wind(self, group: ShipGroup) -> Optional[Heading]:
+        from game.missiongenerator.carrier_navigation import plan_carrier_recovery_leg
+
         wind = self.game.conditions.weather.wind.at_0m
-        brc = Heading.from_degrees(wind.direction).opposite
-        # Aim for 25kts over the deck.
-        carrier_speed = knots(25) - mps(wind.speed)
-        for attempt in range(5):
-            point = group.points[0].position.point_from_heading(
-                brc.degrees, 100000 - attempt * 20000
-            )
-            if self.game.theater.is_in_sea(point):
-                group.points[0].speed = carrier_speed.meters_per_second
-                group.add_waypoint(point, carrier_speed.kph)
-                # Rotate the whole ground object to the new course
-                self.ground_object.rotate(brc)
-                return brc
-        return None
+        settings = self.game.settings
+        leg = plan_carrier_recovery_leg(
+            start=group.points[0].position,
+            wind_direction_to_deg=wind.direction,
+            wind_speed_mps=wind.speed,
+            theater=self.game.theater,
+            carrier_type=self.carrier_type,
+            mission_duration=settings.desired_player_mission_duration,
+            min_standoff_nm=float(getattr(settings, "carrier_min_standoff_nm", 10)),
+            realistic_heading=bool(
+                getattr(settings, "carrier_realistic_recovery_heading", True)
+            ),
+        )
+        if leg is None:
+            return None
+        group.points[0].speed = leg.speed.meters_per_second
+        group.add_waypoint(leg.destination, leg.speed.kph)
+        # Rotate the whole ground object to the new course
+        self.ground_object.rotate(leg.brc)
+        return leg.brc
 
     def tacan_callsign(self) -> str:
         raise NotImplementedError

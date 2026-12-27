@@ -1107,6 +1107,31 @@ class Settings:
         GAMEPLAY_SECTION,
         default=True,
     )
+    carrier_realistic_recovery_heading: bool = boolean_option(
+        "Realistic carrier angled-deck recovery heading",
+        MISSION_GENERATOR_PAGE,
+        GAMEPLAY_SECTION,
+        default=True,
+        detail=(
+            "Calculates carrier Base Recovery Course (BRC) and speed so combined wind-over-deck "
+            "(~25 kts) blows down the angled landing deck centerline (9° Nimitz, 10.5° Forrestal, "
+            "7° Kuznetsov, 0° LHA/straight deck), falling back to the nearest open-water heading "
+            "if land blocks the ideal course."
+        ),
+    )
+    carrier_min_standoff_nm: int = bounded_int_option(
+        "Carrier minimum coastline standoff distance (NM)",
+        MISSION_GENERATOR_PAGE,
+        GAMEPLAY_SECTION,
+        default=10,
+        min=0,
+        max=100,
+        detail=(
+            "Minimum open-water clearance from coastlines, islands, and map edges for carrier "
+            "recovery steam legs and carrier repositioning. Relaxes gracefully in narrow straits "
+            "while never steaming onto land."
+        ),
+    )
     generate_portable_tacans: bool = boolean_option(
         "Place portable TACAN beacons at blue airfields",
         MISSION_GENERATOR_PAGE,
