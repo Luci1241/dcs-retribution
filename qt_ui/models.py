@@ -429,9 +429,9 @@ class AtoModel(QAbstractListModel):
             ):
                 seen.add(sq)
                 has_other = any(
-                    other_pkg is not package
-                    and other.squadron == sq
+                    other.squadron == sq
                     and other.flight_type is FlightType.FERRY
+                    and (other_pkg is not package or not other.state.cancelable)
                     for other_pkg in self.ato.packages
                     for other in other_pkg.flights
                 )
@@ -676,6 +676,7 @@ class AtoModel(QAbstractListModel):
                         sq.destination = dest
 
                 # Pass 2: mutate mixed packages with all sq.destination intact.
+                deferred_mixed_ferry: dict[Squadron, list[tuple[Package, Flight]]] = {}
                 for package in other_packages:
                     if package not in self.ato.packages:
                         continue
@@ -687,6 +688,10 @@ class AtoModel(QAbstractListModel):
                                 flight.flight_type is FlightType.FERRY
                                 and flight.squadron in mixed_blocked_squadrons
                             ):
+                                if flight.squadron in pure_ferry_sq_set:
+                                    deferred_mixed_ferry.setdefault(
+                                        flight.squadron, []
+                                    ).append((package, flight))
                                 kept_any = True
                                 continue
                             if package_model is not None:
@@ -779,12 +784,31 @@ class AtoModel(QAbstractListModel):
                             removed_any = True
                             del pure_pkg_squadrons[pkg]
                             for sq in sqs:
-                                if (
-                                    sq.destination is not None
-                                    and not sq.has_ferry_flights()
-                                ):
-                                    sq.cancel_relocation()
-                                    cancelled_squadrons.append(sq)
+                                if sq.destination is None:
+                                    continue
+                                still_in_pure = any(
+                                    sq in rem_sqs
+                                    for rem_sqs in pure_pkg_squadrons.values()
+                                )
+                                if not still_in_pure:
+                                    for m_pkg, m_fl in deferred_mixed_ferry.pop(sq, []):
+                                        if m_pkg in self.ato.packages and (
+                                            m_fl in m_pkg.flights
+                                        ):
+                                            m_pm = self.find_matching_package_model(
+                                                m_pkg
+                                            )
+                                            if m_pm is not None:
+                                                m_pm.delete_flight(m_fl)
+                                            else:
+                                                m_pkg.remove_flight(m_fl)
+                                            events.delete_flight(m_fl)
+                                            removed_any = True
+                                            if not m_pkg.flights:
+                                                self._delete_package_rows(m_pkg, events)
+                                    if not sq.has_ferry_flights():
+                                        sq.cancel_relocation()
+                                        cancelled_squadrons.append(sq)
                             made_progress = True
                             break  # re-evaluate remaining packages with updated parking
 

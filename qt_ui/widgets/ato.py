@@ -948,6 +948,7 @@ class QPackagePanel(QGroupBox):
                                 sq.destination = None
                                 cancelled_reloc_count += 1
 
+                remaining_pure = list(pure_ferry_pkgs)
                 for p in pure_ferry_pkgs:
                     losing = []
                     seen = set()
@@ -959,8 +960,16 @@ class QPackagePanel(QGroupBox):
                             seen.add(sq)
                             losing.append(sq)
                     if losing and not AtoModel._joint_cancel_errors(losing):
+                        remaining_pure.remove(p)
                         for sq in losing:
-                            if sq.destination is not None:
+                            if sq.destination is None:
+                                continue
+                            still_in_pure = any(
+                                other_f.squadron == sq
+                                for rem_p in remaining_pure
+                                for other_f in rem_p.flights
+                            )
+                            if not still_in_pure:
                                 saved_dests.append((sq, sq.destination))
                                 sq.destination = None
                                 cancelled_reloc_count += 1

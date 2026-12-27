@@ -868,3 +868,54 @@ def test_mixed_plus_blocked_pure_ferry_keeps_both_ferry_flights() -> None:
     assert sq1.destination is dest
     assert sq2.destination is dest
     assert len(errors) == 1
+
+
+def test_mixed_plus_unblocked_pure_ferry_cancels_relocation_cleanly() -> None:
+    game, gm, home, dest, blue_ato, _red_ato = _make_world(home_parking=20)
+    sq1 = _FakeSquadron("Sq1", home, dest, blue_ato, owned=4)
+    game.blue_squadrons.append(sq1)
+
+    mix1 = _FakePackage(dest)
+    mf1 = _FakeFlight(sq1, FlightType.FERRY, mix1, cancelable=True)
+    aewc = _FakeFlight(sq1, FlightType.AEWC, mix1, cancelable=True)
+    mix1.add_flight(mf1)
+    mix1.add_flight(aewc)
+
+    pure1 = _FakePackage(dest)
+    pure1.add_flight(_FakeFlight(sq1, FlightType.FERRY, pure1, cancelable=True))
+
+    blue_ato.add_package(cast(Any, mix1))
+    blue_ato.add_package(cast(Any, pure1))
+
+    errors: list[str] = []
+    gm.ato_model.relocation_cancel_failed.connect(errors.append)
+
+    gm.ato_model.cancel_or_abort_packages(
+        [cast(Any, mix1), cast(Any, pure1)], cancel_pending_relocations=True
+    )
+    assert mix1 not in blue_ato.packages
+    assert pure1 not in blue_ato.packages
+    assert sq1.destination is None
+    assert errors == []
+
+
+def test_cancel_package_with_non_cancelable_sibling_ferry_has_no_error() -> None:
+    game, gm, home, dest, blue_ato, _red_ato = _make_world(home_parking=20)
+    sq = _FakeSquadron("77th FS", home, dest, blue_ato, owned=6)
+    game.blue_squadrons.append(sq)
+
+    pkg = _FakePackage(dest)
+    ferry1 = _FakeFlight(sq, FlightType.FERRY, pkg, cancelable=False)
+    ferry2 = _FakeFlight(sq, FlightType.FERRY, pkg, cancelable=True)
+    pkg.add_flight(ferry1)
+    pkg.add_flight(ferry2)
+    blue_ato.add_package(cast(Any, pkg))
+
+    errors: list[str] = []
+    gm.ato_model.relocation_cancel_failed.connect(errors.append)
+
+    gm.ato_model.cancel_or_abort_package(cast(Any, pkg))
+    assert ferry2 not in pkg.flights
+    assert getattr(ferry1, "aborted", False) is True
+    assert sq.destination is dest
+    assert errors == []
