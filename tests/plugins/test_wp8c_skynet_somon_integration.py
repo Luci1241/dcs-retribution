@@ -1323,3 +1323,161 @@ def test_popup_lorad_ambush_ewr_coverage_aaa_guard_and_naval_units() -> None:
     assert all(n.group is not aaa_grp for n in net.nodes)
     assert _is_lorad(leg_grp) is True
     assert _role(leg_grp) == IadsRole.SAM  # covered by BLUE EWR!
+
+
+def test_player_bought_ewr_on_sam_slot_preserved_while_mixed_legacy_aaa_stripped() -> (
+    None
+):
+    """Regression test for Stage 1 finding: an EWR bought onto a SamGroundObject slot
+    must survive Migrator._update_iads(), cover LORADs, emit in skynet_nodes(), and appear
+    in IadsNetworkJs, while legacy AAA sites (including pre-WP-7B P-14 + Shilka) are stripped.
+    """
+    from game.server.iadsnetwork.models import IadsNetworkJs
+
+    blue_cp = _make_stub_cp(Player.BLUE)
+
+    # Player bought a 1L13 EWR onto an AA Defense Site (SamGroundObject with task=AAA)
+    bought_ewr_tgo = SamGroundObject(
+        "BOUGHT-EWR",
+        _make_stub_location("BOUGHT-EWR", 0, 0),
+        blue_cp,
+        GroupTask.AAA,
+    )
+    bought_ewr_unit = TheaterUnit(
+        40,
+        "1L13 EWR",
+        AirDefence.x_1L13_EWR,
+        PointWithHeading.from_point(bought_ewr_tgo.position, Heading.from_degrees(0)),
+        bought_ewr_tgo,
+        alive=True,
+    )
+    bought_ewr_grp = IadsGroundGroup(
+        40,
+        "BOUGHT-EWR (EWR)",
+        bought_ewr_unit.position,
+        [bought_ewr_unit],
+        bought_ewr_tgo,
+    )
+    bought_ewr_grp.iads_role = IadsRole.EWR
+    bought_ewr_tgo.groups = [bought_ewr_grp]
+
+    # Legacy pre-WP-7B mixed AAA site (SearchRadar + ZSU-23-4 Shilka) erroneously marked EWR
+    mixed_aaa_tgo = SamGroundObject(
+        "SILKWORM-AAA",
+        _make_stub_location("SILKWORM-AAA", 5_000, 0),
+        blue_cp,
+        GroupTask.AAA,
+    )
+    p14_unit = TheaterUnit(
+        41,
+        "P-14 SR",
+        AirDefence.P14_SR,
+        PointWithHeading.from_point(mixed_aaa_tgo.position, Heading.from_degrees(0)),
+        mixed_aaa_tgo,
+        alive=True,
+    )
+    shilka_unit = TheaterUnit(
+        42,
+        "ZSU-23-4 Shilka",
+        AirDefence.ZSU_23_4_Shilka,
+        PointWithHeading.from_point(mixed_aaa_tgo.position, Heading.from_degrees(0)),
+        mixed_aaa_tgo,
+        alive=True,
+    )
+    mixed_aaa_grp = IadsGroundGroup(
+        41,
+        "SILKWORM-AAA (AAA)",
+        p14_unit.position,
+        [p14_unit, shilka_unit],
+        mixed_aaa_tgo,
+    )
+    mixed_aaa_grp.iads_role = IadsRole.EWR
+    mixed_aaa_tgo.groups = [mixed_aaa_grp]
+
+    # LORAD near BOUGHT-EWR (20 km away) — should be covered by BOUGHT-EWR!
+    lorad_tgo = SamGroundObject(
+        "PATRIOT-NEAR-BOUGHT",
+        _make_stub_location("PATRIOT-NEAR-BOUGHT", 20_000, 0),
+        blue_cp,
+        GroupTask.LORAD,
+    )
+    pat_unit = TheaterUnit(
+        43,
+        "Patriot str",
+        AirDefence.Patriot_str,
+        PointWithHeading.from_point(lorad_tgo.position, Heading.from_degrees(0)),
+        lorad_tgo,
+        alive=True,
+    )
+    lorad_grp = IadsGroundGroup(
+        43, "PATRIOT-NEAR-BOUGHT", pat_unit.position, [pat_unit], lorad_tgo
+    )
+    lorad_grp.iads_role = IadsRole.SAM_AS_EWR
+    lorad_grp.is_lorad = True
+    lorad_tgo.groups = [lorad_grp]
+
+    # Comms node connected to bought_ewr_node so IadsNetworkJs produces a connection for it
+    comms_tgo = SamGroundObject(
+        "COMMS-NODE",
+        _make_stub_location("COMMS-NODE", 1_000, 0),
+        blue_cp,
+        GroupTask.COMMS,
+    )
+    comms_unit = TheaterUnit(
+        44,
+        "Comms",
+        AirDefence.x_1L13_EWR,
+        PointWithHeading.from_point(comms_tgo.position, Heading.from_degrees(0)),
+        comms_tgo,
+        alive=True,
+    )
+    comms_grp = IadsGroundGroup(
+        44, "COMMS-NODE", comms_unit.position, [comms_unit], comms_tgo
+    )
+    comms_grp.iads_role = IadsRole.CONNECTION_NODE
+    comms_tgo.groups = [comms_grp]
+
+    net = IadsNetwork(advanced=True, iads_data=[])
+    ewr_node = IadsNetworkNode(bought_ewr_grp)
+    ewr_node.add_connection_for_group(comms_grp)
+    aaa_node = IadsNetworkNode(mixed_aaa_grp)
+    aaa_node.add_connection_for_group(comms_grp)
+    lorad_node = IadsNetworkNode(lorad_grp)
+    net.nodes = [ewr_node, aaa_node, lorad_node]
+
+    # Run Migrator._update_iads()
+    fake_game = SimpleNamespace(
+        theater=SimpleNamespace(
+            ground_objects=[bought_ewr_tgo, mixed_aaa_tgo, lorad_tgo, comms_tgo],
+            iads_network=net,
+        )
+    )
+    mig = object.__new__(Migrator)
+    mig.game = cast(Any, fake_game)
+    mig._update_iads()
+
+    def _role(grp: IadsGroundGroup) -> IadsRole:
+        return grp.iads_role
+
+    # Player-bought EWR survives migration, stays EWR, covers LORAD, emits in skynet_nodes & IadsNetworkJs
+    assert _role(bought_ewr_grp) == IadsRole.EWR
+    assert _role(mixed_aaa_grp) == IadsRole.NO_BEHAVIOR
+    assert _role(lorad_grp) == IadsRole.SAM
+
+    mock_game = MagicMock()
+    mock_game.iads_considerate_culling.return_value = False
+    emitted = {n.dcs_name: n for n in net.skynet_nodes(mock_game)}
+    assert bought_ewr_unit.unit_name in emitted
+    assert emitted[bought_ewr_unit.unit_name].iads_role == IadsRole.EWR
+    assert p14_unit.unit_name not in emitted
+    assert emitted[lorad_grp.group_name].iads_role == IadsRole.SAM
+
+    # IadsNetworkJs retains player-bought EWR connections and excludes legacy AAA
+    # Stub latlng() on positions for IadsConnectionJs
+    for go in (bought_ewr_tgo, mixed_aaa_tgo, comms_tgo):
+        go.position = cast(
+            Any, SimpleNamespace(latlng=lambda: SimpleNamespace(lat=0.0, lng=0.0))
+        )
+    js = IadsNetworkJs.from_network(net)
+    assert any(c.node == bought_ewr_tgo.id for c in js.connections)
+    assert all(c.node != mixed_aaa_tgo.id for c in js.connections)

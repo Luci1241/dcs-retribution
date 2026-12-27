@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Iterator, Optional
 from uuid import UUID
 
+from game.data.units import UnitClass
 from game.dcs.groundunittype import GroundUnitType, SkynetPropertyValue
 from game.theater.iadsnetwork.iadsrole import IadsRole
 from game.theater.theatergroundobject import (
@@ -22,6 +23,24 @@ from game.theater.player import Player
 if TYPE_CHECKING:
     from game.game import Game
     from game.sim import GameUpdateEvents
+
+
+_REAL_EWR_UNIT_CLASSES = frozenset(
+    {
+        UnitClass.EARLY_WARNING_RADAR,
+        UnitClass.SEARCH_RADAR,
+        UnitClass.SEARCH_TRACK_RADAR,
+        UnitClass.SPECIALIZED_RADAR,
+    }
+)
+_AAA_UNIT_CLASSES = frozenset(
+    {
+        UnitClass.AAA,
+        UnitClass.AAA_RADAR,
+        UnitClass.OPTICAL_TRACKER,
+        UnitClass.SEARCH_LIGHT,
+    }
+)
 
 
 class IadsNetworkException(Exception):
@@ -144,6 +163,27 @@ class IadsNetwork:
                 raise RuntimeError("Invalid iads_config in campaign")
 
     @staticmethod
+    def is_legacy_aaa_ewr_group(group: IadsGroundGroup) -> bool:
+        """True if a SamGroundObject group has EWR role from legacy GroupTask.AAA.
+
+        Preserves genuine player-bought EWRs placed on a SamGroundObject slot
+        (EarlyWarningRadar / SearchRadar / SearchTrackRadar with no AAA units),
+        while catching both pure AAA/SON-9 sites and pre-WP-7B AAA sites that
+        auto-filled an unrelated SearchRadar alongside AAA guns.
+        """
+        if (
+            not isinstance(group.ground_object, SamGroundObject)
+            or group.iads_role != IadsRole.EWR
+        ):
+            return False
+        classes = {
+            u.unit_type.unit_class for u in group.units if u.unit_type is not None
+        }
+        if classes & _AAA_UNIT_CLASSES:
+            return True
+        return not bool(classes & _REAL_EWR_UNIT_CLASSES)
+
+    @staticmethod
     def _is_lorad_group(group: IadsGroundGroup) -> bool:
         is_lorad = getattr(group, "is_lorad", None)
         if is_lorad is not None:
@@ -160,10 +200,9 @@ class IadsNetwork:
         for node in self.nodes:
             if node.group.iads_role != IadsRole.EWR:
                 continue
-            tgo = node.group.ground_object
-            # Guard against legacy saves where AAA SamGroundObjects had EWR role
-            if isinstance(tgo, SamGroundObject):
+            if self.is_legacy_aaa_ewr_group(node.group):
                 continue
+            tgo = node.group.ground_object
             if not tgo.is_friendly(player):
                 continue
             if game is not None and game.iads_considerate_culling(tgo):
@@ -229,10 +268,7 @@ class IadsNetwork:
                 continue
             if not node.group.iads_role.participate:
                 continue
-            if (
-                isinstance(tgo, SamGroundObject)
-                and node.group.iads_role == IadsRole.EWR
-            ):
+            if self.is_legacy_aaa_ewr_group(node.group):
                 # Legacy AAA groups are never theater EWRs
                 continue
 
@@ -263,10 +299,7 @@ class IadsNetwork:
                     continue
                 if connection.iads_role == IadsRole.NO_BEHAVIOR:
                     continue
-                if (
-                    isinstance(connection.ground_object, SamGroundObject)
-                    and connection.iads_role == IadsRole.EWR
-                ):
+                if self.is_legacy_aaa_ewr_group(connection):
                     continue
                 if connection.ground_object.is_friendly(
                     skynet_node.player

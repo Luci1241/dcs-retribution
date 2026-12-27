@@ -15,9 +15,10 @@ from game.ato.flightplans.waypointbuilder import WaypointBuilder
 from game.ato.packagewaypoints import PackageWaypoints
 from game.data.doctrine import MODERN_DOCTRINE, COLDWAR_DOCTRINE, WWII_DOCTRINE
 from game.theater import ParkingType, SeasonalConditions, Airfield
+from game.theater.iadsnetwork.iadsnetwork import IadsNetwork
 from game.theater.iadsnetwork.iadsrole import IadsRole
 from game.theater.player import Player
-from game.theater.theatergroundobject import SamGroundObject, ShipGroundObject
+from game.theater.theatergroundobject import ShipGroundObject
 from game.theater.theatergroup import IadsGroundGroup
 
 if TYPE_CHECKING:
@@ -439,7 +440,7 @@ class Migrator:
             for group in go.groups:
                 if not isinstance(group, IadsGroundGroup):
                     continue
-                if isinstance(go, SamGroundObject) and group.iads_role == IadsRole.EWR:
+                if IadsNetwork.is_legacy_aaa_ewr_group(group):
                     group.iads_role = IadsRole.NO_BEHAVIOR
                 if (
                     getattr(group, "is_lorad", None) is None
@@ -454,10 +455,7 @@ class Migrator:
             node
             for node in iads_network.nodes
             if node.group.iads_role.participate
-            and not (
-                isinstance(node.group.ground_object, SamGroundObject)
-                and node.group.iads_role == IadsRole.EWR
-            )
+            and not IadsNetwork.is_legacy_aaa_ewr_group(node.group)
         ]
         for node in iads_network.nodes:
             stale_ids = [
