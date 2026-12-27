@@ -217,6 +217,8 @@ class Flight(
         state.setdefault("ingress_standoff", None)
         state.setdefault("radio_presets", {})
         self.__dict__.update(state)
+        if isinstance(self.roster, FlightRoster):
+            self.roster = FlightMembers.from_roster(self, self.roster)
 
     def effective_radio_presets(self) -> dict[Union[str, int], list[RadioFrequency]]:
         """Return squadron radio presets merged with any per-flight preset overrides."""
@@ -234,8 +236,6 @@ class Flight(
                 else:
                     merged.pop(k, None)
         return merged
-        if isinstance(self.roster, FlightRoster):
-            self.roster = FlightMembers.from_roster(self, self.roster)
 
     @property
     def blue(self) -> Player:
