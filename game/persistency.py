@@ -43,6 +43,7 @@ class MigrationUnpickler(pickle.Unpickler):
             self._handle_weather_classes,
             self._handle_ch_russian_assets,
             self._handle_ch_usa_assets,
+            self._handle_ch_uk_assets,
             self._handle_ch_ukraine_assets,
             self._handle_high_digit_sams,
             self._handle_su30,
@@ -254,6 +255,17 @@ class MigrationUnpickler(pickle.Unpickler):
         # The B-21 has no native DCS equivalent -> a rename within the mod.
         if name == "B_21":
             return getattr(usamilitaryassetspack, "CH_B_21", None)
+        return None
+
+    def _handle_ch_uk_assets(self, module: str, name: str) -> Any:
+        """Handle migrations for the UK military assets pack: Sky Sabre launcher
+        was corrected from CH_SkySabreLN to CH_SkySabre to match the mod's DCS ID."""
+        if module != "pydcs_extensions.ukmilitaryassetspack.ukmilitaryassetspack":
+            return None
+        if name == "CH_SkySabreLN":
+            from pydcs_extensions.ukmilitaryassetspack import CH_SkySabre
+
+            return CH_SkySabre
         return None
 
     def _handle_ch_ukraine_assets(self, module: str, name: str) -> Any:

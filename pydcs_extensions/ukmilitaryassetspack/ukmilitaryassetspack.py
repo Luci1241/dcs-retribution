@@ -118,8 +118,8 @@ class CH_SkySabreGiraffe(unittype.VehicleType):
 
 
 @vehiclemod
-class CH_SkySabreLN(unittype.VehicleType):
-    id = "CH_SkySabreLN"
+class CH_SkySabre(unittype.VehicleType):
+    id = "CH_SkySabre"
     name = "[CH] Sky Sabre iLauncher LN (HX)"
     detection_range = 0
     threat_range = 25000

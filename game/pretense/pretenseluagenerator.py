@@ -1392,8 +1392,8 @@ class PretenseLuaGenerator(LuaGenerator):
             'TemplateDB.templates["rbs70-' + side_str + '"] = {\n'
         )
         lua_string_ground_groups += "    units = {\n"
-        lua_string_ground_groups += '                "RBS-70",\n'
-        lua_string_ground_groups += '                "RBS-70",\n'
+        lua_string_ground_groups += '                "CH_RBS-70",\n'
+        lua_string_ground_groups += '                "CH_RBS-70",\n'
         lua_string_ground_groups += f'                "{self.get_ground_unit(coalition, side, [UnitClass.AAA, UnitClass.SHORAD, UnitClass.MANPAD])}",\n'
         lua_string_ground_groups += f'                "{self.get_ground_unit(coalition, side, [UnitClass.LOGISTICS])}",\n'
         lua_string_ground_groups += f'                "{self.get_ground_unit(coalition, side, [UnitClass.LOGISTICS])}",\n'
@@ -1402,13 +1402,13 @@ class PretenseLuaGenerator(LuaGenerator):
         lua_string_ground_groups += f'                "{self.get_ground_unit(coalition, side, [UnitClass.LOGISTICS])}",\n'
         lua_string_ground_groups += f'                "{self.get_ground_unit(coalition, side, [UnitClass.SHORAD, UnitClass.AAA, UnitClass.MANPAD])}",\n'
         lua_string_ground_groups += f'                "{self.get_ground_unit(coalition, side, [UnitClass.SHORAD, UnitClass.AAA, UnitClass.MANPAD])}",\n'
-        lua_string_ground_groups += '                "RBS-70",\n'
-        lua_string_ground_groups += '                "RBS-70",\n'
-        lua_string_ground_groups += '                "RBS-70",\n'
-        lua_string_ground_groups += '                "RBS-70",\n'
-        lua_string_ground_groups += '                "UndE23",\n'
-        lua_string_ground_groups += '                "UndE23",\n'
-        lua_string_ground_groups += '                "UndE23"\n'
+        lua_string_ground_groups += '                "CH_RBS-70",\n'
+        lua_string_ground_groups += '                "CH_RBS-70",\n'
+        lua_string_ground_groups += '                "CH_RBS-70",\n'
+        lua_string_ground_groups += '                "CH_RBS-70",\n'
+        lua_string_ground_groups += '                "CH_UndE23",\n'
+        lua_string_ground_groups += '                "CH_UndE23",\n'
+        lua_string_ground_groups += '                "CH_UndE23"\n'
         lua_string_ground_groups += "            },\n"
         lua_string_ground_groups += "            maxDist = 300,\n"
         lua_string_ground_groups += f'            skill = "{skill_str}",\n'
