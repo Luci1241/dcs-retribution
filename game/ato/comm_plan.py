@@ -74,7 +74,15 @@ def build_comm_plan_preview(flight: Flight, game: Game) -> str:
     lines: list[str] = []
 
     cs = _fmt_callsign(flight)
-    intra = _fmt_freq(flight.frequency)
+    effective_presets = (
+        flight.effective_radio_presets()
+        if hasattr(flight, "effective_radio_presets")
+        else {}
+    )
+    intra_freq = flight.frequency
+    if intra_freq is None and (intra_list := effective_presets.get("intra_flight")):
+        intra_freq = intra_list[0]
+    intra = _fmt_freq(intra_freq)
     tacan = getattr(flight, "tacan", None)
     flight_line = f"  Flight     {cs} | Intra-Flight: {intra}"
     if tacan is not None:
@@ -102,7 +110,7 @@ def build_comm_plan_preview(flight: Flight, game: Game) -> str:
         for f in p.flights:
             if f.flight_type is FlightType.AEWC:
                 awacs_flights.append(f)
-            elif f.flight_type is FlightType.REFUELING:
+            elif f.flight_type in {FlightType.REFUELING, FlightType.RECOVERY}:
                 tanker_flights.append(f)
 
     lines.append("AWACS:")
@@ -114,11 +122,27 @@ def build_comm_plan_preview(flight: Flight, game: Game) -> str:
 
     lines.append("Tankers:")
     if tanker_flights:
+        from game.ato.refueling import is_tanker_compatible, tanker_refuel_system
+
+        tanker_flights.sort(
+            key=lambda f: (
+                0 if is_tanker_compatible(flight.unit_type, f.unit_type) else 1,
+                1 if f.flight_type is FlightType.RECOVERY else 0,
+            )
+        )
         for f in tanker_flights:
             tcn = getattr(f, "tacan", None)
             tcn_txt = f" | TCN {tcn}" if tcn is not None else ""
+            sys = tanker_refuel_system(f.unit_type)
+            sys_tag = f" [{sys.value}]" if sys is not None else ""
+            role_tag = " [Recovery]" if f.flight_type is FlightType.RECOVERY else ""
+            compat_tag = (
+                ""
+                if is_tanker_compatible(flight.unit_type, f.unit_type)
+                else " [Incompatible]"
+            )
             lines.append(
-                f"  {_fmt_callsign(f)} ({f.unit_type.display_name}) | "
+                f"  {_fmt_callsign(f)} ({f.unit_type.display_name}){sys_tag}{role_tag}{compat_tag} | "
                 f"Freq: {_fmt_freq(f.frequency)}{tcn_txt}"
             )
     else:
@@ -170,5 +194,47 @@ def build_comm_plan_preview(flight: Flight, game: Game) -> str:
             lines.append(f"  {fl_label} | Laser: {code_txt} | Freq: {freq_label}")
     else:
         lines.append("  None")
+
+    if effective_presets:
+        from game.radio.channels import CommonRadioChannelAllocator
+        from game.radio.presets import (
+            aircraft_has_radio_panel,
+            format_preset_channel_label,
+            resolve_preset_radio_id,
+        )
+
+        if aircraft_has_radio_panel(flight.unit_type):
+            allocator = getattr(flight.unit_type, "channel_allocator", None)
+            intra_idx = (
+                allocator.intra_flight_radio_index
+                if isinstance(allocator, CommonRadioChannelAllocator)
+                else 1
+            )
+            inter_idx = (
+                allocator.inter_flight_radio_index
+                if isinstance(allocator, CommonRadioChannelAllocator)
+                else 1
+            )
+            preset_lines: list[str] = []
+            for radio_key, freqs in effective_presets.items():
+                if not freqs:
+                    continue
+                radio_id = resolve_preset_radio_id(
+                    radio_key,
+                    freqs,
+                    flight.unit_type,
+                    intra_radio_index=intra_idx,
+                    inter_radio_index=inter_idx,
+                )
+                if radio_id is None:
+                    continue
+                for ch_idx, freq in enumerate(freqs, start=1):
+                    label = format_preset_channel_label(
+                        flight.unit_type, radio_id, ch_idx
+                    )
+                    preset_lines.append(f"  {label:<12} {freq}")
+            if preset_lines:
+                lines.append("Custom Radio Presets:")
+                lines.extend(preset_lines)
 
     return "\n".join(lines)

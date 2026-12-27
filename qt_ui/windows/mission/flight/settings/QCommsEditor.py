@@ -54,6 +54,19 @@ class QCommsEditor(QGroupBox):
             "Copy this flight's comm plan summary to the clipboard."
         )
         self.copy_comm_plan_btn.clicked.connect(self.copy_comm_plan)
+
+        from game.radio.presets import aircraft_has_radio_panel
+
+        self.radio_presets_btn = QPushButton("Radio Presets...")
+        has_panel = aircraft_has_radio_panel(flight.unit_type)
+        self.radio_presets_btn.setEnabled(has_panel)
+        self.radio_presets_btn.setToolTip(
+            "Configure per-flight custom radio channel presets (e.g. AH-64D VHF FM intra-flight)."
+            if has_panel
+            else "This aircraft has no configurable DCS radio preset panels."
+        )
+        self.radio_presets_btn.clicked.connect(self.edit_radio_presets)
+        preview_header.addWidget(self.radio_presets_btn)
         preview_header.addWidget(self.copy_comm_plan_btn)
         layout.addLayout(preview_header)
 
@@ -84,6 +97,26 @@ class QCommsEditor(QGroupBox):
 
         self.setLayout(layout)
         self.refresh_preview()
+
+    def edit_radio_presets(self) -> None:
+        from PySide6.QtWidgets import QDialog
+        from qt_ui.windows.QRadioPresetsDialog import QRadioPresetsDialog
+
+        dlg = QRadioPresetsDialog(
+            self.flight.unit_type,
+            self.flight.effective_radio_presets(),
+            f"Radio Presets — {self.flight}",
+            parent=self,
+        )
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            updated = dlg.result_presets()
+            sq_presets = getattr(self.flight.squadron, "radio_presets", None) or {}
+            # Preserve explicit removals of inherited squadron preset keys.
+            for k in sq_presets:
+                if k not in updated:
+                    updated[k] = []
+            self.flight.radio_presets = updated
+            self.refresh_preview()
 
     def refresh_preview(self, *_args) -> None:
         self.comm_plan_preview.setPlainText(

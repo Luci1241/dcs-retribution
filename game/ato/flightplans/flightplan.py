@@ -260,22 +260,22 @@ class FlightPlan(ABC, Generic[LayoutT]):
 
     def estimate_startup(self) -> timedelta:
         if self.flight.start_type is StartType.COLD:
+            settings = self.flight.coalition.game.settings
             if self.flight.client_count:
-                return timedelta(
-                    minutes=self.flight.coalition.game.settings.player_startup_time
-                )
+                return timedelta(minutes=getattr(settings, "player_startup_time", 10))
             else:
                 # The AI doesn't seem to have a real startup procedure.
-                return timedelta(minutes=2)
+                return timedelta(minutes=getattr(settings, "ai_startup_time", 2))
         return timedelta()
 
     def estimate_ground_ops(self) -> timedelta:
         if self.flight.start_type in {StartType.RUNWAY, StartType.IN_FLIGHT}:
             return timedelta()
+        settings = self.flight.coalition.game.settings
         if self.flight.departure.is_fleet or self.flight.departure.is_fob:
-            return timedelta(minutes=2)
+            return timedelta(minutes=getattr(settings, "fleet_fob_ground_ops_time", 2))
         else:
-            return timedelta(minutes=8)
+            return timedelta(minutes=getattr(settings, "airfield_ground_ops_time", 8))
 
     def estimate_takeoff_time(self) -> timedelta:
         if self.flight.departure.is_offmap:

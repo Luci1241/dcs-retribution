@@ -90,15 +90,36 @@ def set_destination(
             detail=f"Cannot move {cp} more than "
             f"{cp.max_move_distance.nautical_miles}nm.",
         )
-    if (
-        cp.is_fleet
-        and game.theater.landmap
-        and game.theater.landmap.land_inbetween(cp.position, point)
-    ):
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST,
-            detail=f"Cannot move {cp} over land.",
-        )
+    if cp.is_fleet and game.theater.landmap:
+        if not game.theater.is_in_sea(point):
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                detail=f"Cannot move {cp} outside open water.",
+            )
+        if game.theater.landmap.land_inbetween(cp.position, point):
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                detail=f"Cannot move {cp} over land.",
+            )
+        standoff_nm = float(getattr(game.settings, "carrier_min_standoff_nm", 10))
+        if standoff_nm > 0:
+            from game.missiongenerator.carrier_navigation import (
+                point_hazard_clearance_m,
+            )
+            from game.utils import nautical_miles
+
+            standoff_m = nautical_miles(standoff_nm).meters
+            dest_clearance = point_hazard_clearance_m(point, game.theater.landmap)
+            start_clearance = point_hazard_clearance_m(
+                cp.position, game.theater.landmap
+            )
+            if dest_clearance < standoff_m and dest_clearance < start_clearance:
+                raise HTTPException(
+                    status.HTTP_400_BAD_REQUEST,
+                    detail=(
+                        f"Cannot move {cp} within {standoff_nm:g}nm of land/coastline."
+                    ),
+                )
     cp.target_position = point
     from .. import EventStream
 

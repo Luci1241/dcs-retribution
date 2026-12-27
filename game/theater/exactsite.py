@@ -65,6 +65,7 @@ EXTRA_CLASSES = {
 LAUNCHER_CLASSES = {UnitClass.LAUNCHER, UnitClass.TELAR}
 GUN_CLASSES = {UnitClass.SHORAD, UnitClass.AAA, UnitClass.MANPAD}
 RADAR_CLASSES = {
+    UnitClass.AAA_RADAR,
     UnitClass.SEARCH_RADAR,
     UnitClass.TRACK_RADAR,
     UnitClass.SEARCH_TRACK_RADAR,

@@ -4,7 +4,7 @@ import random
 import uuid
 from collections.abc import Iterator
 from datetime import datetime, timedelta
-from typing import Any, List, Optional, TYPE_CHECKING
+from typing import Any, List, Optional, TYPE_CHECKING, Union
 
 from dcs import Point
 from dcs.planes import C_101CC, C_101EB, Su_33, FA_18C_hornet, C_130J_30
@@ -115,6 +115,7 @@ class Flight(
         self.group_id: int = 0
 
         self.frequency = frequency
+        self.radio_presets: dict[Union[str, int], list[RadioFrequency]] = {}
         if self.unit_type.dcs_unit_type.tacan:
             self.tacan = channel
             self.tcn_name = callsign_tcn
@@ -214,9 +215,27 @@ class Flight(
         if "use_same_loadout_for_all_members" not in state:
             state["use_same_loadout_for_all_members"] = True
         state.setdefault("ingress_standoff", None)
+        state.setdefault("radio_presets", {})
         self.__dict__.update(state)
         if isinstance(self.roster, FlightRoster):
             self.roster = FlightMembers.from_roster(self, self.roster)
+
+    def effective_radio_presets(self) -> dict[Union[str, int], list[RadioFrequency]]:
+        """Return squadron radio presets merged with any per-flight preset overrides."""
+        merged: dict[Union[str, int], list[RadioFrequency]] = {}
+        sq_presets = getattr(self.squadron, "radio_presets", None)
+        if isinstance(sq_presets, dict):
+            for k, v in sq_presets.items():
+                if v:
+                    merged[k] = list(v)
+        fl_presets = getattr(self, "radio_presets", None)
+        if isinstance(fl_presets, dict):
+            for k, v in fl_presets.items():
+                if v:
+                    merged[k] = list(v)
+                else:
+                    merged.pop(k, None)
+        return merged
 
     @property
     def blue(self) -> Player:
@@ -470,6 +489,7 @@ class Flight(
                 flight.use_same_livery_for_all_members
             )
             clone.props = deepcopy(flight.props)
+            clone.radio_presets = deepcopy(getattr(flight, "radio_presets", {}))
 
             for src_member, dst_member in zip(
                 flight.roster.members, clone.roster.members

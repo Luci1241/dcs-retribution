@@ -60,8 +60,9 @@ class PretenseMissionGenerator(MissionGenerator):
 
         with open("resources/default_options.lua", "r", encoding="utf-8") as f:
             options = dcs.lua.loads(f.read())["options"]
-            ext_view = game.settings.external_views_allowed
+            ext_view = game.settings.external_views_allowed is not False
             options["miscellaneous"]["f11_free_camera"] = ext_view
+            options["miscellaneous"]["f5_nearest_ac"] = ext_view
             options["difficulty"]["spectatorExternalViews"] = ext_view
             self.mission.options.load_from_dict(options)
 
@@ -331,6 +332,7 @@ class PretenseMissionGenerator(MissionGenerator):
                 )
 
         self.mission_data.flights = aircraft_generator.flights
+        self.mission_data.bind_compatible_tankers_for_flights()
 
         for flight in aircraft_generator.flights:
             if not flight.client_units:

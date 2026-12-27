@@ -59,15 +59,40 @@ class PackageBuilder:
                 else target
             )
             heli = pf.is_helo
-        squadron = self.air_wing.best_squadron_for(
-            target,
-            plan.task,
-            plan.num_aircraft,
-            heli,
-            this_turn=True,
-            preferred_type=plan.preferred_type,
-            ignore_range=ignore_range,
-        )
+        if (
+            plan.task is FlightType.REFUELING
+            and plan.preferred_type is None
+            and pf is not None
+        ):
+            from game.ato.refueling import is_tanker_compatible
+
+            candidates = self.air_wing.best_squadrons_for(
+                target,
+                plan.task,
+                plan.num_aircraft,
+                heli,
+                this_turn=True,
+                preferred_type=None,
+                ignore_range=ignore_range,
+            )
+            squadron = next(
+                (
+                    s
+                    for s in candidates
+                    if is_tanker_compatible(pf.unit_type, s.aircraft)
+                ),
+                None,
+            )
+        else:
+            squadron = self.air_wing.best_squadron_for(
+                target,
+                plan.task,
+                plan.num_aircraft,
+                heli,
+                this_turn=True,
+                preferred_type=plan.preferred_type,
+                ignore_range=ignore_range,
+            )
         if squadron is None:
             return False
         start_type = squadron.location.required_aircraft_start_type

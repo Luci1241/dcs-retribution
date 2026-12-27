@@ -21,10 +21,15 @@ class PackageRefuelingFlightPlan(RefuelingFlightPlan):
 
     @property
     def patrol_duration(self) -> timedelta:
-        # TODO: Only consider aircraft that can refuel with this tanker type.
+        from game.ato.refueling import is_tanker_compatible
+
         refuel_time_minutes = 5
-        for self.flight in self.package.flights:
-            flight_size = self.flight.roster.max_size
+        for flight in self.package.flights:
+            if flight is self.flight:
+                continue
+            if not is_tanker_compatible(flight.unit_type, self.flight.unit_type):
+                continue
+            flight_size = flight.roster.max_size
             refuel_time_minutes = refuel_time_minutes + 4 * flight_size + 1
 
         return timedelta(minutes=refuel_time_minutes)

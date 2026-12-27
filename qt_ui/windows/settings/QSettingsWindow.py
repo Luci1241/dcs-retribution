@@ -356,9 +356,20 @@ class AutoSettingsLayout(QGridLayout):
                     widget.setChecked(value)
             elif isinstance(widget, QComboBox):
                 with block_signals(widget):
+                    if isinstance(description, ChoicesOption):
+                        try:
+                            text = description.text_for_value(value)
+                            if (index := widget.findText(text)) > -1:
+                                widget.setCurrentIndex(index)
+                                continue
+                        except ValueError:
+                            pass
                     if (index := widget.findData(value)) > -1:
                         widget.setCurrentIndex(index)
-                    elif (index := widget.findText(value)) > -1:
+                    elif (
+                        isinstance(value, str)
+                        and (index := widget.findText(value)) > -1
+                    ):
                         widget.setCurrentIndex(index)
                     else:
                         logging.error(

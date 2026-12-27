@@ -38,6 +38,7 @@ if TYPE_CHECKING:
     from game import Game
     from game.ato.package import Package
     from game.coalition import Coalition
+    from game.dcs.aircrafttype import AircraftType
     from game.transfers import Convoy, CargoShip
 
 
@@ -87,6 +88,9 @@ class TheaterState(WorldState["TheaterState"]):
     )
     _detecting_set: set[Union[IadsGroundObject, NavalGroundObject]] = field(
         default_factory=set
+    )
+    refueling_types: dict[MissionTarget, list[AircraftType]] = field(
+        default_factory=dict
     )
 
     def __post_init__(self, threat_zones: Optional[ThreatZones]) -> None:
@@ -208,7 +212,20 @@ class TheaterState(WorldState["TheaterState"]):
                 self.aewc_targets.remove(target)
 
             if task is FlightType.REFUELING and target in self.refueling_targets:
-                self.refueling_targets.remove(target)
+                remaining_types = self.refueling_types.get(target)
+                if remaining_types is not None:
+                    covered_ids = {
+                        f.unit_type.variant_id
+                        for f in active_flights
+                        if f.flight_type is FlightType.REFUELING
+                    }
+                    remaining_types[:] = [
+                        ac for ac in remaining_types if ac.variant_id not in covered_ids
+                    ]
+                    if not remaining_types:
+                        self.refueling_targets.remove(target)
+                else:
+                    self.refueling_targets.remove(target)
 
             if (
                 task is FlightType.RECOVERY
@@ -377,6 +394,7 @@ class TheaterState(WorldState["TheaterState"]):
             _tgo_ranges=self._tgo_ranges,
             _threatening_set=self._threatening_set,
             _detecting_set=self._detecting_set,
+            refueling_types={k: list(v) for k, v in self.refueling_types.items()},
         )
 
     @classmethod
@@ -436,6 +454,9 @@ class TheaterState(WorldState["TheaterState"]):
             tgo: (tgo.max_detection_range(), tgo.max_threat_range()) for tgo in all_iads
         }
 
+        refuel_target = finder.closest_friendly_control_point()
+        theater_tanker_types = cls._theater_tanker_types(coalition)
+
         return TheaterState(
             context=context,
             barcaps_needed={
@@ -446,7 +467,7 @@ class TheaterState(WorldState["TheaterState"]):
             front_line_stances={f: None for f in finder.front_lines()},
             vulnerable_front_lines=list(finder.front_lines()),
             aewc_targets=list(aewc_targets),
-            refueling_targets=[finder.closest_friendly_control_point()],
+            refueling_targets=[refuel_target],
             recovery_targets={cp: 0 for cp in finder.friendly_naval_control_points()},
             enemy_air_defenses=enemy_air_defenses,
             threatening_air_defenses=[],
@@ -470,6 +491,39 @@ class TheaterState(WorldState["TheaterState"]):
                 ordered_capturable_points[0] if ordered_capturable_points else None
             ),
             _tgo_ranges=tgo_ranges,
+            refueling_types=(
+                {refuel_target: theater_tanker_types} if theater_tanker_types else {}
+            ),
+        )
+
+    @staticmethod
+    def _theater_tanker_types(coalition: Coalition) -> list[AircraftType]:
+        """Return unique theater-tanker AircraftTypes ordered by refueling priority.
+
+        Carrier-only recovery tankers (task priority 0 for Refueling, e.g. S-3B)
+        are left to RecoverySupport when dedicated theater tankers exist, and
+        only used as fallback if no dedicated theater tankers are available.
+        """
+        seen: dict[str, AircraftType] = {}
+        for sq in coalition.air_wing.auto_assignable_for_task(FlightType.REFUELING):
+            ac = sq.aircraft
+            if ac.variant_id not in seen:
+                seen[ac.variant_id] = ac
+        if not seen:
+            return []
+
+        dedicated = [
+            ac
+            for ac in seen.values()
+            if ac.task_priorities.get(FlightType.REFUELING, 0) > 0
+        ]
+        chosen = dedicated if dedicated else list(seen.values())
+        return sorted(
+            chosen,
+            key=lambda ac: (
+                -ac.task_priorities.get(FlightType.REFUELING, 0),
+                ac.variant_id,
+            ),
         )
 
 

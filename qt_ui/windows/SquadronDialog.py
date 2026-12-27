@@ -355,6 +355,19 @@ class SquadronDialog(QDialog):
         self.qra_reserve_selector.valueChanged.connect(self.on_qra_reserve_changed)
         left_column.addWidget(self.qra_reserve_selector)
 
+        from game.radio.presets import aircraft_has_radio_panel
+
+        self.radio_presets_button = QPushButton("Radio Presets...")
+        has_panel = aircraft_has_radio_panel(squadron_model.squadron.aircraft)
+        self.radio_presets_button.setEnabled(has_panel)
+        self.radio_presets_button.setToolTip(
+            "Configure custom squadron radio channel presets (e.g. VHF FM intra-flight)."
+            if has_panel
+            else "This aircraft has no configurable DCS radio preset panels."
+        )
+        self.radio_presets_button.clicked.connect(self.edit_radio_presets)
+        left_column.addWidget(self.radio_presets_button)
+
         auto_assigned_tasks = AutoAssignedTaskControls(
             squadron_model,
             on_task_toggled=self._on_auto_assignable_task_toggled,
@@ -414,6 +427,18 @@ class SquadronDialog(QDialog):
     @property
     def squadron(self) -> Squadron:
         return self.squadron_model.squadron
+
+    def edit_radio_presets(self) -> None:
+        from qt_ui.windows.QRadioPresetsDialog import QRadioPresetsDialog
+
+        dlg = QRadioPresetsDialog(
+            self.squadron.aircraft,
+            self.squadron.radio_presets,
+            f"Radio Presets — {self.squadron}",
+            parent=self,
+        )
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.squadron.radio_presets = dlg.result_presets()
 
     def on_qra_reserve_changed(self, value: int) -> None:
         # set_intercept_reserve also updates untasked_aircraft so the freed (or

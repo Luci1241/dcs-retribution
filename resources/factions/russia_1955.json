@@ -42,7 +42,8 @@
     "AAA KS-19 100mm"
   ],
   "preset_groups": [
-    "Cold-War-Flak"
+    "Cold-War-Flak",
+    "KS-19/SON-9"
   ],
   "naval_units": [],
   "helicopter_carrier_names": [],

@@ -50,7 +50,6 @@ class IadsRole(Enum):
             GroupTask.NAVY,
             GroupTask.AIRCRAFT_CARRIER,
             GroupTask.HELICOPTER_CARRIER,
-            GroupTask.AAA,
         ]:
             return cls.EWR
         return cls.NO_BEHAVIOR

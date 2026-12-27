@@ -160,8 +160,19 @@ class Settings:
         "In game labels",
         page=DIFFICULTY_PAGE,
         section=MISSION_RESTRICTIONS_SECTION,
-        choices=["Full", "Abbreviated", "Dot Only", "Neutral Dot", "Off"],
-        default="Full",
+        choices=[
+            "Player preference",
+            "Full",
+            "Abbreviated",
+            "Dot Only",
+            "Neutral Dot",
+            "Off",
+        ],
+        default="Player preference",
+        detail=(
+            "Leave on 'Player preference' to use each player's DCS settings, "
+            "or enforce a label mode in mission forcedOptions."
+        ),
     )
     map_coalition_visibility: Views = choices_option(
         "Map visibility options",
@@ -176,11 +187,13 @@ class Settings:
         },
         default=Views.All,
     )
-    external_views_allowed: bool = boolean_option(
-        "Allow external views",
-        DIFFICULTY_PAGE,
-        MISSION_RESTRICTIONS_SECTION,
-        default=True,
+    external_views_allowed: Optional[bool] = choices_option(
+        "External views",
+        page=DIFFICULTY_PAGE,
+        section=MISSION_RESTRICTIONS_SECTION,
+        choices={"Player preference": None, "Enforced on": True, "Enforced off": False},
+        default=None,
+        detail="Controls F2/F5/F11 external and spectator views in DCS forcedOptions.",
     )
 
     easy_communication: Optional[bool] = choices_option(
@@ -197,6 +210,38 @@ class Settings:
         section=MISSION_RESTRICTIONS_SECTION,
         choices={"Player preference": None, "Enforced on": True, "Enforced off": False},
         default=None,
+        detail="Controls DCS Battle Damage Assessment (BDA / RBDAI) notifications.",
+    )
+
+    immortal: Optional[bool] = choices_option(
+        "Immortal",
+        page=DIFFICULTY_PAGE,
+        section=MISSION_RESTRICTIONS_SECTION,
+        choices={"Player preference": None, "Enforced on": True, "Enforced off": False},
+        default=None,
+        detail="Enforces DCS mission-wide aircraft immortality in forcedOptions.",
+    )
+
+    unlimited_fuel: Optional[bool] = choices_option(
+        "Unlimited fuel",
+        page=DIFFICULTY_PAGE,
+        section=MISSION_RESTRICTIONS_SECTION,
+        choices={"Player preference": None, "Enforced on": True, "Enforced off": False},
+        default=None,
+        detail=(
+            "Enforces DCS mission-wide unlimited fuel for all aircraft (including players). "
+            "Leave on 'Player preference' or 'Enforced off' to keep AI-only wingman unlimited "
+            "fuel controlled independently by 'AI flights have unlimited fuel'."
+        ),
+    )
+
+    unlimited_weapons: Optional[bool] = choices_option(
+        "Unlimited weapons",
+        page=DIFFICULTY_PAGE,
+        section=MISSION_RESTRICTIONS_SECTION,
+        choices={"Player preference": None, "Enforced on": True, "Enforced off": False},
+        default=None,
+        detail="Enforces DCS mission-wide unlimited weapons in forcedOptions.",
     )
 
     # CAMPAIGN DOCTRINE
@@ -435,15 +480,49 @@ class Settings:
     )
 
     player_startup_time: int = bounded_int_option(
-        "Player startup time",
+        "Player cold startup time (minutes)",
         page=CAMPAIGN_DOCTRINE_PAGE,
         section=GENERAL_SECTION,
         default=10,
         min=0,
         max=100,
         detail=(
-            "The startup time allocated to player flights (default : 10 minutes, AI is 2 minutes). "
-            "Packages have to be planned again for this to take effect. "
+            "Cold-start engine/INS startup lead allocated to player flights (default: 10 min; "
+            "combined with airfield ground ops = 18 min total cold-start takeoff lead). "
+            "Re-plan or rebuild packages for changes to take effect."
+        ),
+    )
+    ai_startup_time: int = bounded_int_option(
+        "AI cold startup time (minutes)",
+        page=CAMPAIGN_DOCTRINE_PAGE,
+        section=GENERAL_SECTION,
+        default=2,
+        min=0,
+        max=30,
+        detail="Cold-start startup lead allocated to AI flights (default: 2 min).",
+    )
+    airfield_ground_ops_time: int = bounded_int_option(
+        "Airfield taxi / ground ops time (minutes)",
+        page=CAMPAIGN_DOCTRINE_PAGE,
+        section=GENERAL_SECTION,
+        default=8,
+        min=0,
+        max=30,
+        detail=(
+            "Taxi and ground operations lead added before takeoff for cold/warm flights "
+            "departing normal airfields (default: 8 min; 10 + 8 = 18 min total player cold lead)."
+        ),
+    )
+    fleet_fob_ground_ops_time: int = bounded_int_option(
+        "Carrier / FOB ground ops time (minutes)",
+        page=CAMPAIGN_DOCTRINE_PAGE,
+        section=GENERAL_SECTION,
+        default=2,
+        min=0,
+        max=30,
+        detail=(
+            "Deck/pad ground operations lead added before takeoff for cold/warm flights "
+            "departing carriers, LHAs, FOBs, or FARPs (default: 2 min)."
         ),
     )
 
@@ -1027,6 +1106,31 @@ class Settings:
         MISSION_GENERATOR_PAGE,
         GAMEPLAY_SECTION,
         default=True,
+    )
+    carrier_realistic_recovery_heading: bool = boolean_option(
+        "Realistic carrier angled-deck recovery heading",
+        MISSION_GENERATOR_PAGE,
+        GAMEPLAY_SECTION,
+        default=True,
+        detail=(
+            "Calculates carrier Base Recovery Course (BRC) and speed so combined wind-over-deck "
+            "(~25 kts) blows down the angled landing deck centerline (9° Nimitz, 10.5° Forrestal, "
+            "7° Kuznetsov, 0° LHA/straight deck), falling back to the nearest open-water heading "
+            "if land blocks the ideal course."
+        ),
+    )
+    carrier_min_standoff_nm: int = bounded_int_option(
+        "Carrier minimum coastline standoff distance (NM)",
+        MISSION_GENERATOR_PAGE,
+        GAMEPLAY_SECTION,
+        default=10,
+        min=0,
+        max=100,
+        detail=(
+            "Minimum open-water clearance from coastlines, islands, and map edges for carrier "
+            "recovery steam legs and carrier repositioning. Relaxes gracefully in narrow straits "
+            "while never steaming onto land."
+        ),
     )
     generate_portable_tacans: bool = boolean_option(
         "Place portable TACAN beacons at blue airfields",
@@ -1717,6 +1821,7 @@ class Settings:
         # restore Enum & timedelta types
         s = Settings()
         Settings._migrate_legacy_fast_forward(state)
+        Settings._migrate_forced_options(state)
         for key, value in list(state.items()):
             default = s.__dict__.get(key)
             if isinstance(default, Enum):
@@ -1757,6 +1862,15 @@ class Settings:
             if isinstance(restored, enum_cls):
                 return restored
         return None
+
+    @staticmethod
+    def _migrate_forced_options(state: dict[str, Any]) -> None:
+        """Preserve pre-#490 forcedOptions defaults when loading older saves."""
+        if "immortal" not in state:
+            if state.get("labels") == "Full":
+                state["labels"] = "Player preference"
+            if state.get("external_views_allowed") is True:
+                state["external_views_allowed"] = None
 
     @staticmethod
     def _migrate_legacy_fast_forward(state: dict[str, Any]) -> None:

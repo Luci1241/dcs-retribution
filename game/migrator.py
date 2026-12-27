@@ -222,11 +222,14 @@ class Migrator:
 
                 if self.is_liberation:
                     s.set_auto_assignable_mission_types(s.auto_assignable_mission_types)
-        # SquadronDefs
+        # SquadronDefs & Flights
         for coa in self.game.coalitions:
             for ac, sdefs in coa.air_wing.squadron_defs.items():
                 for sdef in sdefs:
                     try_set_attr(sdef, "radio_presets", {})
+            for pkg in coa.ato.packages:
+                for flight in pkg.flights:
+                    try_set_attr(flight, "radio_presets", {})
 
     def _update_transfers(self) -> None:
         # Transfers are owned by the coalition whose collections hold them.

@@ -84,7 +84,7 @@ class MissionGenerator:
         self.e_country = self.country_assigner.primary_red
 
         options = copy.deepcopy(_load_default_options())
-        ext_view = game.settings.external_views_allowed
+        ext_view = game.settings.external_views_allowed is not False
         options["miscellaneous"]["f11_free_camera"] = ext_view
         options["miscellaneous"]["f5_nearest_ac"] = ext_view
         options["difficulty"]["spectatorExternalViews"] = ext_view
@@ -319,6 +319,7 @@ class MissionGenerator:
         aircraft_generator.spawn_unused_aircraft()
 
         self.mission_data.flights = aircraft_generator.flights
+        self.mission_data.bind_compatible_tankers_for_flights()
 
         for flight in aircraft_generator.flights:
             if not flight.client_units:

@@ -88,6 +88,11 @@ class QFlightCreator(QDialog):
         self.squadron_selector.setCurrentIndex(0)
         layout.addLayout(QLabeledWidget("Squadron:", self.squadron_selector))
 
+        self._parking_cache: dict[tuple[int, Optional[str]], object] = {}
+        self.parking_info_label = QLabel()
+        self.parking_info_label.setProperty("style", "text-sm")
+        layout.addLayout(QLabeledWidget("Base Parking:", self.parking_info_label))
+
         self.divert = QArrivalAirfieldSelector(
             [
                 cp
@@ -210,6 +215,7 @@ class QFlightCreator(QDialog):
 
         self.setLayout(layout)
 
+        self._update_parking_info()
         self.roster_editor.pilots_changed.emit()
 
     def reject(self) -> None:
@@ -339,6 +345,25 @@ class QFlightCreator(QDialog):
 
             self.roster_editor.pilots_changed.emit()
         self._update_standoff_hint()
+        self._update_parking_info()
+
+    def _update_parking_info(self) -> None:
+        if not hasattr(self, "parking_info_label"):
+            return
+        from qt_ui.windows.parking_info import compute_parking_breakdown
+
+        squadron: Optional[Squadron] = self.squadron_selector.currentData()
+        if squadron is None:
+            self.parking_info_label.setText("N/A")
+            self.parking_info_label.setToolTip("")
+            return
+        info = compute_parking_breakdown(
+            squadron.location,
+            aircraft=squadron.aircraft,
+            cache=self._parking_cache,  # type: ignore[arg-type]
+        )
+        self.parking_info_label.setText(info.format_flight_creator_label())
+        self.parking_info_label.setToolTip(info.format_tooltip())
 
     def update_max_size(self, available: int) -> None:
         aircraft = self.aircraft_selector.currentData()

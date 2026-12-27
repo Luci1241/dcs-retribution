@@ -189,6 +189,15 @@ class PackageTotTimelineStrip(QFrame):
                     f"<b>{fl.flight_type.value}</b> {cs} · {tot_txt} "
                     f"(Δ {format_delta_tot(offset_s)})"
                 )
+                try:
+                    start_txt = f"{fl.flight_plan.startup_time():%H:%M:%S}"
+                    to_txt = f"{fl.flight_plan.takeoff_time():%H:%M:%S}"
+                    badge.setToolTip(
+                        f"{cs} ({fl.flight_type.value})\n"
+                        f"Startup: {start_txt} · Takeoff: {to_txt} · TOT: {tot_txt}"
+                    )
+                except Exception:
+                    pass
                 badge.setProperty("style", "text-xs")
                 is_sel = fl is selected_flight
                 border = "#3592C4" if is_sel else "#435466"

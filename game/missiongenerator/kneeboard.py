@@ -638,15 +638,27 @@ class SupportPage(KneeboardPage):
             headers=["Callsign", "FREQ", "Departure", "TOT / TOS"],
         )
 
+        from game.ato.refueling import is_tanker_info_compatible
+
         comm_ladder = []
         writer.heading("Tankers")
-        for tanker in self.tankers:
+        sorted_tankers = sorted(
+            self.tankers,
+            key=lambda t: (
+                0 if is_tanker_info_compatible(self.flight.aircraft_type, t) else 1,
+                1 if t.is_recovery else 0,
+            ),
+        )
+        for tanker in sorted_tankers:
             tot = self._format_time(tanker.start_time)
             tos = self._format_duration(tanker.end_time - tanker.start_time)
+            role = "Recovery" if tanker.is_recovery else "Tanker"
+            if tanker.refuel_system is not None:
+                role = f"{role}\n({tanker.refuel_system.value})"
             comm_ladder.append(
                 [
                     tanker.callsign,
-                    "Tanker",
+                    role,
                     KneeboardPageWriter.wrap_line(tanker.variant, 21),
                     str(tanker.tacan) if tanker.tacan else "N/A",
                     self.format_frequency(tanker.freq),
@@ -677,6 +689,51 @@ class SupportPage(KneeboardPage):
                 ]
             )
         writer.table(jtacs, headers=["Callsign", "Region", "Laser Code", "FREQ"])
+
+        custom_presets = getattr(self.flight, "radio_presets", None)
+        if isinstance(custom_presets, dict) and custom_presets:
+            from game.radio.channels import CommonRadioChannelAllocator
+            from game.radio.presets import (
+                format_preset_channel_label,
+                resolve_preset_radio_id,
+            )
+
+            allocator = self.flight.aircraft_type.channel_allocator
+            intra_idx = (
+                allocator.intra_flight_radio_index
+                if isinstance(allocator, CommonRadioChannelAllocator)
+                else 1
+            )
+            inter_idx = (
+                allocator.inter_flight_radio_index
+                if isinstance(allocator, CommonRadioChannelAllocator)
+                else 1
+            )
+            preset_rows: list[list[str]] = []
+            for radio_key, freqs in custom_presets.items():
+                if not freqs:
+                    continue
+                radio_id = resolve_preset_radio_id(
+                    radio_key,
+                    freqs,
+                    self.flight.aircraft_type,
+                    intra_radio_index=intra_idx,
+                    inter_radio_index=inter_idx,
+                )
+                if radio_id is None:
+                    continue
+                for ch_idx, freq in enumerate(freqs, start=1):
+                    preset_rows.append(
+                        [
+                            format_preset_channel_label(
+                                self.flight.aircraft_type, radio_id, ch_idx
+                            ),
+                            str(freq),
+                        ]
+                    )
+            if preset_rows:
+                writer.heading("Custom Radio Presets")
+                writer.table(preset_rows, headers=["Channel", "FREQ"])
 
         writer.write(path)
 

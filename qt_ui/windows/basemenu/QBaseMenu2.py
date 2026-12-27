@@ -289,25 +289,13 @@ class QBaseMenu2(QDialog):
         self.repair_button.setDisabled(True)
 
     def update_intel_summary(self) -> None:
-        parking_type_all = ParkingType(
-            fixed_wing=True, fixed_wing_stol=True, rotary_wing=True
-        )
+        from qt_ui.windows.parking_info import compute_parking_breakdown
 
-        aircraft = self.cp.allocated_aircraft(parking_type_all).total_present
-        parking = self.cp.total_aircraft_parking(parking_type_all)
+        if not hasattr(self, "_parking_cache"):
+            self._parking_cache = {}
+        self._parking_cache.clear()
+        parking_info = compute_parking_breakdown(self.cp, cache=self._parking_cache)
 
-        parking_type_fixed_wing = ParkingType(
-            fixed_wing=True, fixed_wing_stol=False, rotary_wing=False
-        )
-        parking_type_stol = ParkingType(
-            fixed_wing=False, fixed_wing_stol=True, rotary_wing=False
-        )
-        parking_type_rotary_wing = ParkingType(
-            fixed_wing=False, fixed_wing_stol=False, rotary_wing=True
-        )
-
-        ground_spawn_parking = self.cp.total_aircraft_parking(parking_type_stol)
-        helipads = self.cp.total_aircraft_parking(parking_type_rotary_wing)
         ground_unit_limit = self.cp.frontline_unit_count_limit
         deployable_unit_info = ""
 
@@ -321,19 +309,6 @@ class QBaseMenu2(QDialog):
             deployable_unit_info = (
                 f" (Up to {ground_unit_limit} deployable, {unit_overage} reserve)"
             )
-        fixed_wing_airfield_parking = [
-            slot
-            for slot in self.cp.parking_slots
-            if slot.airplanes and not slot.helicopter
-        ]
-        rotary_wing_airfield_parking = [
-            slot
-            for slot in self.cp.parking_slots
-            if slot.helicopter and not slot.airplanes
-        ]
-        mixed_parking = [
-            slot for slot in self.cp.parking_slots if slot.helicopter and slot.airplanes
-        ]
         # A destroyed runway suppresses QRA entirely at mission generation
         # (see AircraftGenerator.spawn_intercept_templates), so report 0 here
         # rather than a phantom alert count the base can no longer scramble.
@@ -350,15 +325,25 @@ class QBaseMenu2(QDialog):
             if isinstance(self.cp, Airfield) and self.cp.runway_is_operational()
             else 0
         )
+        if parking_info.is_offmap:
+            aircraft_line = "Off-map spawn (unlimited parking)"
+        else:
+            proj_suffix = (
+                f" (projected {parking_info.projected_aircraft}/{parking_info.total_capacity}, "
+                f"{parking_info.free_projected} free)"
+                if parking_info.projected_aircraft != parking_info.current_aircraft
+                else f" ({parking_info.free_current} free)"
+            )
+            aircraft_line = (
+                f"{parking_info.current_aircraft}/{parking_info.total_capacity} "
+                f"aircraft{proj_suffix}"
+            )
         self.intel_summary.setText(
             "\n".join(
                 [
-                    f"{aircraft}/{parking} aircraft",
+                    aircraft_line,
+                    f"Parking: {parking_info.format_breakdown_line()}",
                     f"{qra_alert} on QRA alert",
-                    f"{len(fixed_wing_airfield_parking)} fixed-wing only parking",
-                    f"{len(rotary_wing_airfield_parking) + helipads} rotary-wing only parking",
-                    f"{len(mixed_parking)} mixed parking",
-                    f"{ground_spawn_parking} ground spawns",
                     f"{self.cp.base.total_armor} ground units" + deployable_unit_info,
                     f"{allocated.total_transferring} more ground units en route, {allocated.total_ordered} ordered",
                     str(self.cp.runway_status),

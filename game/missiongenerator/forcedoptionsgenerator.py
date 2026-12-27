@@ -22,25 +22,25 @@ class ForcedOptionsGenerator:
         self.mission.forced_options.options_view = value
 
     def _set_external_views(self) -> None:
-        if not self.game.settings.external_views_allowed:
-            value = self.game.settings.external_views_allowed
+        value = getattr(self.game.settings, "external_views_allowed", None)
+        if value is not None:
             self.mission.forced_options.external_views = value
 
     def _set_easy_communication(self) -> None:
-        value = self.game.settings.easy_communication
-        self.mission.forced_options.easy_communication = value
+        value = getattr(self.game.settings, "easy_communication", None)
+        if value is not None:
+            self.mission.forced_options.easy_communication = value
 
     def _set_labels(self) -> None:
-        # TODO: Fix settings to use the real type.
-        # TODO: Allow forcing "full" and have default do nothing.
-        if self.game.settings.labels == "Abbreviated":
-            self.mission.forced_options.labels = ForcedOptions.Labels.Abbreviate
-        elif self.game.settings.labels == "Dot Only":
-            self.mission.forced_options.labels = ForcedOptions.Labels.DotOnly
-        elif self.game.settings.labels == "Neutral Dot":
-            self.mission.forced_options.labels = ForcedOptions.Labels.NeutralDot
-        elif self.game.settings.labels == "Off":
-            self.mission.forced_options.labels = ForcedOptions.Labels.None_
+        label_map = {
+            "Full": ForcedOptions.Labels.Full,
+            "Abbreviated": ForcedOptions.Labels.Abbreviate,
+            "Dot Only": ForcedOptions.Labels.DotOnly,
+            "Neutral Dot": ForcedOptions.Labels.NeutralDot,
+            "Off": ForcedOptions.Labels.None_,
+        }
+        if (label_opt := label_map.get(self.game.settings.labels)) is not None:
+            self.mission.forced_options.labels = label_opt
 
     def _set_unrestricted_satnav(self) -> None:
         blue = self.game.blue.faction
@@ -49,8 +49,24 @@ class ForcedOptionsGenerator:
             self.mission.forced_options.unrestricted_satnav = True
 
     def _set_battle_damage_assessment(self) -> None:
-        value = self.game.settings.battle_damage_assessment
-        self.mission.forced_options.battle_damage_assessment = value
+        value = getattr(self.game.settings, "battle_damage_assessment", None)
+        if value is not None:
+            self.mission.forced_options.battle_damage_assessment = value
+
+    def _set_immortal(self) -> None:
+        value = getattr(self.game.settings, "immortal", None)
+        if value is not None:
+            self.mission.forced_options.immortal = value
+
+    def _set_unlimited_fuel(self) -> None:
+        value = getattr(self.game.settings, "unlimited_fuel", None)
+        if value is not None:
+            self.mission.forced_options.fuel = value
+
+    def _set_unlimited_weapons(self) -> None:
+        value = getattr(self.game.settings, "unlimited_weapons", None)
+        if value is not None:
+            self.mission.forced_options.weapons = value
 
     def _set_supercarrier_deck_crew(self) -> None:
         value = self.game.settings.supercarrier_deck_crew
@@ -73,4 +89,7 @@ class ForcedOptionsGenerator:
         self._set_labels()
         self._set_unrestricted_satnav()
         self._set_battle_damage_assessment()
+        self._set_immortal()
+        self._set_unlimited_fuel()
+        self._set_unlimited_weapons()
         self._set_supercarrier_deck_crew()
