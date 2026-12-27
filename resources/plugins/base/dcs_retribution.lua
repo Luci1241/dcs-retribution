@@ -114,6 +114,38 @@ local function messageAll(message)
     mist.message.add(msg)
 end
 
+-- Write content to path and close the handle on every exit path.
+-- DCS World's ED_luaopen_io returns zero values (nil, nil) from file:write() and
+-- file:close() on success, so only a pcall error, explicit false, or non-nil
+-- error message indicates failure.
+local function write_file_contents(path, content, label)
+    local fp, open_error = io.open(path, 'w')
+    if not fp then
+        return false, "Unable to open " .. label .. " for writing: " .. tostring(path) .. " (" .. tostring(open_error) .. ")"
+    end
+    local ok_write_call, write_ret, write_err = pcall(function()
+        return fp:write(content)
+    end)
+    local ok_close_call, ok_close, close_error = pcall(function()
+        return fp:close()
+    end)
+    if not ok_write_call then
+        return false, "Unable to write " .. label .. ": " .. tostring(write_ret)
+    end
+    if write_ret == false or write_err ~= nil then
+        return false, "Unable to write " .. label .. ": " .. tostring(write_err or write_ret)
+    end
+    if not ok_close_call then
+        return false, "Unable to close " .. label .. ": " .. tostring(ok_close)
+    end
+    if ok_close == false or close_error ~= nil then
+        return false, "Unable to close " .. label .. ": " .. tostring(close_error or ok_close)
+    end
+    return true, nil
+end
+
+local last_rename_warn = nil
+
 function write_state()
     local _debriefing_file_location = debriefing_file_location
     if not debriefing_file_location or debriefing_file_location == "" then
@@ -148,47 +180,36 @@ function write_state()
     -- Write to a temp file and rename so readers never observe truncated JSON.
     if os and os.rename then
         local tmp_path = _debriefing_file_location .. ".tmp"
-        local fp, open_error = io.open(tmp_path, 'w')
-        if not fp then
-            error("Unable to open temp state file for writing: "..tostring(tmp_path).." ("..tostring(open_error)..")")
-        end
-        local ok_write, write_error = pcall(function()
-            fp:write(encoded)
-        end)
-        local ok_close, close_error = fp:close()
-        if not ok_write then
+        local ok_tmp, tmp_err = write_file_contents(tmp_path, encoded, "temp state file")
+        if not ok_tmp then
             pcall(os.remove, tmp_path)
-            error(write_error)
-        end
-        if not ok_close then
-            pcall(os.remove, tmp_path)
-            error("Unable to close temp state file: "..tostring(close_error))
+            error(tmp_err)
         end
 
         local ok_ren, ren_err = os.rename(tmp_path, _debriefing_file_location)
         if not ok_ren then
-            -- On Windows (Lua 5.1 MSVCRT), rename fails if the destination exists;
-            -- removing first leaves a brief absent window handled by PollDebriefingFileThread.
+            -- On Windows (Lua 5.1 MSVCRT / DCS ED_luaopen_os), rename fails if the
+            -- destination exists; remove first and retry.
             pcall(os.remove, _debriefing_file_location)
             ok_ren, ren_err = os.rename(tmp_path, _debriefing_file_location)
             if not ok_ren then
                 pcall(os.remove, tmp_path)
-                error("Unable to rename temp state file into place: "..tostring(ren_err))
+                local warn_str = tostring(ren_err)
+                if warn_str ~= last_rename_warn then
+                    logger:warn("Atomic state.json rename failed (" .. warn_str .. "); falling back to direct write")
+                    last_rename_warn = warn_str
+                end
             end
         end
-        return
+        if ok_ren then
+            last_rename_warn = nil
+            return
+        end
     end
 
-    local fp, open_error = io.open(_debriefing_file_location, 'w')
-    if not fp then
-        error("Unable to open state file for writing: "..tostring(_debriefing_file_location).." ("..tostring(open_error)..")")
-    end
-    local ok_write, write_error = pcall(function()
-        fp:write(encoded)
-    end)
-    fp:close()
-    if not ok_write then
-        error(write_error)
+    local ok_direct, direct_err = write_file_contents(_debriefing_file_location, encoded, "state file")
+    if not ok_direct then
+        error(direct_err)
     end
 end
 
@@ -267,6 +288,7 @@ end
 
 debriefing_file_location = discoverDebriefingFilePath()
 local error_message_shown = false
+local last_write_error = nil
 
 write_state_error_handling = function()
     local _debriefing_file_location = debriefing_file_location
@@ -277,10 +299,17 @@ write_state_error_handling = function()
 
     -- Only write if state has changed since last write
     if dirty_state then
-        if pcall(write_state) then
+        local ok, write_err = pcall(write_state)
+        if ok then
             dirty_state = false -- Reset dirty flag after successful write
             error_message_shown = false
+            last_write_error = nil
         else
+            local err_str = tostring(write_err)
+            if not error_message_shown or err_str ~= last_write_error then
+                logger:error("Unable to write DCS Retribution state to " .. tostring(_debriefing_file_location) .. ": " .. err_str)
+                last_write_error = err_str
+            end
             if not error_message_shown then
                 messageAll("Unable to write DCS Retribution state to ".._debriefing_file_location..
                         "\nYou can abort the mission in DCS Retribution.\n"..
@@ -386,8 +415,11 @@ local function onEvent(event)
     if event.id == world.event.S_EVENT_MISSION_END then
         mission_ended = true
         dirty_state = true
-        if pcall(write_state) then
+        local ok, write_err = pcall(write_state)
+        if ok then
             dirty_state = false
+        else
+            logger:error("Unable to write final DCS Retribution state on mission end: " .. tostring(write_err))
         end
     end
 
