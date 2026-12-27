@@ -649,6 +649,8 @@ class AtoModel(QAbstractListModel):
                                 and flight.squadron.destination is not None
                             ):
                                 sq = flight.squadron
+                                if _has_remaining_ferry(sq):
+                                    continue
                                 if sq in pure_ferry_sq_set:
                                     # Defer until the pure-FERRY phase so we
                                     # never partially delete a squadron's ferry

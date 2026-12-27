@@ -919,3 +919,47 @@ def test_cancel_package_with_non_cancelable_sibling_ferry_has_no_error() -> None
     assert getattr(ferry1, "aborted", False) is True
     assert sq.destination is dest
     assert errors == []
+
+
+@pytest.mark.parametrize("retained_kind", ["unselected", "airborne"])
+def test_mixed_plus_pure_ferry_with_retained_ferry_deletes_cancelable_mixed(
+    retained_kind: str,
+) -> None:
+    game, gm, home, dest, blue_ato, _red_ato = _make_world(home_parking=20)
+    sq = _FakeSquadron("Sq1", home, dest, blue_ato, owned=6)
+    game.blue_squadrons.append(sq)
+
+    mix1 = _FakePackage(dest)
+    mf1 = _FakeFlight(sq, FlightType.FERRY, mix1, cancelable=True)
+    aewc = _FakeFlight(sq, FlightType.AEWC, mix1, cancelable=True)
+    mix1.add_flight(mf1)
+    mix1.add_flight(aewc)
+
+    pure1 = _FakePackage(dest)
+    pure1.add_flight(_FakeFlight(sq, FlightType.FERRY, pure1, cancelable=True))
+
+    retained_pkg = _FakePackage(dest)
+    retained_ferry = _FakeFlight(
+        sq, FlightType.FERRY, retained_pkg, cancelable=(retained_kind == "unselected")
+    )
+    retained_pkg.add_flight(retained_ferry)
+
+    blue_ato.add_package(cast(Any, mix1))
+    blue_ato.add_package(cast(Any, pure1))
+    blue_ato.add_package(cast(Any, retained_pkg))
+
+    errors: list[str] = []
+    gm.ato_model.relocation_cancel_failed.connect(errors.append)
+
+    selected = [cast(Any, mix1), cast(Any, pure1)]
+    if retained_kind == "airborne":
+        selected.append(cast(Any, retained_pkg))
+    gm.ato_model.cancel_or_abort_packages(
+        selected, cancel_pending_relocations=(retained_kind == "airborne")
+    )
+
+    assert mix1 not in blue_ato.packages
+    assert pure1 not in blue_ato.packages
+    assert retained_pkg in blue_ato.packages
+    assert sq.destination is dest
+    assert errors == []
