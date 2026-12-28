@@ -1,4 +1,4 @@
-env.info("--- SKYNET VERSION: Luci1241-3.2.0-retribution | BUILD TIME: 27.12.2026 1946Z ---")
+env.info("--- SKYNET VERSION: Luci1241-3.2.1-retribution | BUILD TIME: 27.12.2026 2354Z ---")
 do
 --this file contains the required units per sam type
 samTypesDB = {	
@@ -1036,6 +1036,51 @@ samTypesDB['EWR Generic radar tower'] = {
 	['harm_detection_chance'] = 70
 }
 
+-- HighDigitSAMs / IDF Mods Israel Air Defense (Iron Dome, David's Sling, EL/M-2084 MMR)
+do
+	local elm2084SearchRadars = {
+		['ELM2084_MMR_AD_RT'] = { ['name'] = { ['NATO'] = 'ELM-2084 MMR' }, ['fallback_range'] = 475000 },
+		['ELM2084_MMR_AD_SC'] = { ['name'] = { ['NATO'] = 'ELM-2084 MMR' }, ['fallback_range'] = 650000 },
+		['ELM2084_MMR_WLR'] = { ['name'] = { ['NATO'] = 'ELM-2084 MMR' }, ['fallback_range'] = 160000 },
+	}
+
+	samTypesDB['Iron_Dome'] = {
+		['type'] = 'complex',
+		['searchRadar'] = elm2084SearchRadars,
+		['misc'] = {
+			['Iron_Dome_David_Sling_CP'] = { ['required'] = true },
+		},
+		['launchers'] = {
+			['IRON_DOME_LN'] = {},
+		},
+		['name'] = { ['NATO'] = 'Iron Dome' },
+		['harm_detection_chance'] = 90,
+		['can_engage_harm'] = true,
+		['arm_capacity'] = 4
+	}
+
+	samTypesDB['Davids_Sling'] = {
+		['type'] = 'complex',
+		['searchRadar'] = elm2084SearchRadars,
+		['misc'] = {
+			['Iron_Dome_David_Sling_CP'] = { ['required'] = true },
+		},
+		['launchers'] = {
+			['DAVID_SLING_LN'] = {},
+		},
+		['name'] = { ['NATO'] = "David's Sling" },
+		['harm_detection_chance'] = 95,
+		['can_engage_harm'] = true,
+		['arm_capacity'] = 2
+	}
+
+	samTypesDB['ELM2084_EWR'] = {
+		['type'] = 'ewr',
+		['searchRadar'] = elm2084SearchRadars,
+		['harm_detection_chance'] = 90
+	}
+end
+
 do
 -- this file contains the definitions for the CurrentHill Chinese Military Asset Pack: https://www.currenthill.com/china
 
@@ -1561,6 +1606,39 @@ samTypesDB['Buk-M3'] = {
 	['arm_capacity'] = 2
 }	
 
+samTypesDB['CH_9K35'] = {
+	['type'] = 'single',
+	['launchers'] = {
+		['CH_9K35'] = {
+		},
+	},
+	['name'] = {
+		['NATO'] = 'SA-13 Gopher',
+	},
+	['harm_detection_chance'] = 5,
+	['fire_on_march'] = true
+}
+
+samTypesDB['CH_ZSU234'] = {
+	['type'] = 'single',
+	['searchRadar'] = {
+		['CH_ZSU234'] = {
+			['fallback_range'] = 20000,
+		},
+	},
+	['launchers'] = {
+		['CH_ZSU234'] = {
+			['shell_range'] = 2500,
+		},
+	},
+	['name'] = {
+		['NATO'] = 'Shilka',
+	},
+	['harm_detection_chance'] = 10,
+	['fire_on_march'] = true,
+	['shells_per_engagement'] = 40
+}
+
 --[[
 
 --]]
@@ -1569,6 +1647,207 @@ end
 
 
 
+
+do
+-- this file contains the definitions for the CurrentHill Swedish Military Asset Pack: https://www.currenthill.com/sweden
+-- Supports both CH 1.5.0 CH_-prefixed GT.Name unit IDs and legacy unprefixed aliases.
+
+local unde23SearchRadars = {
+	['CH_UndE23'] = {
+		['name'] = {
+			['NATO'] = 'UndE 23',
+		},
+		['fallback_range'] = 300000,
+	},
+	['UndE23'] = {
+		['name'] = {
+			['NATO'] = 'UndE 23',
+		},
+		['fallback_range'] = 300000,
+	},
+}
+
+samTypesDB['LvS-103'] = {
+	['type'] = 'complex',
+	['searchRadar'] = {
+		['CH_LvS-103_PM103'] = {
+			['name'] = {
+				['NATO'] = 'PM 103',
+			},
+			['fallback_range'] = 200000,
+		},
+		['CH_LvS-103_PM103_HX'] = {
+			['name'] = {
+				['NATO'] = 'PM 103',
+			},
+			['fallback_range'] = 200000,
+		},
+		['LvS-103_PM103'] = {
+			['name'] = {
+				['NATO'] = 'PM 103',
+			},
+			['fallback_range'] = 200000,
+		},
+		['LvS-103_PM103_HX'] = {
+			['name'] = {
+				['NATO'] = 'PM 103',
+			},
+			['fallback_range'] = 200000,
+		},
+	},
+	['misc'] = {
+		['CH_LvS-103_StriE103'] = {
+			['required'] = true,
+		},
+		['CH_LvS-103_Elverk103'] = {
+			['required'] = true,
+		},
+		['LvS-103_StriE103'] = {
+			['required'] = true,
+		},
+		['LvS-103_Elverk103'] = {
+			['required'] = true,
+		},
+	},
+	['launchers'] = {
+		['CH_LvS-103_Lavett103_Rb103A'] = {},
+		['CH_LvS-103_Lavett103_Rb103B'] = {},
+		['CH_LvS-103_Lavett103_HX_Rb103A'] = {},
+		['CH_LvS-103_Lavett103_HX_Rb103B'] = {},
+		['LvS-103_Lavett103_Rb103A'] = {},
+		['LvS-103_Lavett103_Rb103B'] = {},
+		['LvS-103_Lavett103_HX_Rb103A'] = {},
+		['LvS-103_Lavett103_HX_Rb103B'] = {},
+	},
+	['name'] = {
+		['NATO'] = 'LvS-103 Patriot',
+	},
+	['harm_detection_chance'] = 95,
+	['can_engage_harm'] = true
+}
+
+samTypesDB['RBS-98_UndE23'] = {
+	['type'] = 'complex',
+	['searchRadar'] = unde23SearchRadars,
+	['launchers'] = {
+		['CH_RBS-98'] = {},
+		['RBS-98'] = {},
+	},
+	['name'] = {
+		['NATO'] = 'RBS 98',
+	},
+	['harm_detection_chance'] = 70,
+	['can_engage_harm'] = true,
+	['arm_capacity'] = 2
+}
+
+samTypesDB['RBS-90_UndE23'] = {
+	['type'] = 'complex',
+	['searchRadar'] = unde23SearchRadars,
+	['launchers'] = {
+		['CH_RBS-90'] = {},
+		['RBS-90'] = {},
+	},
+	['name'] = {
+		['NATO'] = 'RBS 90',
+	},
+	['harm_detection_chance'] = 50,
+	['can_engage_harm'] = true,
+	['arm_capacity'] = 2
+}
+
+samTypesDB['RBS-70_UndE23'] = {
+	['type'] = 'complex',
+	['searchRadar'] = unde23SearchRadars,
+	['launchers'] = {
+		['CH_RBS-70'] = {},
+		['RBS-70'] = {},
+	},
+	['name'] = {
+		['NATO'] = 'RBS 70',
+	},
+	['harm_detection_chance'] = 40,
+	['can_engage_harm'] = false
+}
+
+-- Standalone SHORAD fallbacks when RBS-98/90/70 deploy without UndE 23
+samTypesDB['CH_RBS-98'] = {
+	['type'] = 'single',
+	['launchers'] = {
+		['CH_RBS-98'] = {},
+		['RBS-98'] = {},
+	},
+	['name'] = {
+		['NATO'] = 'RBS 98',
+	},
+	['harm_detection_chance'] = 15,
+	['can_engage_harm'] = true,
+	['fire_on_march'] = true,
+	['arm_capacity'] = 2
+}
+
+samTypesDB['CH_RBS-90'] = {
+	['type'] = 'single',
+	['launchers'] = {
+		['CH_RBS-90'] = {},
+		['RBS-90'] = {},
+	},
+	['name'] = {
+		['NATO'] = 'RBS 90',
+	},
+	['harm_detection_chance'] = 15,
+	['can_engage_harm'] = true,
+	['arm_capacity'] = 2
+}
+
+samTypesDB['CH_RBS-70'] = {
+	['type'] = 'single',
+	['launchers'] = {
+		['CH_RBS-70'] = {},
+		['RBS-70'] = {},
+	},
+	['name'] = {
+		['NATO'] = 'RBS 70',
+	},
+	['harm_detection_chance'] = 5,
+	['can_engage_harm'] = false
+}
+
+samTypesDB['CH_UndE23'] = {
+	['type'] = 'ewr',
+	['searchRadar'] = unde23SearchRadars,
+	['harm_detection_chance'] = 70
+}
+
+samTypesDB['CH_LvKv9040'] = {
+	['type'] = 'single',
+	['searchRadar'] = {
+		['CH_LvKv9040'] = {
+			['fallback_range'] = 15000,
+		},
+		['LvKv9040'] = {
+			['fallback_range'] = 15000,
+		},
+	},
+	['launchers'] = {
+		['CH_LvKv9040'] = {
+			['shell_range'] = 4000,
+		},
+		['LvKv9040'] = {
+			['shell_range'] = 4000,
+		},
+	},
+	['name'] = {
+		['NATO'] = 'Lvkv 9040',
+	},
+	['harm_detection_chance'] = 20,
+	['can_engage_harm'] = true,
+	['fire_on_march'] = true,
+	['arm_capacity'] = 2,
+	['shells_per_engagement'] = 20
+}
+
+end
 
 do
 -- this file contains the definitions for the CurrentHill UK Military Asset Pack: https://www.currenthill.com/uk
@@ -1804,6 +2083,21 @@ samTypesDB['NASAMS_CH'] = {
 	['can_engage_harm'] = true,
 	['arm_capacity'] = 2
 }	
+
+-- Standalone SHORAD fallback for CH_NASAMS3_LN_AIM9X2 without CH_NASAMS3_SR (e.g. mixed C-RAM + AIM-9X2 PD groups)
+samTypesDB['NASAMS_CH_AIM9X2'] = {
+	['type'] = 'single',
+	['launchers'] = {
+		['CH_NASAMS3_LN_AIM9X2'] = {
+		},
+	},
+	['name'] = {
+		['NATO'] = 'NASAMS AIM-9X',
+	},
+	['harm_detection_chance'] = 15,
+	['can_engage_harm'] = true,
+	['arm_capacity'] = 2
+}
 
 samTypesDB['THAAD'] = {
 	['type'] = 'complex',
@@ -2222,6 +2516,12 @@ function SkynetIADS:create(name)
 	iads.ewRadarScanMistTaskID = nil
 	iads.coalition = nil
 	iads.contacts = {}
+	iads.contactsByName = {}
+	iads.contactsIndexByName = {}
+	iads.contactsIndexRef = iads.contacts
+	iads.contactsIndexedLen = 0
+	iads.contactsFirstRef = nil
+	iads.contactsLastRef = nil
 	iads.maxTargetAge = 32
 	iads.name = name
 	iads.harmDetection = SkynetIADSHARMDetection:create(iads)
@@ -2910,15 +3210,71 @@ function SkynetIADS.evaluateContacts(self)
 	end
 end
 
-function SkynetIADS:cleanAgedTargets()
-	local contactsToKeep = {}
-	for i = 1, #self.contacts do
-		local contact = self.contacts[i]
-		if contact:getAge() < self.maxTargetAge then
-			table.insert(contactsToKeep, contact)
+function SkynetIADS:rebuildContactsIndex()
+	if type(self.contacts) ~= "table" then
+		self.contacts = {}
+	end
+	local byName = {}
+	local indexByName = {}
+	for i, c in pairs(self.contacts) do
+		if type(i) == "number" and c and c.getName then
+			local cName = c:getName()
+			if cName ~= nil then
+				byName[cName] = c
+				indexByName[cName] = i
+			end
 		end
 	end
+	local len = #self.contacts
+	self.contactsByName = byName
+	self.contactsIndexByName = indexByName
+	self.contactsIndexRef = self.contacts
+	self.contactsIndexedLen = len
+	self.contactsFirstRef = len > 0 and self.contacts[1] or nil
+	self.contactsLastRef = len > 0 and self.contacts[len] or nil
+end
+
+function SkynetIADS:ensureContactsIndex()
+	if type(self.contacts) ~= "table" then
+		self.contacts = {}
+	end
+	local len = #self.contacts
+	local firstRef = len > 0 and self.contacts[1] or nil
+	local lastRef = len > 0 and self.contacts[len] or nil
+	if self.contactsByName == nil
+		or self.contactsIndexByName == nil
+		or self.contactsIndexRef ~= self.contacts
+		or self.contactsIndexedLen ~= len
+		or self.contactsFirstRef ~= firstRef
+		or self.contactsLastRef ~= lastRef then
+		self:rebuildContactsIndex()
+	end
+end
+
+function SkynetIADS:cleanAgedTargets()
+	local contactsToKeep = {}
+	local contactsByNameToKeep = {}
+	local contactsIndexByNameToKeep = {}
+	for i = 1, #self.contacts do
+		local contact = self.contacts[i]
+		if contact and contact:getAge() < self.maxTargetAge then
+			table.insert(contactsToKeep, contact)
+			local idx = #contactsToKeep
+			local contactName = contact.getName and contact:getName() or nil
+			if contactName ~= nil then
+				contactsByNameToKeep[contactName] = contact
+				contactsIndexByNameToKeep[contactName] = idx
+			end
+		end
+	end
+	local newLen = #contactsToKeep
 	self.contacts = contactsToKeep
+	self.contactsByName = contactsByNameToKeep
+	self.contactsIndexByName = contactsIndexByNameToKeep
+	self.contactsIndexRef = self.contacts
+	self.contactsIndexedLen = newLen
+	self.contactsFirstRef = newLen > 0 and self.contacts[1] or nil
+	self.contactsLastRef = newLen > 0 and self.contacts[newLen] or nil
 end
 
 --TODO unit test this method:
@@ -3040,23 +3396,45 @@ function SkynetIADS:buildRadarCoverageForEarlyWarningRadar(ewRadar)
 end
 
 function SkynetIADS:mergeContact(contact)
-	local existingContact = false
-	for i = 1, #self.contacts do
-		local iadsContact = self.contacts[i]
-		if iadsContact:getName() == contact:getName() then
-			iadsContact:refresh()
-			--these contacts are used in the logger we set a kown harm state of a contact coming from a SAM site. So the logger will show them als HARMs
-			contact:setHARMState(iadsContact:getHARMState())
-			local radars = contact:getAbstractRadarElementsDetected()
-			for j = 1, #radars do
-				local radar = radars[j]
-				iadsContact:addAbstractRadarElementDetected(radar)
+	self:ensureContactsIndex()
+	local contactName = contact and contact.getName and contact:getName() or nil
+	local iadsContact = nil
+	if contactName ~= nil then
+		local idx = self.contactsIndexByName[contactName]
+		local candidate = self.contactsByName[contactName]
+		if candidate ~= nil then
+			if idx ~= nil and self.contacts[idx] == candidate then
+				iadsContact = candidate
+			else
+				self:rebuildContactsIndex()
+				idx = self.contactsIndexByName[contactName]
+				candidate = self.contactsByName[contactName]
+				if candidate ~= nil and idx ~= nil and self.contacts[idx] == candidate then
+					iadsContact = candidate
+				end
 			end
-			existingContact = true
 		end
 	end
-	if existingContact == false then
-		table.insert(self.contacts, contact)
+	if iadsContact ~= nil then
+		iadsContact:refresh()
+		--these contacts are used in the logger we set a kown harm state of a contact coming from a SAM site. So the logger will show them als HARMs
+		contact:setHARMState(iadsContact:getHARMState())
+		local radars = contact:getAbstractRadarElementsDetected()
+		for j = 1, #radars do
+			local radar = radars[j]
+			iadsContact:addAbstractRadarElementDetected(radar)
+		end
+	else
+		local insertIdx = #self.contacts + 1
+		self.contacts[insertIdx] = contact
+		local newLen = #self.contacts
+		if contactName ~= nil then
+			self.contactsByName[contactName] = contact
+			self.contactsIndexByName[contactName] = insertIdx
+		end
+		self.contactsIndexedLen = newLen
+		self.contactsFirstRef = newLen > 0 and self.contacts[1] or nil
+		self.contactsLastRef = newLen > 0 and self.contacts[newLen] or nil
 	end
 end
 
@@ -4408,50 +4786,221 @@ function SkynetIADSAbstractRadarElement:setHARMDetectionChance(chance)
 	return self
 end
 
+local function createRadarComponent(unit, class, tableToAdd, unitPerformanceData)
+	local samElement = class:create(unit)
+	if type(unitPerformanceData) == "table" then
+		if unitPerformanceData['fallback_range'] and samElement.setFallbackRange then
+			samElement:setFallbackRange(unitPerformanceData['fallback_range'])
+		end
+		if unitPerformanceData['shell_range'] and samElement.setShellRange then
+			samElement:setShellRange(unitPerformanceData['shell_range'])
+		end
+	end
+	samElement:setupRangeData()
+	table.insert(tableToAdd, samElement)
+end
+
 function SkynetIADSAbstractRadarElement:setupElements()
-	local numUnits = #self:getUnitsToAnalyse()
+	local units = self:getUnitsToAnalyse()
+	local unitTypeNames = {}
+	for i = 1, #units do
+		unitTypeNames[i] = units[i]:getTypeName()
+	end
+
+	self.searchRadars = {}
+	self.trackingRadars = {}
+	self.launchers = {}
+
+	local candidates = {}
 	for typeName, dataType in pairs(SkynetIADS.database) do
-		local hasSearchRadar = false
-		local hasTrackingRadar = false
-		local hasLauncher = false
-		self.searchRadars = {}
-		self.trackingRadars = {}
-		self.launchers = {}
-		for entry, unitData in pairs(dataType) do
-			if entry == 'searchRadar' then
-				self:analyseAndAddUnit(SkynetIADSSAMSearchRadar, self.searchRadars, unitData)
-				hasSearchRadar = true
+		local searchData = type(dataType['searchRadar']) == 'table' and dataType['searchRadar'] or nil
+		local trackData = type(dataType['trackingRadar']) == 'table' and dataType['trackingRadar'] or nil
+		local launchData = type(dataType['launchers']) == 'table' and dataType['launchers'] or nil
+		local miscData = type(dataType['misc']) == 'table' and dataType['misc'] or nil
+
+		local hasSearchRadar = (searchData ~= nil)
+		local hasTrackingRadar = (trackData ~= nil)
+		local hasLauncher = (launchData ~= nil)
+
+		if hasLauncher then
+			local matchedSearch = {}
+			local matchedTrack = {}
+			local matchedLaunch = {}
+			local distinctSet = {}
+			local distinctCount = 0
+			local hasMiscMatch = false
+
+			for i = 1, #units do
+				local uType = unitTypeNames[i]
+				if searchData and searchData[uType] ~= nil then
+					table.insert(matchedSearch, { idx = i, perf = searchData[uType] })
+					if not distinctSet[i] then
+						distinctSet[i] = true
+						distinctCount = distinctCount + 1
+					end
+				end
+				if trackData and trackData[uType] ~= nil then
+					table.insert(matchedTrack, { idx = i, perf = trackData[uType] })
+					if not distinctSet[i] then
+						distinctSet[i] = true
+						distinctCount = distinctCount + 1
+					end
+				end
+				if launchData and launchData[uType] ~= nil then
+					table.insert(matchedLaunch, { idx = i, perf = launchData[uType] })
+					if not distinctSet[i] then
+						distinctSet[i] = true
+						distinctCount = distinctCount + 1
+					end
+				end
+				if miscData and miscData[uType] ~= nil then
+					hasMiscMatch = true
+				end
 			end
-			if entry == 'launchers' then
-				self:analyseAndAddUnit(SkynetIADSSAMLauncher, self.launchers, unitData)
-				hasLauncher = true
-			end
-			if entry == 'trackingRadar' then
-				self:analyseAndAddUnit(SkynetIADSSAMTrackingRadar, self.trackingRadars, unitData)
-				hasTrackingRadar = true
+
+			-- Completeness predicate: SR+TR+LN, SR+LN, TR+LN, or LN-only (EO/IR SHORADs)
+			if (hasLauncher and hasSearchRadar and hasTrackingRadar and #matchedLaunch > 0 and #matchedSearch > 0 and #matchedTrack > 0)
+				or (hasSearchRadar and hasLauncher and hasTrackingRadar == false and #matchedSearch > 0 and #matchedLaunch > 0)
+				or (hasTrackingRadar and hasLauncher and hasSearchRadar == false and #matchedTrack > 0 and #matchedLaunch > 0)
+				or (hasLauncher and hasSearchRadar == false and hasTrackingRadar == false and #matchedLaunch > 0) then
+				local roleMaskScore = (hasTrackingRadar and 4 or 0) + (hasSearchRadar and 2 or 0) + (hasLauncher and 1 or 0)
+				table.insert(candidates, {
+					typeName = typeName,
+					dataType = dataType,
+					matchedSearch = matchedSearch,
+					matchedTrack = matchedTrack,
+					matchedLaunch = matchedLaunch,
+					hasMiscMatch = hasMiscMatch,
+					distinctMatchedUnits = distinctCount,
+					roleMaskScore = roleMaskScore,
+					canEngageHarm = (dataType['can_engage_harm'] == true),
+					harmDetectionChance = dataType['harm_detection_chance'] or 0,
+				})
 			end
 		end
-		
-		--this check ensures a unit or group has all required elements for the specific sam or ew type (including launcher-only EO/IR SHORADs):
-		if (hasLauncher and hasSearchRadar and hasTrackingRadar and #self.launchers > 0 and #self.searchRadars > 0  and #self.trackingRadars > 0 ) 
-			or (hasSearchRadar and hasLauncher and hasTrackingRadar == false and #self.searchRadars > 0 and #self.launchers > 0)
-			or (hasTrackingRadar and hasLauncher and hasSearchRadar == false and #self.trackingRadars > 0 and #self.launchers > 0)
-			or (hasLauncher and hasSearchRadar == false and hasTrackingRadar == false and #self.launchers > 0) then
-			self:setHARMDetectionChance(dataType['harm_detection_chance'])
-			self.dataBaseSupportedTypesCanEngageHARM = dataType['can_engage_harm'] 
-			self.dataBaseSupportedTypesCanFireOnMarch = dataType['fire_on_march'] or false
-			self.armCapacityPerLauncher = dataType['arm_capacity'] or 1
-			if dataType['shells_per_engagement'] and dataType['shells_per_engagement'] > 0 then
-				self.shellsPerEngagement = dataType['shells_per_engagement']
+	end
+
+	if #candidates == 0 then
+		return
+	end
+
+	table.sort(candidates, function(a, b)
+		if a.hasMiscMatch ~= b.hasMiscMatch then
+			return a.hasMiscMatch
+		end
+		if a.distinctMatchedUnits ~= b.distinctMatchedUnits then
+			return a.distinctMatchedUnits > b.distinctMatchedUnits
+		end
+		if a.roleMaskScore ~= b.roleMaskScore then
+			return a.roleMaskScore > b.roleMaskScore
+		end
+		if a.canEngageHarm ~= b.canEngageHarm then
+			return a.canEngageHarm
+		end
+		if a.harmDetectionChance ~= b.harmDetectionChance then
+			return a.harmDetectionChance > b.harmDetectionChance
+		end
+		return a.typeName < b.typeName
+	end)
+
+	local claimedSearch = {}
+	local claimedTrack = {}
+	local claimedLaunch = {}
+
+	local acceptedCount = 0
+	local primaryNatoName = nil
+	local maxHarmDetectionChance = nil
+	local anyCanEngageHARM = false
+	local allFireOnMarch = true
+	local maxArmCapacity = 1
+	local maxShellsPerEngagement = nil
+
+	for c = 1, #candidates do
+		local cand = candidates[c]
+		local newSearch = {}
+		local newTrack = {}
+		local newLaunch = {}
+
+		for i = 1, #cand.matchedSearch do
+			local m = cand.matchedSearch[i]
+			if not claimedSearch[m.idx] then
+				table.insert(newSearch, m)
 			end
-			self:setCanEngageHARM(self.dataBaseSupportedTypesCanEngageHARM)
-			local natoName = dataType['name']['NATO']
-			self:buildNatoName(natoName)
-			if self.iads and self.iads.registerElementLaunchers then
-				self.iads:registerElementLaunchers(self)
+		end
+		for i = 1, #cand.matchedTrack do
+			local m = cand.matchedTrack[i]
+			if not claimedTrack[m.idx] then
+				table.insert(newTrack, m)
 			end
-			break
-		end	
+		end
+		for i = 1, #cand.matchedLaunch do
+			local m = cand.matchedLaunch[i]
+			if not claimedLaunch[m.idx] then
+				table.insert(newLaunch, m)
+			end
+		end
+
+		if (#newSearch + #newTrack + #newLaunch) > 0 then
+			acceptedCount = acceptedCount + 1
+			for i = 1, #newSearch do
+				local m = newSearch[i]
+				claimedSearch[m.idx] = true
+				createRadarComponent(units[m.idx], SkynetIADSSAMSearchRadar, self.searchRadars, m.perf)
+			end
+			for i = 1, #newTrack do
+				local m = newTrack[i]
+				claimedTrack[m.idx] = true
+				createRadarComponent(units[m.idx], SkynetIADSSAMTrackingRadar, self.trackingRadars, m.perf)
+			end
+			for i = 1, #newLaunch do
+				local m = newLaunch[i]
+				claimedLaunch[m.idx] = true
+				createRadarComponent(units[m.idx], SkynetIADSSAMLauncher, self.launchers, m.perf)
+			end
+
+			local dt = cand.dataType
+			if primaryNatoName == nil and dt['name'] and dt['name']['NATO'] then
+				primaryNatoName = dt['name']['NATO']
+			end
+			local harmChance = dt['harm_detection_chance']
+			if harmChance ~= nil and (maxHarmDetectionChance == nil or harmChance > maxHarmDetectionChance) then
+				maxHarmDetectionChance = harmChance
+			end
+			if dt['can_engage_harm'] == true then
+				anyCanEngageHARM = true
+			end
+			if dt['fire_on_march'] ~= true then
+				allFireOnMarch = false
+			end
+			local armCap = dt['arm_capacity'] or 1
+			if armCap > maxArmCapacity then
+				maxArmCapacity = armCap
+			end
+			local shells = dt['shells_per_engagement']
+			if shells and shells > 0 and (maxShellsPerEngagement == nil or shells > maxShellsPerEngagement) then
+				maxShellsPerEngagement = shells
+			end
+		end
+	end
+
+	if acceptedCount > 0 then
+		if maxHarmDetectionChance ~= nil then
+			self:setHARMDetectionChance(maxHarmDetectionChance)
+		end
+		self.dataBaseSupportedTypesCanEngageHARM = anyCanEngageHARM
+		self.dataBaseSupportedTypesCanFireOnMarch = allFireOnMarch
+		self.armCapacityPerLauncher = maxArmCapacity
+		if maxShellsPerEngagement ~= nil then
+			self.shellsPerEngagement = maxShellsPerEngagement
+		end
+		self:setCanEngageHARM(self.dataBaseSupportedTypesCanEngageHARM)
+		if primaryNatoName ~= nil then
+			self:buildNatoName(primaryNatoName)
+		end
+		if (#self.launchers > 0 or #self.searchRadars > 0 or #self.trackingRadars > 0)
+			and self.iads and self.iads.registerElementLaunchers then
+			self.iads:registerElementLaunchers(self)
+		end
 	end
 end
 
@@ -5732,20 +6281,47 @@ end
 function SkynetIADSEWRadar:setupElements()
 	local unit = self:getDCSRepresentation()
 	local unitType = unit:getTypeName()
+	self.searchRadars = {}
+
+	local bestTypeName = nil
+	local bestDataType = nil
+	local bestUnitData = nil
+	local bestIsEwr = false
+	local bestHarmChance = -1
+
 	for typeName, dataType in pairs(SkynetIADS.database) do
-		for entry, unitData in pairs(dataType) do
-			if entry == 'searchRadar' then
-				--buildSingleUnit checks to make sure the EW radar is defined in the Skynet database. If it is not, self.searchRadars will be 0 so no ew radar will be added
-				self:buildSingleUnit(unit, SkynetIADSSAMSearchRadar, self.searchRadars, unitData)
-				if #self.searchRadars > 0 then
-					local harmDetection = dataType['harm_detection_chance']
-					self:setHARMDetectionChance(harmDetection)
-					if unitData[unitType]['name'] then
-						local natoName = unitData[unitType]['name']['NATO']
-						self:buildNatoName(natoName)
-					end
-					return
-				end
+		local unitData = type(dataType['searchRadar']) == 'table' and dataType['searchRadar'] or nil
+		if unitData and unitData[unitType] ~= nil then
+			local isEwr = (dataType['type'] == 'ewr')
+			local harmChance = dataType['harm_detection_chance'] or 0
+			local better = false
+			if bestTypeName == nil then
+				better = true
+			elseif isEwr ~= bestIsEwr then
+				better = isEwr
+			elseif harmChance ~= bestHarmChance then
+				better = harmChance > bestHarmChance
+			elseif typeName < bestTypeName then
+				better = true
+			end
+			if better then
+				bestTypeName = typeName
+				bestDataType = dataType
+				bestUnitData = unitData
+				bestIsEwr = isEwr
+				bestHarmChance = harmChance
+			end
+		end
+	end
+
+	if bestDataType ~= nil then
+		self:buildSingleUnit(unit, SkynetIADSSAMSearchRadar, self.searchRadars, bestUnitData)
+		if #self.searchRadars > 0 then
+			local harmDetection = bestDataType['harm_detection_chance']
+			self:setHARMDetectionChance(harmDetection)
+			if type(bestUnitData[unitType]) == 'table' and bestUnitData[unitType]['name'] then
+				local natoName = bestUnitData[unitType]['name']['NATO']
+				self:buildNatoName(natoName)
 			end
 		end
 	end

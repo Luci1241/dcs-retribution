@@ -135,8 +135,8 @@
      chance is 1 - (1 - p)^n. Four decoys neutralise most sites; an S-300 needs
      eight or more. Decoy-only suppression is capped at 85% -- a swarm can
      saturate a site but never silence it completely on its own.
-     Tracking is aged out after 70 minutes, since the weapon object outlives
-     its useful endurance.
+     Tracking is aged out after 22.5 minutes (1350 s), and decoys older than
+     5 minutes that have left the 100 nm enemy SAM/EWR envelope are culled.
 
   9. MALD COUNTER-MEASURES
      EWGPS_ units also discriminate decoys. As a MALD closes, it crosses
@@ -267,8 +267,12 @@ EWJam.settings = {
                           "adm_160",  "adm-160",  "adm160", "mald" },
     -- The MALD's Life_Time is 100000 s: the object outlives its flight. To keep
     -- the tracking list from growing without bound it is dropped after this age
-    -- (not destroyed -- we just stop tracking). Real endurance is 66 minutes.
-    maldMaxTrackAge   = 4200,   -- s (70 min)
+    -- (not destroyed -- we just stop tracking), or once older than
+    -- maldEnvelopeGraceAge and beyond maldEnvelopeCullRadius of every live
+    -- enemy SAM/EWR unit.
+    maldMaxTrackAge        = 1350,   -- s (22.5 min)
+    maldEnvelopeCullRadius = 185200, -- m (100 nm)
+    maldEnvelopeGraceAge   = 300,    -- s (5 min)
 
     maldRadius        = 11112,  -- m (6 nm)
     maldChance        = 0.25,   -- base suppression chance (scaled by SAM difficulty)
@@ -535,6 +539,8 @@ EWJam.samDifficulty = {
     { match = "CH_MIM104_ANMPQ65",    multiplier = 0.40 },
     { match = "CH_MIM104_ANMPQ53",    multiplier = 0.45 },
     { match = "CH_MIM104",            multiplier = 0.40 },
+    { match = "ELM2084_MMR",          multiplier = 0.40 },
+    { match = "DAVID_SLING",          multiplier = 0.40 },
     { match = "SAMPT",                multiplier = 0.40 },
     { match = "S-300VM",              multiplier = 0.40 },
     { match = "S-300PMU2",            multiplier = 0.40 },
@@ -590,6 +596,7 @@ EWJam.samDifficulty = {
     -- Modern MERAD (0.50 - 0.80)
     { match = "CHAP_IRISTSLM",        multiplier = 0.50 },
     { match = "CH_SkySabre",          multiplier = 0.50 },
+    { match = "IRON_DOME",            multiplier = 0.50 },
     { match = "CH_NASAMS3",           multiplier = 0.55 },
     { match = "CH_BukM3",             multiplier = 0.55 },
     { match = "NASAMS",               multiplier = 0.60 },
@@ -606,6 +613,8 @@ EWJam.samDifficulty = {
     { match = "CH_Skynex",            multiplier = 0.70 },
     { match = "CH_Skyshield",         multiplier = 0.70 },
     { match = "CH_BoxerSkyranger",    multiplier = 0.70 },
+    { match = "CH_2S38_LG",           multiplier = 0.70 },
+    { match = "CH_2S38",              multiplier = 0.75 },
     { match = "CHAP_PantsirS1",       multiplier = 0.75 },
     { match = "Pantsir",              multiplier = 0.75 },
     { match = "SA-22",                multiplier = 0.75 },
@@ -617,19 +626,25 @@ EWJam.samDifficulty = {
     { match = "CH_LD3000",            multiplier = 0.75 },
     { match = "PGL_625",              multiplier = 0.75 },
     { match = "CH_FlaRakRad",         multiplier = 0.80 },
+    { match = "LvKv9040",             multiplier = 0.80 },
     { match = "Tor 9A331",            multiplier = 0.85 },
+    { match = "CHAP_PGZ09",           multiplier = 0.85 },
     { match = "CH_PGZ09",             multiplier = 0.85 },
     { match = "RBS-90",               multiplier = 0.85 },
     { match = "2S6 Tunguska",         multiplier = 0.90 },
     { match = "HQ-7",                 multiplier = 0.90 },
     { match = "CH_PGZ95",             multiplier = 0.90 },
+    { match = "CH_StormerHVM",        multiplier = 0.90 },
     { match = "Roland",               multiplier = 0.95 },
     { match = "Gepard",               multiplier = 0.95 },
     { match = "RBS-70",               multiplier = 0.95 },
+    { match = "CH_LAVAD",             multiplier = 0.95 },
+    { match = "CH_Wiesel2Ozelot",     multiplier = 0.95 },
     { match = "rapier",               multiplier = 1.05 },
     { match = "CH_ZSU234",            multiplier = 1.15 },
     { match = "ZSU-23-4",             multiplier = 1.15 },
     { match = "Vulcan",               multiplier = 1.20 },
+    { match = "CH_9K35",              multiplier = 1.20 },
 
     -- EWRs (0.55 - 1.15)
     { match = "Nebo-SVU",             multiplier = 0.55 },
@@ -654,6 +669,7 @@ EWJam.samDifficulty = {
     { match = "5p73",                 multiplier = 1.35 },
     { match = "HQ_2",                 multiplier = 1.35 },
     { match = "SNR_75V",              multiplier = 1.40 },
+    { match = "ERO_SA2_SNR75",        multiplier = 1.40 },
     { match = "S_75M_Volhov",         multiplier = 1.40 },
     { match = "SON_9",                multiplier = 1.40 },
     { match = "FuMG-401",             multiplier = 1.40 },
@@ -664,13 +680,14 @@ EWJam.samDifficultyDefault = 1.0
 -- SHORAD classification (selects which package-bonus ladder applies).
 -- Any detected threat not in this list counts as a "full SAM site".
 EWJam.shoradMatches = {
-    "Osa 9A33", "Strela-1 9P31", "Strela-10M3", "Tor 9A331", "TorM2",
+    "Osa 9A33", "Strela-1 9P31", "Strela-10M3", "CH_9K35", "Tor 9A331", "TorM2",
     "2S6 Tunguska", "Pantsir", "SA-22", "ZSU-23-4", "ZSU_23", "CH_ZSU234",
     "Gepard", "Roland", "Rapier", "Avenger", "Linebacker", "Chaparral", "HQ-7",
-    "HQ17A", "PGL_625", "CH_PGZ09", "CH_PGZ95", "CH_LD3000",
+    "HQ17A", "PGL_625", "CHAP_PGZ09", "CH_PGZ09", "CH_PGZ95", "CH_LD3000",
     "CH_Centurion_C_RAM", "HEMTT_C-RAM", "CH_BoxerSkyranger", "CH_FlaRakRad",
-    "CH_Skynex", "CH_Skyshield", "Vulcan", "SON_9", "RBS-70", "RBS-90", "RBS-98",
-    "CH_Type022", "IranFAC", "MOLNIYA",
+    "CH_Skynex", "CH_Skyshield", "CH_LAVAD", "LAV-AD", "CH_Wiesel2Ozelot",
+    "CH_2S38", "CH_StormerHVM", "LvKv9040", "Vulcan", "SON_9",
+    "RBS-70", "RBS-90", "RBS-98", "CH_Type022", "IranFAC", "MOLNIYA",
 }
 
 -- Unarmed support units (command post, generator, truck...) are not threats
@@ -1269,7 +1286,7 @@ end
 -- (not HARM-specific: Maverick / JSOW / Kh-series / guided rockets and bombs)
 -- Surface-to-air missiles are excluded up front.
 local function isMaldWeapon(weapon)
-    if not S.maldEnabled then return false end
+    if not weapon then return false end
     local names = {}
     local okt, tn = pcall(function() return weapon:getTypeName() end)
     if okt and tn then names[#names + 1] = tn end
@@ -1429,7 +1446,7 @@ function jamEventHandler:onEvent(event)
     -- (Re-rolling every tick would make it jitter; a single fixed bias behaves
     --  like real INS drift.) Its magnitude is scaled by jamming power in the
     --  terminal phase.
-    if S.gpsJamEnabled and desc and desc.guidance == GUID_INS then
+    if S.gpsJamEnabled and desc and desc.guidance == GUID_INS and not isMaldWeapon(w) then
         local warhead = S.gpsDefaultWarhead
         if desc.warhead and desc.warhead.explosiveMass and desc.warhead.explosiveMass > 0 then
             warhead = desc.warhead.explosiveMass
@@ -1454,7 +1471,7 @@ function jamEventHandler:onEvent(event)
     end
 
     -- 1c) MALD: track as a roving mini jammer
-    if isMaldWeapon(w) then
+    if S.maldEnabled and isMaldWeapon(w) then
         EWJam.trackedMalds[#EWJam.trackedMalds + 1] = {
             weapon = w, shooterCoalition = shooterCoalition,
             born = timer.getTime(),
@@ -1474,8 +1491,31 @@ end
 world.addEventHandler(jamEventHandler)
 EWJam.eventHandler = jamEventHandler
 
+local function callGetPoint(obj) return obj:getPoint() end
+local function callGetLife(obj)  return obj:getLife()  end
+
+local function safeGetPoint(obj)
+    if not obj then return nil end
+    local ok, pt = pcall(callGetPoint, obj)
+    if ok and pt and pt.x and pt.y and pt.z then return pt end
+    return nil
+end
+
+local function safeGetLife(obj)
+    if not obj then return 0 end
+    local ok, life = pcall(callGetLife, obj)
+    if ok and type(life) == "number" then return life end
+    return 0
+end
+
+local lastMaldEnvelopeCheck = -99999
+
 -- Drop dead munitions from the lists (runs with or without a jammer -> no leak)
-local function pruneTrackedLists()
+-- checkEnvelope defaults to true so direct calls perform full culling; fastLoop
+-- throttles envelope checks to S.checkInterval (5 s) to keep E-core API cost low.
+local function pruneTrackedLists(checkEnvelope)
+    if checkEnvelope == nil then checkEnvelope = true end
+
     local m = {}
     for _, e in ipairs(EWJam.trackedMissiles) do
         if alive(e.weapon) then m[#m + 1] = e end
@@ -1497,9 +1537,54 @@ local function pruneTrackedLists()
     local md = {}
     local nowT = timer.getTime()
     local maxAge = S.maldMaxTrackAge or 0
+    local cullRad = S.maldEnvelopeCullRadius or 0
+    local cullRadSq = cullRad * cullRad
+    local graceAge = (S.maldEnvelopeGraceAge ~= nil) and S.maldEnvelopeGraceAge or 300
+    local samPointsBySide = nil
     for _, e in ipairs(EWJam.trackedMalds) do
-        local tooOld = (maxAge > 0) and e.born and ((nowT - e.born) > maxAge)
-        if alive(e.weapon) and not tooOld then md[#md + 1] = e end
+        if e and alive(e.weapon) then
+            local age = (e.born ~= nil) and (nowT - e.born) or nil
+            local tooOld = (maxAge > 0) and age and (age > maxAge)
+            local outOfEnvelope = false
+            if checkEnvelope and not tooOld and cullRad > 0 and age and (age > graceAge) and e.shooterCoalition ~= nil then
+                local enemySide = enemyOf(e.shooterCoalition)
+                if enemySide ~= nil then
+                    if not samPointsBySide then samPointsBySide = {} end
+                    local pts = samPointsBySide[enemySide]
+                    if pts == nil then
+                        pts = {}
+                        local samList = EWJam.samCache[enemySide]
+                        if samList and #samList > 0 then
+                            for _, sd in ipairs(samList) do
+                                if sd and alive(sd.unit) and safeGetLife(sd.unit) > 0 then
+                                    local sp = safeGetPoint(sd.unit)
+                                    if sp then pts[#pts + 1] = sp end
+                                end
+                            end
+                        end
+                        samPointsBySide[enemySide] = pts
+                    end
+                    if #pts > 0 then
+                        local wp = safeGetPoint(e.weapon)
+                        if wp then
+                            local inEnvelope = false
+                            for _, sp in ipairs(pts) do
+                                if dist3DSq(wp, sp) <= cullRadSq then
+                                    inEnvelope = true
+                                    break
+                                end
+                            end
+                            if not inEnvelope then
+                                outOfEnvelope = true
+                            end
+                        end
+                    end
+                end
+            end
+            if not tooOld and not outOfEnvelope then
+                md[#md + 1] = e
+            end
+        end
     end
     EWJam.trackedMalds = md
 end
@@ -2293,6 +2378,8 @@ EWJam.isSkynetDarkGroup = isSkynetDarkGroup
 EWJam.suppressedGroups = suppressedGroups
 EWJam.isOffensiveMunition = isOffensiveMunition
 EWJam.isForcedOffensiveMunition = isForcedOffensiveMunition
+EWJam.isMaldWeapon = isMaldWeapon
+EWJam.pruneTrackedLists = pruneTrackedLists
 EWJam.eventHandler = jamEventHandler
 
 -- ============ LOOPS (never stop, even on error) ============
@@ -2304,8 +2391,12 @@ end
 
 local function fastLoop(_, t)
     local ok, err = pcall(function()
-        ensureJammerCache(t)
-        pruneTrackedLists()
+        local nowT = t or timer.getTime()
+        ensureJammerCache(nowT)
+        local envelopeInterval = S.checkInterval or 5
+        local doEnvelope = (nowT - lastMaldEnvelopeCheck) >= envelopeInterval
+        if doEnvelope then lastMaldEnvelopeCheck = nowT end
+        pruneTrackedLists(doEnvelope)
         runMaldCounterTick()
         runGpsJamTick()
         runPointDefenseTick()
