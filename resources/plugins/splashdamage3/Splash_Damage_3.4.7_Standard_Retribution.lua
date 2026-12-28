@@ -995,8 +995,8 @@ explTable = {
     ["JAS_SPEAREW_MISSILE"] = { explosive = 0, Skip_larger_explosions = true, Skip_damage_model = true },
     ["jas39_kepd350_arm"] = { explosive = 480 },
     ["jas39_stormshadow_arm"] = { explosive = 450 },
-    ["jas_dws39_arm"] = { explosive = 120 },
-    ["jas_dws39_tv"] = { explosive = 120 },
+    ["jas_dws39_arm"] = { explosive = 0, cluster = true, submunition_count = 48, submunition_explosive = 1, submunition_name = "MJ2", Skip_larger_explosions = true, Skip_damage_model = true },
+    ["jas_dws39_tv"] = { explosive = 0, cluster = true, submunition_count = 48, submunition_explosive = 1, submunition_name = "MJ2", Skip_larger_explosions = true, Skip_damage_model = true },
     ["JAS39_RBS15_MK4"] = { explosive = 200 },
     ["jas39_rbs15_wvr"] = { explosive = 300 },
     ["RBS-15 Mk4 AShM"] = { explosive = 200 },
@@ -4021,7 +4021,7 @@ local antiRadiationMissiles = {
     ["POBIT_F16V_SIAW"] = true, ["POBIT_F16V_AGM88E"] = true, ["POBIT_F16V_AGM88F"] = true,
     ["B21_AGM88G_AARGMER"] = true, ["mar1"] = true, ["mar1_wvr"] = true,
     ["SPEAR-3 Anti-Radiation Missile"] = true, ["JAS_SPEAR3_MISSILE"] = true,
-    ["jas_dws39_arm"] = true, ["jas39_kepd350_arm"] = true, ["jas39_stormshadow_arm"] = true,
+    ["jas39_kepd350_arm"] = true, ["jas39_stormshadow_arm"] = true,
 }
 
 function track_wpns()

@@ -328,8 +328,8 @@ def test_wp2a_expltable_entries_present_and_calibrated() -> None:
         "JAS_SPEAREW_MISSILE": 0,
         "jas39_kepd350_arm": 480,
         "jas39_stormshadow_arm": 450,
-        "jas_dws39_arm": 120,
-        "jas_dws39_tv": 120,
+        "jas_dws39_arm": 0,
+        "jas_dws39_tv": 0,
         "JAS39_RBS15_MK4": 200,
         "jas39_rbs15_wvr": 300,
         "RBS-15 Mk4 AShM": 200,
@@ -359,6 +359,15 @@ def test_wp2a_expltable_entries_present_and_calibrated() -> None:
     for decoy_key in ("SPEAR-EW Decoy", "JAS_SPEAREW_MISSILE"):
         assert expl[decoy_key]["Skip_larger_explosions"] is True, decoy_key
         assert expl[decoy_key]["Skip_damage_model"] is True, decoy_key
+    for dws_key in ("jas_dws39_arm", "jas_dws39_tv"):
+        entry = expl[dws_key]
+        assert entry["cluster"] is True, dws_key
+        assert entry["submunition_count"] == 48, dws_key
+        assert entry["submunition_explosive"] == pytest.approx(1.0), dws_key
+        assert entry["submunition_name"] == "MJ2", dws_key
+        assert entry["Skip_larger_explosions"] is True, dws_key
+        assert entry["Skip_damage_model"] is True, dws_key
+        assert entry["groundordnance"] is None, dws_key
     for broken_ui_key in (
         "Brimstone Laser Guided Missile x3",
         "MAR-1 High Speed Anti-Radiation Missile",
@@ -531,6 +540,50 @@ def test_cluster_artillery_skipped_when_cluster_disabled_and_tracked_when_enable
     """)
     assert tracked[3104] is None
     assert len(list(lua.globals()._explosions.values())) == 0
+
+    # JAS39 DWS-39 cluster dispensers: skipped cleanly under cluster_enabled=false (zero phantom 120 kg blast),
+    # and schedule MJ2 (48 submunitions) cluster scans under cluster_enabled=true
+    lua.execute("""
+        splash_damage_options.cluster_enabled = false
+        _explosions = {}
+        _dws_off_arm = _make_weapon(3201, "jas_dws39_arm", Weapon.Category.MISSILE, 6)
+        _dws_off_tv = _make_weapon(3202, "jas_dws39_tv", Weapon.Category.MISSILE, 6)
+        _fire(_dws_off_arm, "JAS39Gripen_AG", "Gripen1")
+        _fire(_dws_off_tv, "JAS39Gripen_AG", "Gripen1")
+    """)
+    assert tracked[3201] is None
+    assert tracked[3202] is None
+    assert len(list(lua.globals()._explosions.values())) == 0
+
+    lua.execute("""
+        splash_damage_options.cluster_enabled = true
+        _explosions = {}
+        _scheduled_before_dws = #_scheduled
+        _dws_on_arm = _make_weapon(3203, "jas_dws39_arm", Weapon.Category.MISSILE, 6)
+        _dws_on_tv = _make_weapon(3204, "jas_dws39_tv", Weapon.Category.MISSILE, 6)
+        _fire(_dws_on_arm, "JAS39Gripen_AG", "Gripen1")
+        _fire(_dws_on_tv, "JAS39Gripen_AG", "Gripen1")
+    """)
+    assert tracked[3203] is not None
+    assert tracked[3204] is not None
+    lua.execute("""
+        _dws_on_arm._kill()
+        _dws_on_tv._kill()
+        track_wpns()
+        splash_damage_options.cluster_enabled = false
+    """)
+    assert len(list(lua.globals()._explosions.values())) == 0
+    dws_sched = {
+        s["arg"][3]: (s["arg"][4], s["arg"][5])
+        for s in list(lua.globals()._scheduled.values())[
+            lua.globals()._scheduled_before_dws :
+        ]
+        if s["arg"] is not None and s["arg"][3] in ("jas_dws39_arm", "jas_dws39_tv")
+    }
+    assert dws_sched == {
+        "jas_dws39_arm": ("MJ2", 48),
+        "jas_dws39_tv": ("MJ2", 48),
+    }
     assert list(lua.globals()._env_errors.values()) == []
 
 
@@ -623,7 +676,7 @@ def test_ch_usa_shells_jas39_bombs_and_onwpnevent_boundary_inputs() -> None:
         ("mar1_wvr", True),
         ("SPEAR-3 Anti-Radiation Missile", True),
         ("JAS_SPEAR3_MISSILE", True),
-        ("jas_dws39_arm", True),
+        ("jas_dws39_arm", False),
         ("jas39_kepd350_arm", True),
         ("jas39_stormshadow_arm", True),
         ("GBU32_JDAM", False),
