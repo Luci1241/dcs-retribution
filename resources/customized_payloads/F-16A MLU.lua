@@ -169,7 +169,7 @@ local unitPayloads = {
 					["num"] = 2,
 				},
 				[3] = {
-					["CLSID"] = "{B06DD79A-F21E-4EB9-BD9D-AB3844618C93}",
+					["CLSID"] = "{9BCC2A2B-5708-4860-B1F1-053A18442067}",
 					["num"] = 3,
 				},
 				[4] = {
@@ -185,7 +185,7 @@ local unitPayloads = {
 					["num"] = 7,
 				},
 				[7] = {
-					["CLSID"] = "{B06DD79A-F21E-4EB9-BD9D-AB3844618C93}",
+					["CLSID"] = "{9BCC2A2B-5708-4860-B1F1-053A18442067}",
 					["num"] = 8,
 				},
 				[8] = {
@@ -320,7 +320,7 @@ local unitPayloads = {
 					["num"] = 3,
 				},
 				[4] = {
-					["CLSID"] = "{B06DD79A-F21E-4EB9-BD9D-AB3844618C93}",
+					["CLSID"] = "{444BA8AE-82A7-4345-842E-76154EFCCA46}",
 					["num"] = 4,
 				},
 				[5] = {
@@ -328,7 +328,7 @@ local unitPayloads = {
 					["num"] = 6,
 				},
 				[6] = {
-					["CLSID"] = "{B06DD79A-F21E-4EB9-BD9D-AB3844618C93}",
+					["CLSID"] = "{444BA8AE-82A7-4345-842E-76154EFCCA46}",
 					["num"] = 7,
 				},
 				[7] = {

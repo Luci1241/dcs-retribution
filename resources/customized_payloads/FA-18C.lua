@@ -288,7 +288,7 @@ local unitPayloads = {
 					["num"] = 4,
 				},
 				[5] = {
-					["CLSID"] = "{EFEC8200-B922-11d7-9897-000476191836}",
+					["CLSID"] = "{EFEC8201-B922-11d7-9897-000476191836}",
 					["num"] = 5,
 				},
 				[6] = {
@@ -333,7 +333,7 @@ local unitPayloads = {
 					["num"] = 4,
 				},
 				[5] = {
-					["CLSID"] = "{EFEC8200-B922-11d7-9897-000476191836}",
+					["CLSID"] = "{EFEC8201-B922-11d7-9897-000476191836}",
 					["num"] = 5,
 				},
 				[6] = {
@@ -362,7 +362,7 @@ local unitPayloads = {
 			["name"] = "Retribution OCA/Runway",
 			["pylons"] = {
 				[1] = {
-					["CLSID"] = "{40EF17B7-F508-45de-8566-6FFECC0C1AB8}",
+					["CLSID"] = "{6CEB49FC-DED8-4DED-B053-E1F033FF72D3}",
 					["num"] = 1,
 				},
 				[2] = {
@@ -374,7 +374,7 @@ local unitPayloads = {
 					["num"] = 3,
 				},
 				[4] = {
-					["CLSID"] = "{6C0D552F-570B-42ff-9F6D-F10D9C1D4E1C}",
+					["CLSID"] = "{40EF17B7-F508-45de-8566-6FFECC0C1AB8}",
 					["num"] = 4,
 				},
 				[5] = {
@@ -394,7 +394,7 @@ local unitPayloads = {
 					["num"] = 8,
 				},
 				[9] = {
-					["CLSID"] = "{40EF17B7-F508-45de-8566-6FFECC0C1AB8}",
+					["CLSID"] = "{6CEB49FC-DED8-4DED-B053-E1F033FF72D3}",
 					["num"] = 9,
 				},
 			},

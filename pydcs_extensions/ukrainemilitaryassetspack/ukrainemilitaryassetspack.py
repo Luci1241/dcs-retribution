@@ -48,6 +48,11 @@ class WeaponsUKR:
         "name": "JDAM-ER - 450 kg GPS Guided Mk-83 GP bomb",
         "weight": 934,
     }
+    CH_AASM_250_PGM = {
+        "clsid": "{CH_AASM250}",
+        "name": "[CH] AASM 250 PGM",
+        "weight": 340,
+    }
 
 
 inject_weapons(WeaponsUKR)
@@ -174,6 +179,7 @@ class CH_Su_24MU(PlaneType):
             1,
             Weapons.Kh_25ML__AS_10_Karen____300kg__ASM__Semi_Act_Laser_,
         )
+        CH_AASM_250_PGM = (1, WeaponsUKR.CH_AASM_250_PGM)
 
     class Pylon2:
         MBD3_U6_68___6_x_OFAB_100_120___100_kg_GP_Bomb_LD = (
@@ -218,6 +224,7 @@ class CH_Su_24MU(PlaneType):
         Fuel_tank_3000L = (2, Weapons.Fuel_tank_3000L)
         CH_Storm_Shadow_ALCM = (2, Weapons.CH_Storm_Shadow_ALCM)
         CH_Taurus_KEPD_350_ALCM = (2, Weapons.CH_Taurus_KEPD_350_ALCM)
+        CH_AASM_250_PGM = (2, WeaponsUKR.CH_AASM_250_PGM)
 
     class Pylon3:
         MBD3_U6_68___6_x_OFAB_100_120___100_kg_GP_Bomb_LD = (
@@ -239,6 +246,7 @@ class CH_Su_24MU(PlaneType):
             3,
             Weapons.APU_68___S_24B___240mm_UnGd_Rkt__235kg__HE_Frag___Low_Smk_,
         )
+        CH_AASM_250_PGM = (3, WeaponsUKR.CH_AASM_250_PGM)
 
     class Pylon4:
         MBD3_U6_68___6_x_OFAB_100_120___100_kg_GP_Bomb_LD = (
@@ -250,6 +258,7 @@ class CH_Su_24MU(PlaneType):
             4,
             Weapons.KAB_1500L___1500kg_Laser_Guided_Bomb,
         )
+        CH_AASM_250_PGM = (4, WeaponsUKR.CH_AASM_250_PGM)
 
     class Pylon5:
         Fuel_tank_2000L = (5, Weapons.Fuel_tank_2000L)
@@ -276,6 +285,7 @@ class CH_Su_24MU(PlaneType):
             6,
             Weapons.APU_68___S_24B___240mm_UnGd_Rkt__235kg__HE_Frag___Low_Smk_,
         )
+        CH_AASM_250_PGM = (6, WeaponsUKR.CH_AASM_250_PGM)
 
     class Pylon7:
         MBD3_U6_68___6_x_OFAB_100_120___100_kg_GP_Bomb_LD = (
@@ -320,6 +330,7 @@ class CH_Su_24MU(PlaneType):
         Fuel_tank_3000L = (7, Weapons.Fuel_tank_3000L)
         CH_Storm_Shadow_ALCM = (7, Weapons.CH_Storm_Shadow_ALCM)
         CH_Taurus_KEPD_350_ALCM = (7, Weapons.CH_Taurus_KEPD_350_ALCM)
+        CH_AASM_250_PGM = (7, WeaponsUKR.CH_AASM_250_PGM)
 
     class Pylon8:
         R_60M__AA_8_Aphid_B____IR_AAM = (8, Weapons.R_60M__AA_8_Aphid_B____IR_AAM)
@@ -353,6 +364,7 @@ class CH_Su_24MU(PlaneType):
             8,
             Weapons.Kh_25ML__AS_10_Karen____300kg__ASM__Semi_Act_Laser_,
         )
+        CH_AASM_250_PGM = (8, WeaponsUKR.CH_AASM_250_PGM)
 
     pylons: Set[int] = {1, 2, 3, 4, 5, 6, 7, 8}
 
@@ -483,6 +495,7 @@ class CH_MiG_29MU2(PlaneType):
             2,
             Weapons.LAU_10___4_x_UnGd_Rkts__127_mm_Zuni_Mk__24_Mod__1_HE,
         )
+        CH_AASM_250_PGM = (2, WeaponsUKR.CH_AASM_250_PGM)
         # ERRR <CLEAN>
 
     class Pylon3:
@@ -558,6 +571,7 @@ class CH_MiG_29MU2(PlaneType):
             3,
             Weapons.ADM_160B_MALD_x_3___Miniature_Air_Launched_Decoy,
         )
+        CH_AASM_250_PGM = (3, WeaponsUKR.CH_AASM_250_PGM)
         # ERRR <CLEAN>
 
     class Pylon4:
@@ -636,6 +650,7 @@ class CH_MiG_29MU2(PlaneType):
             5,
             Weapons.ADM_160B_MALD_x_3___Miniature_Air_Launched_Decoy,
         )
+        CH_AASM_250_PGM = (5, WeaponsUKR.CH_AASM_250_PGM)
         # ERRR <CLEAN>
 
     class Pylon6:
@@ -710,6 +725,7 @@ class CH_MiG_29MU2(PlaneType):
             6,
             Weapons.LAU_10___4_x_UnGd_Rkts__127_mm_Zuni_Mk__24_Mod__1_HE,
         )
+        CH_AASM_250_PGM = (6, WeaponsUKR.CH_AASM_250_PGM)
         # ERRR <CLEAN>
 
     class Pylon7:
@@ -848,6 +864,7 @@ class CH_Su_27P1M(PlaneType):
             3,
             Weapons.JDAM_ER___450_kg_GPS_Guided_Mk_83_GP_bomb,
         )
+        CH_AASM_250_PGM = (3, WeaponsUKR.CH_AASM_250_PGM)
         # ERRR <CLEAN>
 
     class Pylon4:
@@ -881,6 +898,7 @@ class CH_Su_27P1M(PlaneType):
             4,
             Weapons.JDAM_ER___450_kg_GPS_Guided_Mk_83_GP_bomb,
         )
+        CH_AASM_250_PGM = (4, WeaponsUKR.CH_AASM_250_PGM)
         # ERRR <CLEAN>
 
     class Pylon5:
@@ -910,6 +928,7 @@ class CH_Su_27P1M(PlaneType):
             5,
             Weapons.JDAM_ER___450_kg_GPS_Guided_Mk_83_GP_bomb,
         )
+        CH_AASM_250_PGM = (5, WeaponsUKR.CH_AASM_250_PGM)
         # ERRR <CLEAN>
 
     class Pylon6:
@@ -939,6 +958,7 @@ class CH_Su_27P1M(PlaneType):
             6,
             Weapons.JDAM_ER___450_kg_GPS_Guided_Mk_83_GP_bomb,
         )
+        CH_AASM_250_PGM = (6, WeaponsUKR.CH_AASM_250_PGM)
         # ERRR <CLEAN>
 
     class Pylon7:
@@ -972,6 +992,7 @@ class CH_Su_27P1M(PlaneType):
             7,
             Weapons.JDAM_ER___450_kg_GPS_Guided_Mk_83_GP_bomb,
         )
+        CH_AASM_250_PGM = (7, WeaponsUKR.CH_AASM_250_PGM)
         # ERRR <CLEAN>
 
     class Pylon8:
@@ -1039,6 +1060,7 @@ class CH_Su_27P1M(PlaneType):
             8,
             Weapons.JDAM_ER___450_kg_GPS_Guided_Mk_83_GP_bomb,
         )
+        CH_AASM_250_PGM = (8, WeaponsUKR.CH_AASM_250_PGM)
         # ERRR <CLEAN>
 
     class Pylon9:

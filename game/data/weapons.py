@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from enum import unique, Enum
 from functools import cached_property, lru_cache
 from pathlib import Path
-from typing import Iterator, Optional, Any, ClassVar, Dict
+from typing import Iterator, Optional, Any, ClassVar, Dict, TYPE_CHECKING, Type
 
 from game.yaml_loader import load_yaml
 from dcs.flyingunit import FlyingUnit
@@ -16,6 +16,9 @@ from dcs.weapon_settings import WeaponSettings, has_settings, create_settings
 
 from game.dcs.aircrafttype import AircraftType
 from game.factions.faction import Faction
+
+if TYPE_CHECKING:
+    from dcs.unittype import FlyingType
 
 PydcsWeapon = Any
 PydcsWeaponAssignment = tuple[int, PydcsWeapon]
@@ -456,11 +459,15 @@ class Pylon:
         return built
 
     @classmethod
-    def for_aircraft(cls, aircraft: AircraftType, number: int) -> Pylon:
-        built = cls._build_pylons_for_aircraft(aircraft.dcs_unit_type)
+    def for_dcs_type(cls, dcs_unit_type: Type[FlyingType], number: int) -> Pylon:
+        built = cls._build_pylons_for_aircraft(dcs_unit_type)
         if number in built:
             return built[number]
         return cls(number, set())
+
+    @classmethod
+    def for_aircraft(cls, aircraft: AircraftType, number: int) -> Pylon:
+        return cls.for_dcs_type(aircraft.dcs_unit_type, number)
 
     @classmethod
     def iter_pylons(cls, aircraft: AircraftType) -> Iterator[Pylon]:
