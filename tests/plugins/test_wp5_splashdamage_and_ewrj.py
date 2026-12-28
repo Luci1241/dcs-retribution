@@ -290,9 +290,11 @@ def test_splashdamage_347_ag_weapons_and_siaw_arm_ship_radar() -> None:
 
     assert expl["M30"]["explosive"] == 0
     assert expl["M30"]["cluster"] is True
-    assert expl["M30"]["submunition_count"] == 404
+    assert expl["M30"]["submunition_count"] == 644
     assert expl["M30"]["submunition_explosive"] == pytest.approx(0.1)
     assert expl["M30"]["submunition_name"] == "M77"
+    assert expl["M30"]["Skip_larger_explosions"] is True
+    assert expl["M30"]["Skip_damage_model"] is True
     assert expl["M30"]["groundordnance"] is True
 
     assert expl["M31"]["explosive"] == 91
@@ -383,8 +385,8 @@ def test_splashdamage_347_ag_weapons_and_siaw_arm_ship_radar() -> None:
     tracked = lua.globals().tracked_weapons
     assert tracked[9001] is not None
     assert tracked[9001]["isGroundUnitOrdnance"] is None
-    assert tracked[9002] is not None
-    assert tracked[9002]["isGroundUnitOrdnance"] is True
+    # M30 is silently skipped when cluster_enabled = false (no 0-power puff, no ground slot wasted)
+    assert tracked[9002] is None
     assert tracked[9003] is not None
     assert tracked[9003]["isGroundUnitOrdnance"] is True
     assert tracked[9004] is not None
@@ -406,7 +408,7 @@ def test_splashdamage_347_ag_weapons_and_siaw_arm_ship_radar() -> None:
     gmlrs_powers = [e["power"] for e in lua.globals()._explosions.values()]
     assert gmlrs_powers == [pytest.approx(91.0), pytest.approx(91.0)]
 
-    # 2. Impact M30 with cluster_enabled = false (Retribution default): no cluster scan, 0 explosion power
+    # 2. Impact M30 with cluster_enabled = false (Retribution default): skipped cleanly, no cluster scan, no explosion
     lua.execute("""
         _explosions = {}
         _scheduled_before_m30_off = #_scheduled
@@ -414,8 +416,7 @@ def test_splashdamage_347_ag_weapons_and_siaw_arm_ship_radar() -> None:
         track_wpns()
     """)
     assert tracked[9002] is None
-    m30_off_powers = [e["power"] for e in lua.globals()._explosions.values()]
-    assert all(p == 0 for p in m30_off_powers), m30_off_powers
+    assert len(list(lua.globals()._explosions.values())) == 0
     sched_after_off = list(lua.globals()._scheduled.values())[
         lua.globals()._scheduled_before_m30_off :
     ]
@@ -467,7 +468,7 @@ def test_splashdamage_347_ag_weapons_and_siaw_arm_ship_radar() -> None:
     scan_args = cluster_scans[0]["arg"]
     assert scan_args[3] == "M30"
     assert scan_args[4] == "M77"
-    assert scan_args[5] == 404
+    assert scan_args[5] == 644
     assert scan_args[6] == pytest.approx(0.2)
 
     # 4. Impact POBIT_F16V_SIAW near mock ship -> must trigger antiRadiationMissiles ship radar disable
