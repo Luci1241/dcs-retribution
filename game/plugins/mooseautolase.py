@@ -150,7 +150,9 @@ class MooseAutolasePlugin(LuaPlugin):
         lua += (
             "if ctld and GROUP and FLIGHTGROUP and AUFTRAG and AUTOLASE "
             "and SET_GROUP and SET_CLIENT and ZONE_GROUP and SMOKECOLOR then\n"
+            "    ctld.JTAC_dropEnabled = false\n"
             "    ctld.JTAC_jtacStatusF10 = false\n"
+            "    ctld.JTAC_handoffToMoose = true\n"
             "end\n"
         )
 

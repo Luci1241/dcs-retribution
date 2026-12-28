@@ -306,7 +306,9 @@ def test_inject_hides_ctld_jtac_status_when_mooseautolase_enabled() -> None:
     assert (
         "if ctld and GROUP and FLIGHTGROUP and AUFTRAG and AUTOLASE "
         "and SET_GROUP and SET_CLIENT and ZONE_GROUP and SMOKECOLOR then\n"
+        "    ctld.JTAC_dropEnabled = false\n"
         "    ctld.JTAC_jtacStatusF10 = false\n"
+        "    ctld.JTAC_handoffToMoose = true\n"
         "end"
     ) in lua
 

@@ -1300,8 +1300,11 @@ function ctld.loadTransport(_unitName)
 end
 
 -- adds a callback that will be called for many actions ingame
+ctld.callbacks = ctld.callbacks or {}
+
 function ctld.addCallback(_callback)
 
+    ctld.callbacks = ctld.callbacks or {}
     table.insert(ctld.callbacks,_callback)
 
 end
@@ -6610,7 +6613,7 @@ function ctld.initialize(force)
     ctld.missionEditorCargoCrates = {} --crates added by mission editor for triggering cratesinzone
     ctld.hoverStatus = {} -- tracks status of a helis hover above a crate
 
-    ctld.callbacks = {} -- function callback
+    ctld.callbacks = ctld.callbacks or {} -- function callback
 
 
     -- Remove intransit troops when heli / cargo plane dies

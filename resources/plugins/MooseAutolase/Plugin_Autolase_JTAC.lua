@@ -596,6 +596,10 @@ local function setupJtac(def)
                 if dcsUnit and dcsUnit.isExist and dcsUnit:isExist() and dcsUnit.getName then
                     local pName = dcsUnit:getName()
                     if pName and not (pilotSet.Set and pilotSet.Set[pName]) then
+                        if _DATABASE and type(_DATABASE.AddUnit) == "function"
+                            and (not _DATABASE.FindUnit or not _DATABASE:FindUnit(pName)) then
+                            pcall(_DATABASE.AddUnit, _DATABASE, pName)
+                        end
                         local mClient = (_DATABASE and _DATABASE.FindClient and _DATABASE:FindClient(pName))
                             or (CLIENT and CLIENT.FindByName and CLIENT:FindByName(pName, nil, true))
                             or (_DATABASE and _DATABASE.AddClient and _DATABASE:AddClient(pName))
@@ -1015,14 +1019,60 @@ local function _registerCtldJtac(dcsGroup, heliUnit)
         TIMER:New(function()
             _G.__MooseAutolasePendingGroups[groupName] = nil
             if _G.__MooseAutolaseRegisteredGroups[groupName] then return end
-            if _DATABASE and type(_DATABASE.AddGroup) == "function"
-                and Group and type(Group.getByName) == "function"
-                and Group.getByName(groupName) then
-                pcall(_DATABASE.AddGroup, _DATABASE, groupName)
+            local liveDcsGroup = Group and type(Group.getByName) == "function" and Group.getByName(groupName)
+            if _DATABASE and liveDcsGroup then
+                if type(_DATABASE._RegisterDynamicGroup) == "function" then
+                    pcall(_DATABASE._RegisterDynamicGroup, _DATABASE, groupName)
+                end
+                if not (_DATABASE.GROUPS and _DATABASE.GROUPS[groupName]) then
+                    if type(_DATABASE.AddGroup) == "function" then
+                        pcall(_DATABASE.AddGroup, _DATABASE, groupName)
+                    end
+                    if type(_DATABASE.AddUnit) == "function" and liveDcsGroup.getUnits then
+                        local okUnits, dcsUnits = pcall(liveDcsGroup.getUnits, liveDcsGroup)
+                        if okUnits and type(dcsUnits) == "table" then
+                            for _, u in pairs(dcsUnits) do
+                                if u and u.getName then
+                                    local okUn, un = pcall(u.getName, u)
+                                    if okUn and un then
+                                        pcall(_DATABASE.AddUnit, _DATABASE, un)
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
             end
             setupJtac(def)
         end):Start(0.2)
     end
+end
+
+local function _tryHookCtld()
+    if _G.__MooseAutolaseCtldHooked then return true end
+    if not (ctld and type(ctld.addCallback) == "function") then return false end
+    _G.__MooseAutolaseCtldHooked = true
+    ctld.JTAC_dropEnabled = false
+    ctld.JTAC_jtacStatusF10 = false
+    ctld.JTAC_handoffToMoose = true
+    ctld.addCallback(function(_args)
+        if type(_args) ~= "table" then return end
+        if _args.action == "dropped_troops" then
+            local isJtac = (_args.jtac ~= nil and _args.jtac ~= false and _args.jtac ~= 0)
+                or _groupHasJtacUnit(_args.unloaded)
+            if isJtac and _args.unloaded then
+                _registerCtldJtac(_args.unloaded, _args.unit)
+            end
+        elseif _args.action == "unpack" then
+            if _args.crate and _args.crate.details and _args.crate.details.unit
+                and ctld and type(ctld.isJTACUnitType) == "function"
+                and ctld.isJTACUnitType(_args.crate.details.unit)
+                and _args.spawnedGroup then
+                _registerCtldJtac(_args.spawnedGroup, _args.unit)
+            end
+        end
+    end)
+    return true
 end
 
 if not (GROUP and FLIGHTGROUP and AUFTRAG and AUTOLASE and SET_GROUP and SET_CLIENT and ZONE_GROUP and SMOKECOLOR) then
@@ -1032,25 +1082,11 @@ else
         setupJtac(def)
     end
 
-    if ctld and type(ctld.addCallback) == "function" and not _G.__MooseAutolaseCtldHooked then
-        _G.__MooseAutolaseCtldHooked = true
-        ctld.addCallback(function(_args)
-            if type(_args) ~= "table" then return end
-            if _args.action == "dropped_troops" then
-                local isJtac = (_args.jtac ~= nil and _args.jtac ~= false and _args.jtac ~= 0)
-                    or _groupHasJtacUnit(_args.unloaded)
-                if isJtac and _args.unloaded then
-                    _registerCtldJtac(_args.unloaded, _args.unit)
-                end
-            elseif _args.action == "unpack" then
-                if _args.crate and _args.crate.details and _args.crate.details.unit
-                    and ctld and type(ctld.isJTACUnitType) == "function"
-                    and ctld.isJTACUnitType(_args.crate.details.unit)
-                    and _args.spawnedGroup then
-                    _registerCtldJtac(_args.spawnedGroup, _args.unit)
-                end
-            end
-        end)
+    if not _tryHookCtld() and TIMER and type(TIMER.New) == "function" then
+        -- Out-of-order load fallback (e.g. Plugin_Autolase_JTAC loaded before CTLD.lua)
+        TIMER:New(function()
+            _tryHookCtld()
+        end):Start(3)
     end
 end
 

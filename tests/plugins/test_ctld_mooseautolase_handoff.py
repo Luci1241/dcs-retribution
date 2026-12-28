@@ -886,12 +886,20 @@ def _boot_full_env(
         """)
     lua.execute(_CTLD_CONFIG_SRC)
 
-    # Let CTLD's scheduled ctld.initialize() (t+2s) and addF10MenuOptions (t+7s) run
-    lua.execute("_advance_time(110.0)")
-
-    # 4. Load REAL Plugin_Autolase_JTAC.lua when enabled
+    # 4. Load REAL Plugin_Autolase_JTAC.lua synchronously at t=0 BEFORE
+    #    ctld.initialize() (t+2s) and addF10MenuOptions (t+7s), matching real
+    #    DCS MISSION START trigger execution order.
     if load_moose_autolase_script:
         lua.execute(_MOOSE_AUTOLASE_SRC)
+        assert lua.eval("#ctld.callbacks") >= 1
+
+    # Advance past ctld.initialize() (t+2s) and addF10MenuOptions (t+7s)
+    lua.execute("_advance_time(110.0)")
+
+    # Verify ctld.initialize() preserved callbacks registered at t=0
+    if load_moose_autolase_script:
+        assert lua.eval("ctld.alreadyInitialized") is True
+        assert lua.eval("#ctld.callbacks") >= 1
 
     return lua
 
@@ -1083,6 +1091,8 @@ def test_red_troop_drop_and_delayed_moose_index_timer_fallback() -> None:
     ]
     assert any("JTAC - CTLD JTAC 1" in k for k in red_submenus), red_submenus
     assert lua.eval("#_env_errors") == 0, list(lua.globals()._env_errors.values())
+    env_logs = list(lua.globals()._env_logs.values())
+    assert not any("Cannot get Vec3 of group" in m for m in env_logs), env_logs
 
 
 def test_crate_unpack_jtac_vehicle_hands_off_to_mooseautolase() -> None:
@@ -1418,4 +1428,133 @@ def test_ctld_handoff_skips_digit_8_codes_and_falls_back_when_pool_empty() -> No
     )
     assert code2 == 1512
     assert lua.eval("#_ctld_autolase_calls") == 0
+    assert lua.eval("#_env_errors") == 0, list(lua.globals()._env_errors.values())
+
+
+def test_out_of_order_load_plugin_autolase_before_ctld_hooks_via_timer() -> None:
+    """When Plugin_Autolase_JTAC.lua loads BEFORE CTLD.lua (reordered triggers),
+    the deferred 3s TIMER hooks ctld.addCallback, sets CTLD handoff flags, and
+    routes subsequent mid-mission JTAC drops/unpacks to MooseAutolase."""
+    lua = LuaRuntime(unpack_returned_tuples=True)
+    lua.execute(_DCS_HARNESS_LUA)
+    lua.execute("""
+        _blue_heli_grp = _register_dcs_group({
+            name = "Blue Transport 1",
+            groupId = 101,
+            units = {{
+                name = "Blue Pilot 1",
+                type = "UH-1H",
+                x = 10500,
+                y = 5000,
+                alt = 0,
+                _inAir = false,
+                _playerName = "BluePlayer1",
+            }},
+        }, country.id.USA, Group.Category.HELICOPTER, coalition.side.BLUE)
+        _blue_heli = _blue_heli_grp:getUnit(1)
+        env.mission.coalition.blue.country = {
+            {
+                id = country.id.USA,
+                name = "USA",
+                helicopter = {
+                    group = {
+                        {
+                            name = "Blue Transport 1",
+                            groupId = 101,
+                            units = {{ name = "Blue Pilot 1", unitId = _blue_heli:getID(), type = "UH-1H", skill = "Client", x = 10500, y = 5000, alt = 0 }},
+                        },
+                    },
+                },
+            },
+        }
+        dcsRetribution = {
+            plugins = {
+                MooseAutolase = {
+                    MooseAutolaseDebug = true,
+                    JtacSmoke = true,
+                    JtacRadiusNM = 50,
+                    Frontlines = {},
+                    JTACs = {},
+                },
+            },
+        }
+        """)
+    lua.execute(_MOOSE_SRC)
+    lua.execute("""
+        local c = _DATABASE:FindClient("Blue Pilot 1") or _DATABASE:AddClient("Blue Pilot 1")
+        c.ClientAlive2 = true
+        c:AddPlayer("Blue Pilot 1")
+        """)
+
+    # Load Plugin_Autolase_JTAC.lua BEFORE CTLD.lua (ctld is nil at t=0!)
+    assert lua.eval("ctld == nil") is True
+    lua.execute(_MOOSE_AUTOLASE_SRC)
+    assert lua.eval("_G.__MooseAutolaseCtldHooked") is None
+
+    # Now load CTLD.lua AFTER Plugin_Autolase_JTAC.lua (without ctld-config.lua)
+    lua.execute(_CTLD_SRC)
+    lua.execute("""
+        _ctld_autolase_calls = {}
+        function ctld.JTACAutoLase(name, code)
+            _ctld_autolase_calls[#_ctld_autolase_calls + 1] = { name = name, code = code }
+        end
+        """)
+
+    # Advance past t+2s (ctld.initialize) and t+3s (deferred _tryHookCtld timer)
+    lua.execute("_advance_time(110.0)")
+    assert lua.eval("_G.__MooseAutolaseCtldHooked") is True
+    assert lua.eval("#ctld.callbacks") >= 1
+    assert lua.eval("ctld.JTAC_dropEnabled") is False
+    assert lua.eval("ctld.JTAC_jtacStatusF10") is False
+    assert lua.eval("ctld.JTAC_handoffToMoose") is True
+
+    # Troop drop with jtac=1 routes cleanly to MooseAutolase with 0 ctld.JTACAutoLase calls
+    lua.execute("""
+        local details = ctld.generateTroopTypes(coalition.side.BLUE, { inf = 2, jtac = 1 }, country.id.USA)
+        ctld.inTransitTroops["Blue Pilot 1"] = { troops = details }
+        ctld.deployTroops(_blue_heli, true)
+        """)
+    dropped = lua.eval("ctld.droppedTroopsBLUE[1]")
+    assert dropped
+    assert lua.eval("#_ctld_autolase_calls") == 0
+    assert lua.eval(f"_G.__MooseAutolaseRegisteredGroups[{dropped!r}] ~= nil")
+    assert lua.eval("#_env_errors") == 0, list(lua.globals()._env_errors.values())
+
+
+def test_pilotset_seeding_registers_missing_database_unit_for_dynamic_player() -> None:
+    """When an active player returned by coalition.getPlayers(side) is absent from
+    both _DATABASE.CLIENTS and _DATABASE.UNITS, setupJtac registers the unit in
+    _DATABASE before IsIncludeObject so the player still receives the F10 menu."""
+    lua = _boot_full_env(moose_autolase_enabled=True, load_moose_autolase_script=True)
+
+    lua.execute("""
+        -- Spawn a dynamic BLUE player absent from _DATABASE.CLIENTS and _DATABASE.UNITS
+        local dynGrp = _register_dcs_group({
+            name = "Dynamic CAS 1",
+            groupId = 401,
+            units = {{
+                name = "Dynamic Pilot 1",
+                type = "F-16C_50",
+                x = 10600,
+                y = 5100,
+                alt = 2000,
+                _inAir = true,
+                _playerName = "DynPlayer1",
+            }},
+        }, country.id.USA, Group.Category.AIRPLANE, coalition.side.BLUE)
+        assert(_DATABASE:FindClient("Dynamic Pilot 1") == nil)
+        assert(_DATABASE:FindUnit("Dynamic Pilot 1") == nil)
+
+        local squad24 = ctld.loadableGroups[6]
+        local details = ctld.generateTroopTypes(coalition.side.BLUE, squad24, country.id.USA)
+        ctld.inTransitTroops["Blue Pilot 1"] = { troops = details }
+        ctld.deployTroops(_blue_heli, true)
+        """)
+
+    assert lua.eval("_DATABASE:FindUnit('Dynamic Pilot 1') ~= nil") is True
+    assert lua.eval("_DATABASE:FindClient('Dynamic Pilot 1') ~= nil") is True
+    dyn_submenus = [
+        k for k in lua.globals()._menu_submenus.keys() if k.startswith("group401:")
+    ]
+    assert any("JTAC - CTLD JTAC 1" in k for k in dyn_submenus), dyn_submenus
     assert lua.eval("#_env_errors") == 0, list(lua.globals()._env_errors.values())
