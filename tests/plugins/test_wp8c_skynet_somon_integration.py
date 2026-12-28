@@ -411,7 +411,7 @@ def test_bundled_lua_syntax_versions_and_plugin_json_compat() -> None:
 
     skynet_src = (SKYNET_DIR / "skynet-iads-compiled.lua").read_text(encoding="utf-8")
     somon_src = (EWRJ_DIR / "Somon_EW_Jamming_AI.lua").read_text(encoding="utf-8")
-    assert "Luci1241-3.2.0-retribution" in skynet_src
+    assert "Luci1241-3.2.1-retribution" in skynet_src
     assert "3.7.2-retribution" in somon_src
 
     # Verify plugin.json mnemonics remain intact for save compatibility
