@@ -266,7 +266,7 @@ def test_pretense_moose_absent_preserves_ctld_jtac_and_f10_menu() -> None:
     lua.execute("""
         _env_infos = {}
         env = { info = function(m) _env_infos[#_env_infos + 1] = tostring(m) end }
-        ctld = { JTAC_jtacStatusF10 = true }
+        ctld = { JTAC_jtacStatusF10 = true, JTAC_dropEnabled = true, JTAC_handoffToMoose = false }
         dcsRetribution = {
             enabledPlugins = { ctld = true, MooseAutolase = true },
             plugins = { MooseAutolase = {} },
@@ -276,6 +276,8 @@ def test_pretense_moose_absent_preserves_ctld_jtac_and_f10_menu() -> None:
         lua.execute(chunk)
     lua.execute(MOOSE_AUTOLASE_LUA.read_text(encoding="utf-8"))
     assert lua.globals().ctld["JTAC_jtacStatusF10"] is True
+    assert lua.globals().ctld["JTAC_dropEnabled"] is True
+    assert lua.globals().ctld["JTAC_handoffToMoose"] is False
     moose_infos = list(lua.globals()._env_infos.values())
     assert any(
         "MOOSE not loaded, skipping setup" in m for m in moose_infos
