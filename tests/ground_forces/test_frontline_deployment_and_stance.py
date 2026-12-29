@@ -430,8 +430,16 @@ def test_strategy_selector_triggers_override_and_refresh_blocks_signals(
         assert game.has_frontline_stance_override(cp, enemy) is False
         assert replan_calls == 0
 
-        # Clicking the already-selected stance via `activated` locks override once.
+        # Clicking the already-selected stance via `activated` locks override;
+        # since no GroundPlanner exists yet on `game`, it initializes it once.
         def_idx = selector.currentIndex()
+        cast(Any, selector).activated.emit(def_idx)
+        assert game.has_frontline_stance_override(cp, enemy) is True
+        assert replan_calls == 1
+
+        # Re-locking an already-synced stance after clearing override records
+        # the override without re-randomizing the matching GroundPlanner.
+        game.clear_frontline_stance_overrides()
         cast(Any, selector).activated.emit(def_idx)
         assert game.has_frontline_stance_override(cp, enemy) is True
         assert replan_calls == 1
@@ -591,3 +599,159 @@ def test_flot_plan_action_for_groups_tasks_recon_under_aggressive() -> None:
     )
     assert len(ret_group.points) == 4
     assert ret_group.points[2].position.x < start_pos.x
+
+    # BREAKTHROUGH and ELIMINATION also task RECON to advance north.
+    for stance in (CombatStance.BREAKTHROUGH, CombatStance.ELIMINATION):
+        adv_group = FakeVehicleGroup(start_pos, unit_count=2)
+        gen.plan_action_for_groups(
+            stance,
+            [(cast(Any, adv_group), recon_group)],
+            [],
+            Heading.from_degrees(5),
+            from_cp,
+            to_cp,
+        )
+        assert len(adv_group.points) == 4
+        assert adv_group.points[2].position.x > start_pos.x
+
+
+def test_on_load_upgrades_legacy_neutral_key_planner_and_is_idempotent() -> None:
+    tank = _unit(UnitClass.TANK, "M1A2")
+    red_cp = SimpleNamespace(captured=Player.RED, id=uuid4(), name="Red CP")
+    neutral_cp = SimpleNamespace(captured=Player.NEUTRAL, id=uuid4(), name="Neutral CP")
+    blue_cp = cast(
+        ControlPoint,
+        SimpleNamespace(
+            id=uuid4(),
+            captured=Player.BLUE,
+            connected_points=[red_cp, neutral_cp],
+            frontline_unit_count_limit=15,
+            has_frontline=True,
+            base=SimpleNamespace(armor={tank: 10}, total_armor=10),
+            name="Blue CP",
+            stances={red_cp.id: CombatStance.AGGRESSIVE},
+            ground_objects=[],
+        ),
+    )
+
+    # Simulate a pre-PR-#23 pickled GroundPlanner that allocated 4 of 10 tanks
+    # to the neutral neighbor (total sum still equals 10, but keys are stale).
+    legacy_gp = SimpleNamespace(
+        connected_enemy_cp=[red_cp, neutral_cp],
+        units_per_cp={
+            red_cp.id: [CombatGroup(CombatGroupRole.TANK, tank, 6)],
+            neutral_cp.id: [CombatGroup(CombatGroupRole.TANK, tank, 4)],
+        },
+    )
+    game = Game.__new__(Game)
+    game.ground_planners = {blue_cp.id: cast(Any, legacy_gp)}
+    game.frontline_stance_overrides = set()
+    game.theater = cast(Any, SimpleNamespace(controlpoints=[blue_cp]))
+    game.settings = cast(
+        Any, SimpleNamespace(motorpool_spawn_cap=10, motorpool_enabled=False)
+    )
+    game.name_generator = cast(Any, None)
+    game.blue = cast(
+        Any,
+        SimpleNamespace(
+            faction=SimpleNamespace(
+                apply_mod_settings=lambda: None,
+                mod_settings=SimpleNamespace(ch_aim174b=False),
+            )
+        ),
+    )
+    game.red = cast(
+        Any,
+        SimpleNamespace(
+            faction=SimpleNamespace(
+                apply_mod_settings=lambda: None,
+                mod_settings=SimpleNamespace(ch_aim174b=False),
+            )
+        ),
+    )
+    cast(Any, game).compute_unculled_zones = lambda _e: None
+    cast(Any, game).compute_threat_zones = lambda _e: None
+
+    assert game._ground_planner_matches_deployable(blue_cp) is False
+
+    with (
+        patch("game.game.LuaPluginManager.load_settings"),
+        patch("game.game.ObjectiveDistanceCache.set_theater"),
+        patch("game.game.set_ch_aim174b_active"),
+    ):
+        game.on_load(game_still_initializing=False)
+        upgraded_gp = game.ground_planners[blue_cp.id]
+        assert set(upgraded_gp.units_per_cp.keys()) == {red_cp.id}
+        assert sum(g.size for g in upgraded_gp.units_per_cp[red_cp.id]) == 10
+        assert game._ground_planner_matches_deployable(blue_cp) is True
+
+        # Second load is idempotent and keeps the exact planner instance.
+        game.on_load(game_still_initializing=False)
+        assert game.ground_planners[blue_cp.id] is upgraded_gp
+
+
+def test_pending_transfers_refresh_origin_ground_planner() -> None:
+    from datetime import datetime
+    from game.sim import GameUpdateEvents
+    from game.theater.base import Base
+    from game.transfers import PendingTransfers, TransferOrder
+
+    tank = _unit(UnitClass.TANK, "M1A2")
+    arty = _unit(UnitClass.ARTILLERY, "M270")
+    red_cp = SimpleNamespace(captured=Player.RED, id=uuid4(), name="Red CP")
+    base = Base()
+    base.armor = {tank: 2, arty: 10}
+    origin = cast(
+        ControlPoint,
+        SimpleNamespace(
+            id=uuid4(),
+            captured=Player.BLUE,
+            connected_points=[red_cp],
+            frontline_unit_count_limit=15,
+            has_frontline=True,
+            base=base,
+            name="Origin CP",
+            stances={red_cp.id: CombatStance.DEFENSIVE},
+            ground_objects=[],
+        ),
+    )
+    dest = cast(
+        ControlPoint,
+        SimpleNamespace(
+            id=uuid4(),
+            captured=Player.BLUE,
+            connected_points=[],
+            frontline_unit_count_limit=15,
+            has_frontline=False,
+            base=Base(),
+            name="Dest CP",
+            stances={},
+            ground_objects=[],
+        ),
+    )
+    game = Game.__new__(Game)
+    game.ground_planners = {}
+    game.replan_ground_planners(origin)
+    assert (
+        sum(g.size for g in game.ground_planners[origin.id].units_per_cp[red_cp.id])
+        == 12
+    )
+
+    pt = PendingTransfers.__new__(PendingTransfers)
+    pt.game = game
+    pt.player = Player.BLUE
+    pt.pending_transfers = []
+    cast(Any, pt).arrange_transport = lambda *_a, **_k: None
+
+    order = TransferOrder(origin, dest, {arty: 4}, player=Player.BLUE)
+    pt.new_transfer(order, datetime(2026, 1, 1), GameUpdateEvents())
+    assert (
+        sum(g.size for g in game.ground_planners[origin.id].units_per_cp[red_cp.id])
+        == 8
+    )
+
+    pt.cancel_transfer(order, GameUpdateEvents())
+    assert (
+        sum(g.size for g in game.ground_planners[origin.id].units_per_cp[red_cp.id])
+        == 12
+    )

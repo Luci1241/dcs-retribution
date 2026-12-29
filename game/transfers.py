@@ -883,6 +883,10 @@ class PendingTransfers:
                 transfer.disband()
                 # Disband may commission units at the position or the escape
                 # route snapshotted before transport cancellation.
+                game = getattr(self, "game", None)
+                if game is not None and hasattr(game, "replan_ground_planners"):
+                    replan_cps = [origin] + ([escape] if escape is not None else [])
+                    game.replan_ground_planners(*replan_cps)
                 events.update_motorpools_at(origin)
                 if escape is not None:
                     events.update_motorpools_at(escape)

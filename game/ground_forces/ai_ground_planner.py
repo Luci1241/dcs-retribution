@@ -106,7 +106,7 @@ _DEPLOYABLE_UNIT_CLASSES = (
 )
 
 
-def _is_hostile_cp(cp: ControlPoint, other: ControlPoint) -> bool:
+def is_hostile_control_point(cp: ControlPoint, other: ControlPoint) -> bool:
     return (
         cp.captured != Player.NEUTRAL
         and other.captured != Player.NEUTRAL
@@ -219,7 +219,7 @@ def reserve_armor_for(cp: ControlPoint) -> dict[GroundUnitType, int]:
     front, so all armor is reserve), matching plan_groundwar, which only sends
     units to a front where there is a connected enemy CP.
     """
-    has_enemy = any(_is_hostile_cp(cp, p) for p in cp.connected_points)
+    has_enemy = any(is_hostile_control_point(cp, p) for p in cp.connected_points)
     deployed = deployable_armor(cp) if has_enemy else {}
     reserve: dict[GroundUnitType, int] = {}
     for unit_type, count in cp.base.armor.items():
@@ -236,7 +236,7 @@ class GroundPlanner:
         self.connected_enemy_cp = [
             other
             for other in self.cp.connected_points
-            if _is_hostile_cp(self.cp, other)
+            if is_hostile_control_point(self.cp, other)
         ]
         self.tank_groups: List[CombatGroup] = []
         self.apc_group: List[CombatGroup] = []

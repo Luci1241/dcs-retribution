@@ -23,7 +23,11 @@ from dcs.task import CAP, CAS, PinpointStrike
 from dcs.vehicles import AirDefence
 
 from game.ato.closestairfields import ObjectiveDistanceCache
-from game.ground_forces.ai_ground_planner import GroundPlanner, deployable_armor
+from game.ground_forces.ai_ground_planner import (
+    GroundPlanner,
+    deployable_armor,
+    is_hostile_control_point,
+)
 from game.models.game_stats import GameStats
 from game.plugins import LuaPluginManager
 from game.utils import Distance
@@ -366,6 +370,7 @@ class Game:
             ]
             if stale_cps:
                 Game.replan_ground_planners(self, *stale_cps)
+                Game.refresh_motorpools(self, *stale_cps, events=GameUpdateEvents())
 
     @staticmethod
     def _report_progress(
@@ -786,6 +791,17 @@ class Game:
         gp = getattr(self, "ground_planners", {}).get(cp.id)
         if gp is None:
             return False
+        expected_enemy_ids = {
+            other.id
+            for other in cp.connected_points
+            if is_hostile_control_point(cp, other)
+        }
+        if set(gp.units_per_cp.keys()) != expected_enemy_ids:
+            return False
+        if {
+            other.id for other in getattr(gp, "connected_enemy_cp", ())
+        } != expected_enemy_ids:
+            return False
         planned: dict[Any, int] = {}
         for groups in gp.units_per_cp.values():
             for group in groups:
@@ -806,13 +822,15 @@ class Game:
     def set_frontline_stance_override(
         self, cp: ControlPoint, enemy_cp: ControlPoint, stance: CombatStance
     ) -> None:
+        stance_changed = cp.stances.get(enemy_cp.id) != stance
         cp.stances[enemy_cp.id] = stance
         overrides = getattr(self, "frontline_stance_overrides", None)
         if overrides is None:
             overrides = set()
             self.frontline_stance_overrides = overrides
         overrides.add((cp.id, enemy_cp.id))
-        self.replan_ground_planners(cp)
+        if stance_changed or not Game._ground_planner_matches_deployable(self, cp):
+            self.replan_ground_planners(cp)
 
     def has_frontline_stance_override(
         self, cp: ControlPoint, enemy_cp: ControlPoint

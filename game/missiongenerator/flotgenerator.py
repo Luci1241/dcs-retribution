@@ -583,7 +583,7 @@ class FlotGenerator:
             CombatStance.BREAKTHROUGH,
             CombatStance.ELIMINATION,
         ]:
-            # APC & ATGM will never move too much forward, but will follow along any offensive
+            # APC, ATGM, and recon units will never move too much forward, but will follow along any offensive
             if (
                 to_cp.position.distance_to_point(dcs_group.points[0].position)
                 <= AGGRESIVE_MOVE_DISTANCE
