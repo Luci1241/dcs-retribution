@@ -1059,6 +1059,8 @@ class ControlPoint(MissionTarget, SidcDescribable, ABC):
     # TODO: Should be Airbase specific.
     def capture(self, game: Game, events: GameUpdateEvents, for_player: Player) -> None:
         new_coalition = game.coalition_for(for_player)
+        if hasattr(game, "clear_frontline_stance_overrides_for"):
+            game.clear_frontline_stance_overrides_for(self)
         self.ground_unit_orders.refund_all(self.coalition)
         self.retreat_ground_units(game)
         self.retreat_air_units(game)

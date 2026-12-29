@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import logging
 import random
+from collections.abc import Mapping
 from enum import Enum
-from typing import List, TYPE_CHECKING
+from typing import List, Optional, TYPE_CHECKING
 from uuid import UUID
 
 from game.data.units import UnitClass
 from game.dcs.groundunittype import GroundUnitType
+from game.theater.player import Player
 from .combat_stance import CombatStance
 
 if TYPE_CHECKING:
@@ -68,54 +70,146 @@ class CombatGroup:
 
 
 # Unit classes plan_groundwar maps to a front-line role; any other class is
-# skipped (never deployed). Mirrors the if/elif chain in plan_groundwar.
-_DEPLOYABLE_UNIT_CLASSES = frozenset(
+# skipped (never deployed). Partitioned into three tactical buckets so a base
+# with a surplus of rear-area artillery deploys primarily maneuver armor with a
+# small artillery/support complement, backfilling extra artillery only when
+# maneuver and screen units cannot fill the supply cap.
+_MANEUVER_UNIT_CLASSES = frozenset(
     {
         UnitClass.TANK,
-        UnitClass.APC,
-        UnitClass.ARTILLERY,
         UnitClass.IFV,
-        UnitClass.LOGISTICS,
+        UnitClass.APC,
         UnitClass.ATGM,
+    }
+)
+_SCREEN_UNIT_CLASSES = frozenset(
+    {
         UnitClass.SHORAD,
         UnitClass.AAA,
         UnitClass.RECON,
     }
 )
+_SUPPORT_UNIT_CLASSES = frozenset(
+    {
+        UnitClass.ARTILLERY,
+        UnitClass.LOGISTICS,
+    }
+)
+_BUCKET_SPECS: tuple[tuple[frozenset[UnitClass], int], ...] = (
+    (_MANEUVER_UNIT_CLASSES, 70),
+    (_SCREEN_UNIT_CLASSES, 15),
+    (_SUPPORT_UNIT_CLASSES, 15),
+)
+_BUCKET_WEIGHT_TOTAL = sum(weight for _, weight in _BUCKET_SPECS)
+_DEPLOYABLE_UNIT_CLASSES = (
+    _MANEUVER_UNIT_CLASSES | _SCREEN_UNIT_CLASSES | _SUPPORT_UNIT_CLASSES
+)
+
+
+def _is_hostile_cp(cp: ControlPoint, other: ControlPoint) -> bool:
+    return (
+        cp.captured != Player.NEUTRAL
+        and other.captured != Player.NEUTRAL
+        and other.captured != cp.captured
+    )
+
+
+def _select_proportional(
+    pool: Mapping[GroundUnitType, int], cap: int
+) -> dict[GroundUnitType, int]:
+    """Deterministically select up to ``cap`` units using exact largest-remainder."""
+    if cap <= 0 or not pool:
+        return {}
+    total = sum(pool.values())
+    if total <= cap:
+        return {ut: n for ut, n in pool.items() if n > 0}
+    quotients: dict[GroundUnitType, int] = {}
+    remainders: dict[GroundUnitType, int] = {}
+    for ut, count in pool.items():
+        q, r = divmod(count * cap, total)
+        quotients[ut] = q
+        remainders[ut] = r
+    remaining = cap - sum(quotients.values())
+    if remaining > 0:
+        by_rem = sorted(
+            pool,
+            key=lambda ut: (
+                -remainders[ut],
+                -pool[ut],
+                str(getattr(ut, "variant_id", "")),
+            ),
+        )
+        for ut in by_rem[:remaining]:
+            quotients[ut] += 1
+    return {ut: n for ut, n in quotients.items() if n > 0}
+
+
+def _allocate_bucket_quotas(
+    avail_counts: tuple[int, int, int], limit: int
+) -> tuple[int, int, int]:
+    """Split ``limit`` across (maneuver, screen, support) with priority backfill."""
+    quotas: list[int] = []
+    remainders: list[int] = []
+    for _, weight in _BUCKET_SPECS:
+        q, r = divmod(limit * weight, _BUCKET_WEIGHT_TOTAL)
+        quotas.append(q)
+        remainders.append(r)
+    rem = limit - sum(quotas)
+    if rem > 0:
+        order = sorted(range(len(_BUCKET_SPECS)), key=lambda i: (-remainders[i], i))
+        for i in order[:rem]:
+            quotas[i] += 1
+
+    alloc = [min(quotas[i], avail_counts[i]) for i in range(len(_BUCKET_SPECS))]
+    leftover = limit - sum(alloc)
+    if leftover > 0:
+        for i in range(len(_BUCKET_SPECS)):
+            spare = avail_counts[i] - alloc[i]
+            take = min(leftover, spare)
+            alloc[i] += take
+            leftover -= take
+            if leftover == 0:
+                break
+    return (alloc[0], alloc[1], alloc[2])
 
 
 def deployable_armor(cp: ControlPoint) -> dict[GroundUnitType, int]:
     """Per-type counts GroundPlanner.plan_groundwar deploys toward the front.
 
-    Replicates plan_groundwar's allocation EXACTLY: proportional ratio, a <1
-    share rounded up to 1, clamp to the remaining limit, round(), sequential
-    decrement, stop at 0, and skip unit classes the planner does not deploy.
-    No connected-enemy gate (reserve_armor_for applies it).
-
-    KEEP IN SYNC with GroundPlanner.plan_groundwar — this duplicates its math on
-    purpose. plan_groundwar has no tests on this base, so it is intentionally
-    left untouched rather than refactored to share this helper.
+    When total deployable units exceed ``cp.frontline_unit_count_limit``, slots
+    are budgeted armor-first (70% maneuver armor, 15% SHORAD/recon screen, 15%
+    artillery/logistics support) with unused capacity backfilled in strict
+    priority order (maneuver -> screen -> support) and deterministic
+    largest-remainder variant selection within each bucket. No connected-enemy
+    gate (reserve_armor_for applies it).
     """
     limit = cp.frontline_unit_count_limit
-    total = cp.base.total_armor
-    remaining = limit
-    ratio = min(limit / total, 1) if total > 0 else 1
-    deployed: dict[GroundUnitType, int] = {}
-    for unit_type in cp.base.armor:
-        if unit_type.unit_class not in _DEPLOYABLE_UNIT_CLASSES:
-            continue  # plan_groundwar skips these before consuming the limit
-        available: float = cp.base.armor[unit_type] * ratio
-        if 0 < available < 1:
-            available = 1
-        if available > remaining:
-            available = remaining
-        available = round(available)
-        remaining -= available
-        if available > 0:
-            deployed[unit_type] = available
-        if remaining == 0:
-            break
-    return deployed
+    pool = {
+        unit_type: count
+        for unit_type, count in cp.base.armor.items()
+        if count > 0 and unit_type.unit_class in _DEPLOYABLE_UNIT_CLASSES
+    }
+    if limit <= 0 or not pool:
+        return {}
+    if sum(pool.values()) <= limit:
+        return dict(pool)
+
+    buckets: list[dict[GroundUnitType, int]] = [
+        {ut: n for ut, n in pool.items() if ut.unit_class in bucket_classes}
+        for bucket_classes, _ in _BUCKET_SPECS
+    ]
+    avail_counts = (
+        sum(buckets[0].values()),
+        sum(buckets[1].values()),
+        sum(buckets[2].values()),
+    )
+    quotas = _allocate_bucket_quotas(avail_counts, limit)
+
+    selected: dict[GroundUnitType, int] = {}
+    for bucket_pool, bucket_cap in zip(buckets, quotas):
+        selected.update(_select_proportional(bucket_pool, bucket_cap))
+
+    return {ut: selected[ut] for ut in pool if ut in selected}
 
 
 def reserve_armor_for(cp: ControlPoint) -> dict[GroundUnitType, int]:
@@ -125,7 +219,7 @@ def reserve_armor_for(cp: ControlPoint) -> dict[GroundUnitType, int]:
     front, so all armor is reserve), matching plan_groundwar, which only sends
     units to a front where there is a connected enemy CP.
     """
-    has_enemy = any(p.captured != cp.captured for p in cp.connected_points)
+    has_enemy = any(_is_hostile_cp(cp, p) for p in cp.connected_points)
     deployed = deployable_armor(cp) if has_enemy else {}
     reserve: dict[GroundUnitType, int] = {}
     for unit_type, count in cp.base.armor.items():
@@ -140,7 +234,9 @@ class GroundPlanner:
         self.cp = cp
         self.game = game
         self.connected_enemy_cp = [
-            cp for cp in self.cp.connected_points if cp.captured != self.cp.captured
+            other
+            for other in self.cp.connected_points
+            if _is_hostile_cp(self.cp, other)
         ]
         self.tank_groups: List[CombatGroup] = []
         self.apc_group: List[CombatGroup] = []
@@ -156,65 +252,41 @@ class GroundPlanner:
             self.units_per_cp[cp.id] = []
         self.reserve: List[CombatGroup] = []
 
+    def _collection_and_role_for(
+        self, unit_class: UnitClass
+    ) -> Optional[tuple[List[CombatGroup], CombatGroupRole]]:
+        if unit_class is UnitClass.TANK:
+            return self.tank_groups, CombatGroupRole.TANK
+        if unit_class is UnitClass.APC:
+            return self.apc_group, CombatGroupRole.APC
+        if unit_class is UnitClass.ARTILLERY:
+            return self.art_group, CombatGroupRole.ARTILLERY
+        if unit_class is UnitClass.IFV:
+            return self.ifv_group, CombatGroupRole.IFV
+        if unit_class is UnitClass.LOGISTICS:
+            return self.logi_groups, CombatGroupRole.LOGI
+        if unit_class is UnitClass.ATGM:
+            return self.atgm_group, CombatGroupRole.ATGM
+        if unit_class in (UnitClass.SHORAD, UnitClass.AAA):
+            return self.shorad_groups, CombatGroupRole.SHORAD
+        if unit_class is UnitClass.RECON:
+            return self.recon_groups, CombatGroupRole.RECON
+        return None
+
     def plan_groundwar(self) -> None:
-        ground_unit_limit = self.cp.frontline_unit_count_limit
-
-        remaining_available_frontline_units = ground_unit_limit
-        # Now applies the ratio between ground unit limit and the total number of ground units to each unit type
-        # when planning the ground war. This will help with monocultures of certain unit types when the control
-        # point has more units than can be spawned in one mission. In short, this will make more unit types to spawn.
-        if self.cp.base.total_armor > 0:
-            ratio_of_frontline_units_to_reserves = min(
-                ground_unit_limit / self.cp.base.total_armor, 1
-            )
-        else:
-            ratio_of_frontline_units_to_reserves = 1
-
-        # Create combat groups and assign them randomly to each enemy CP
-        for unit_type in self.cp.base.armor:
-            unit_class = unit_type.unit_class
-            if unit_class is UnitClass.TANK:
-                collection = self.tank_groups
-                role = CombatGroupRole.TANK
-            elif unit_class is UnitClass.APC:
-                collection = self.apc_group
-                role = CombatGroupRole.APC
-            elif unit_class is UnitClass.ARTILLERY:
-                collection = self.art_group
-                role = CombatGroupRole.ARTILLERY
-            elif unit_class is UnitClass.IFV:
-                collection = self.ifv_group
-                role = CombatGroupRole.IFV
-            elif unit_class is UnitClass.LOGISTICS:
-                collection = self.logi_groups
-                role = CombatGroupRole.LOGI
-            elif unit_class is UnitClass.ATGM:
-                collection = self.atgm_group
-                role = CombatGroupRole.ATGM
-            elif unit_class in [UnitClass.SHORAD, UnitClass.AAA]:
-                collection = self.shorad_groups
-                role = CombatGroupRole.SHORAD
-            elif unit_class is UnitClass.RECON:
-                collection = self.recon_groups
-                role = CombatGroupRole.RECON
-            else:
+        for unit_type, count in self.cp.base.armor.items():
+            if count > 0 and unit_type.unit_class not in _DEPLOYABLE_UNIT_CLASSES:
                 logging.warning(
                     f"Unused front line vehicle at base {unit_type}: unknown unit class"
                 )
+
+        # Create combat groups from deployable_armor() so deployed + reserve
+        # stay strictly synchronized with MotorpoolPopulator.
+        for unit_type, available in deployable_armor(self.cp).items():
+            mapping = self._collection_and_role_for(unit_type.unit_class)
+            if mapping is None:
                 continue
-
-            available = (
-                self.cp.base.armor[unit_type] * ratio_of_frontline_units_to_reserves
-            )
-            if 0 < available < 1:
-                available = 1
-
-            # Round the number of units to an integer
-            if available > remaining_available_frontline_units:
-                available = remaining_available_frontline_units
-            available = round(available)
-
-            remaining_available_frontline_units -= available
+            collection, role = mapping
 
             while available > 0:
                 if len(self.connected_enemy_cp) > 0:
@@ -240,7 +312,5 @@ class GroundPlanner:
                 else:
                     group = CombatGroup(role, unit_type, available)
                     self.reserve.append(CombatGroup(role, unit_type, available))
+                    available = 0
                 collection.append(group)
-
-            if remaining_available_frontline_units == 0:
-                break
