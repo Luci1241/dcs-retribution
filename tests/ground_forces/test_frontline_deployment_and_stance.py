@@ -615,8 +615,19 @@ def test_flot_plan_action_for_groups_tasks_recon_under_aggressive() -> None:
         assert adv_group.points[2].position.x > start_pos.x
 
 
-def test_on_load_upgrades_legacy_neutral_key_planner_and_is_idempotent() -> None:
-    tank = _unit(UnitClass.TANK, "M1A2")
+def test_on_load_upgrades_legacy_neutral_key_planner_and_is_idempotent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import itertools
+
+    from dcs.vehicles import Armor
+    from game import naming
+    from game.theater.presetlocation import PresetLocation
+    from game.theater.theatergroundobject import MotorpoolGroundObject
+
+    monkeypatch.setattr(naming, "namegen", naming.namegen)
+
+    tank = next(GroundUnitType.for_dcs_type(Armor.M_1_Abrams))
     red_cp = SimpleNamespace(captured=Player.RED, id=uuid4(), name="Red CP")
     neutral_cp = SimpleNamespace(captured=Player.NEUTRAL, id=uuid4(), name="Neutral CP")
     blue_cp = cast(
@@ -627,30 +638,45 @@ def test_on_load_upgrades_legacy_neutral_key_planner_and_is_idempotent() -> None
             connected_points=[red_cp, neutral_cp],
             frontline_unit_count_limit=15,
             has_frontline=True,
-            base=SimpleNamespace(armor={tank: 10}, total_armor=10),
+            base=SimpleNamespace(armor={tank: 20}, total_armor=20),
             name="Blue CP",
             stances={red_cp.id: CombatStance.AGGRESSIVE},
             ground_objects=[],
         ),
     )
+    motorpool = MotorpoolGroundObject(
+        "Blue CP Motorpool 0",
+        PresetLocation(
+            "pool",
+            Point(0.0, 0.0, PersianGulf()),
+            Heading.from_degrees(0),
+        ),
+        blue_cp,
+        None,
+    )
+    blue_cp.ground_objects.append(motorpool)
 
-    # Simulate a pre-PR-#23 pickled GroundPlanner that allocated 4 of 10 tanks
-    # to the neutral neighbor (total sum still equals 10, but keys are stale).
+    # Simulate a pre-PR-#23 pickled GroundPlanner that allocated 5 of 15 deployed
+    # tanks to the neutral neighbor (total sum still equals 15, but keys are stale).
     legacy_gp = SimpleNamespace(
         connected_enemy_cp=[red_cp, neutral_cp],
         units_per_cp={
-            red_cp.id: [CombatGroup(CombatGroupRole.TANK, tank, 6)],
-            neutral_cp.id: [CombatGroup(CombatGroupRole.TANK, tank, 4)],
+            red_cp.id: [CombatGroup(CombatGroupRole.TANK, tank, 10)],
+            neutral_cp.id: [CombatGroup(CombatGroupRole.TANK, tank, 5)],
         },
     )
+    group_ids = itertools.count(1)
+    unit_ids = itertools.count(1)
     game = Game.__new__(Game)
     game.ground_planners = {blue_cp.id: cast(Any, legacy_gp)}
     game.frontline_stance_overrides = set()
     game.theater = cast(Any, SimpleNamespace(controlpoints=[blue_cp]))
     game.settings = cast(
-        Any, SimpleNamespace(motorpool_spawn_cap=10, motorpool_enabled=False)
+        Any, SimpleNamespace(motorpool_spawn_cap=10, motorpool_enabled=True)
     )
-    game.name_generator = cast(Any, None)
+    game.name_generator = naming.namegen
+    cast(Any, game).next_group_id = lambda: next(group_ids)
+    cast(Any, game).next_unit_id = lambda: next(unit_ids)
     game.blue = cast(
         Any,
         SimpleNamespace(
@@ -673,6 +699,7 @@ def test_on_load_upgrades_legacy_neutral_key_planner_and_is_idempotent() -> None
     cast(Any, game).compute_threat_zones = lambda _e: None
 
     assert game._ground_planner_matches_deployable(blue_cp) is False
+    assert motorpool.unit_count == 0
 
     with (
         patch("game.game.LuaPluginManager.load_settings"),
@@ -681,13 +708,18 @@ def test_on_load_upgrades_legacy_neutral_key_planner_and_is_idempotent() -> None
     ):
         game.on_load(game_still_initializing=False)
         upgraded_gp = game.ground_planners[blue_cp.id]
+        assert naming.namegen is not None
+        assert upgraded_gp.connected_enemy_cp == [red_cp]
         assert set(upgraded_gp.units_per_cp.keys()) == {red_cp.id}
-        assert sum(g.size for g in upgraded_gp.units_per_cp[red_cp.id]) == 10
+        assert sum(g.size for g in upgraded_gp.units_per_cp[red_cp.id]) == 15
+        # Reserve = 20 - 15 = 5 tanks reconciled into the MotorpoolGroundObject.
+        assert motorpool.unit_count == 5
         assert game._ground_planner_matches_deployable(blue_cp) is True
 
         # Second load is idempotent and keeps the exact planner instance.
         game.on_load(game_still_initializing=False)
         assert game.ground_planners[blue_cp.id] is upgraded_gp
+        assert motorpool.unit_count == 5
 
 
 def test_pending_transfers_refresh_origin_ground_planner() -> None:
@@ -754,4 +786,80 @@ def test_pending_transfers_refresh_origin_ground_planner() -> None:
     assert (
         sum(g.size for g in game.ground_planners[origin.id].units_per_cp[red_cp.id])
         == 12
+    )
+
+
+def test_disband_uncompletable_transfers_refreshes_ground_planners() -> None:
+    from game.sim import GameUpdateEvents
+    from game.theater.base import Base
+    from game.transfers import PendingTransfers, TransferOrder
+
+    tank = _unit(UnitClass.TANK, "M1A2")
+    red_cp = SimpleNamespace(captured=Player.RED, id=uuid4(), name="Red CP")
+
+    def _cp_with_base(name: str, friendly: bool, tanks: int) -> ControlPoint:
+        base = Base()
+        if tanks:
+            base.armor = {tank: tanks}
+        return cast(
+            ControlPoint,
+            SimpleNamespace(
+                id=uuid4(),
+                captured=Player.BLUE if friendly else Player.RED,
+                connected_points=[red_cp] if friendly else [],
+                frontline_unit_count_limit=15,
+                has_frontline=friendly,
+                base=base,
+                name=name,
+                stances={red_cp.id: CombatStance.DEFENSIVE} if friendly else {},
+                ground_objects=[],
+                is_friendly=lambda p, f=friendly: f and p == Player.BLUE,
+            ),
+        )
+
+    origin = _cp_with_base("Origin", friendly=True, tanks=3)
+    escape = _cp_with_base("Escape", friendly=True, tanks=2)
+    dest = _cp_with_base("Dest", friendly=True, tanks=0)
+
+    game = Game.__new__(Game)
+    game.ground_planners = {}
+    game.replan_ground_planners(origin, escape)
+    assert (
+        sum(g.size for g in game.ground_planners[origin.id].units_per_cp[red_cp.id])
+        == 3
+    )
+    assert (
+        sum(g.size for g in game.ground_planners[escape.id].units_per_cp[red_cp.id])
+        == 2
+    )
+
+    pt = PendingTransfers.__new__(PendingTransfers)
+    pt.game = game
+    pt.player = Player.BLUE
+    cast(Any, pt).network_for = lambda _cp: SimpleNamespace(
+        has_path_between=lambda _a, _b: False
+    )
+
+    # Case 1: origin still friendly but route cut -> disbanded back into origin.
+    order_origin = TransferOrder(origin, dest, {tank: 4}, player=Player.BLUE)
+    pt.pending_transfers = [order_origin]
+    pt.disband_uncompletable_transfers(GameUpdateEvents())
+    assert pt.pending_transfers == []
+    assert origin.base.armor[tank] == 7
+    assert (
+        sum(g.size for g in game.ground_planners[origin.id].units_per_cp[red_cp.id])
+        == 7
+    )
+
+    # Case 2: origin captured -> disbanded to escape route CP and replans escape.
+    captured_origin = _cp_with_base("Captured Origin", friendly=False, tanks=0)
+    order_escape = TransferOrder(captured_origin, dest, {tank: 5}, player=Player.BLUE)
+    cast(Any, order_escape).find_escape_route = lambda: escape
+    pt.pending_transfers = [order_escape]
+    pt.disband_uncompletable_transfers(GameUpdateEvents())
+    assert pt.pending_transfers == []
+    assert escape.base.armor[tank] == 7
+    assert (
+        sum(g.size for g in game.ground_planners[escape.id].units_per_cp[red_cp.id])
+        == 7
     )
