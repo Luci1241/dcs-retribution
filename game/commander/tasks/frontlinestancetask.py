@@ -24,8 +24,11 @@ class FrontLineStanceTask(TheaterCommanderTask, ABC):
     @abstractmethod
     def stance(self) -> CombatStance: ...
 
-    @staticmethod
-    def management_allowed(state: TheaterState) -> bool:
+    def management_allowed(self, state: TheaterState) -> bool:
+        game = getattr(state.context.coalition, "game", None)
+        if game is not None and hasattr(game, "has_frontline_stance_override"):
+            if game.has_frontline_stance_override(self.friendly_cp, self.enemy_cp):
+                return False
         return (
             not state.context.coalition.player.is_blue
             or state.context.settings.automate_front_line_stance

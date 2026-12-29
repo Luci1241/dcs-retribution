@@ -709,6 +709,9 @@ class PendingTransfers:
         else:
             publish_events = False
         transfer.origin.base.commit_losses(transfer.units)
+        game = getattr(self, "game", None)
+        if game is not None and hasattr(game, "replan_ground_planners"):
+            game.replan_ground_planners(transfer.origin)
         self.pending_transfers.append(transfer)
         self.arrange_transport(transfer, now, events)
         # Both ends are marked: the destination's inbound-units projection
@@ -810,6 +813,9 @@ class PendingTransfers:
             self.cancel_transport(transfer.transport, transfer, events)
         self.pending_transfers.remove(transfer)
         transfer.origin.base.commission_units(transfer.units)
+        game = getattr(self, "game", None)
+        if game is not None and hasattr(game, "replan_ground_planners"):
+            game.replan_ground_planners(transfer.origin)
         # Both ends are marked: cancelling changes the destination's
         # inbound-units projection as well as the origin's reserve.
         events.update_motorpools_at(transfer.origin, transfer.destination)
@@ -877,6 +883,10 @@ class PendingTransfers:
                 transfer.disband()
                 # Disband may commission units at the position or the escape
                 # route snapshotted before transport cancellation.
+                game = getattr(self, "game", None)
+                if game is not None and hasattr(game, "replan_ground_planners"):
+                    replan_cps = [origin] + ([escape] if escape is not None else [])
+                    game.replan_ground_planners(*replan_cps)
                 events.update_motorpools_at(origin)
                 if escape is not None:
                     events.update_motorpools_at(escape)

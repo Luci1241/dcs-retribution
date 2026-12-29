@@ -571,7 +571,7 @@ class FlotGenerator:
         to_cp: ControlPoint,
     ) -> bool:
         """
-        Handles adding the DCS tasks for APC and ATGM groups for all combat stances.
+        Handles adding the DCS tasks for APC, ATGM, and recon groups for all combat stances.
         Returns True if tasking was added, returns False if the stance was not a combat stance.
         """
         duration = timedelta()
@@ -583,7 +583,7 @@ class FlotGenerator:
             CombatStance.BREAKTHROUGH,
             CombatStance.ELIMINATION,
         ]:
-            # APC & ATGM will never move too much forward, but will follow along any offensive
+            # APC, ATGM, and recon units will never move too much forward, but will follow along any offensive
             if (
                 to_cp.position.distance_to_point(dcs_group.points[0].position)
                 <= AGGRESIVE_MOVE_DISTANCE
@@ -630,7 +630,11 @@ class FlotGenerator:
                     stance, enemy_groups, dcs_group, forward_heading, to_cp
                 )
 
-            elif group.role in [CombatGroupRole.APC, CombatGroupRole.ATGM]:
+            elif group.role in [
+                CombatGroupRole.APC,
+                CombatGroupRole.ATGM,
+                CombatGroupRole.RECON,
+            ]:
                 self._plan_apc_atgm_action(stance, dcs_group, forward_heading, to_cp)
 
             if stance == CombatStance.RETREAT:
@@ -802,18 +806,17 @@ class FlotGenerator:
         """
         For artillery group, decide the distance from frontline with the range of the unit
         """
-        rg = group.unit_type.dcs_unit_type.threat_range - 7500
-        if rg > DISTANCE_FROM_FRONTLINE[CombatGroupRole.ARTILLERY][1]:
-            rg = random.randint(
-                DISTANCE_FROM_FRONTLINE[CombatGroupRole.ARTILLERY][0],
-                DISTANCE_FROM_FRONTLINE[CombatGroupRole.ARTILLERY][1],
-            )
-        elif rg < DISTANCE_FROM_FRONTLINE[CombatGroupRole.ARTILLERY][1]:
-            rg = random.randint(
-                DISTANCE_FROM_FRONTLINE[CombatGroupRole.TANK][0],
-                DISTANCE_FROM_FRONTLINE[CombatGroupRole.TANK][1],
-            )
-        return rg
+        threat_range = getattr(group.unit_type.dcs_unit_type, "threat_range", 0) or 0
+        rg = int(threat_range) - 7500
+        artillery_min, artillery_max = DISTANCE_FROM_FRONTLINE[
+            CombatGroupRole.ARTILLERY
+        ]
+        tank_min, tank_max = DISTANCE_FROM_FRONTLINE[CombatGroupRole.TANK]
+        if rg > artillery_max:
+            return random.randint(artillery_min, artillery_max)
+        if rg <= tank_max:
+            return random.randint(tank_min, tank_max)
+        return random.randint(max(tank_max, rg - 2000), rg)
 
     def get_valid_position_for_group(
         self, distance_from_frontline: int, spawn_heading: Heading

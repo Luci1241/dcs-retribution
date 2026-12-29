@@ -23,7 +23,11 @@ from dcs.task import CAP, CAS, PinpointStrike
 from dcs.vehicles import AirDefence
 
 from game.ato.closestairfields import ObjectiveDistanceCache
-from game.ground_forces.ai_ground_planner import GroundPlanner
+from game.ground_forces.ai_ground_planner import (
+    GroundPlanner,
+    deployable_armor,
+    is_hostile_control_point,
+)
 from game.models.game_stats import GameStats
 from game.plugins import LuaPluginManager
 from game.utils import Distance
@@ -55,6 +59,7 @@ if TYPE_CHECKING:
     from .ato.airtaaskingorder import AirTaskingOrder
     from .ato.package import Package
     from .factions.faction import Faction
+    from .ground_forces.combat_stance import CombatStance
     from .navmesh import NavMesh
     from .sim import GameUpdateEvents
     from .squadrons import AirWing
@@ -189,6 +194,7 @@ class Game:
         self.pretense_carrier_zones: List[str] = []
         self.debriefing_history: list[Any] = []
         self.ato_rebuild_dirty: set[Player] = set()
+        self.frontline_stance_overrides: set[tuple[UUID, UUID]] = set()
 
         self.on_load(game_still_initializing=True)
 
@@ -207,6 +213,8 @@ class Game:
             self.debriefing_history = []
         if not hasattr(self, "ato_rebuild_dirty"):
             self.ato_rebuild_dirty = set()
+        if not hasattr(self, "frontline_stance_overrides"):
+            self.frontline_stance_overrides = set()
         # Regenerate any state that was not persisted.
         self.on_load()
 
@@ -348,6 +356,21 @@ class Game:
             # We don't need to push events that happen during load. The UI will fully
             # reset when we're done.
             self.compute_threat_zones(GameUpdateEvents())
+            stale_cps = [
+                cp
+                for cp in self.theater.controlpoints
+                if (
+                    getattr(cp, "has_frontline", False)
+                    and not Game._ground_planner_matches_deployable(self, cp)
+                )
+                or (
+                    not getattr(cp, "has_frontline", False)
+                    and cp.id in getattr(self, "ground_planners", {})
+                )
+            ]
+            if stale_cps:
+                Game.replan_ground_planners(self, *stale_cps)
+                Game.refresh_motorpools(self, *stale_cps, events=GameUpdateEvents())
 
     @staticmethod
     def _report_progress(
@@ -397,6 +420,7 @@ class Game:
         """
         self.message("End of turn #" + str(self.turn), "-" * 40)
         self.turn += 1
+        Game.clear_frontline_stance_overrides(self)
 
         # The coalition-specific turn finalization *must* happen before unit deliveries,
         # since the coalition-specific finalization handles transit network updates and
@@ -661,11 +685,7 @@ class Game:
             _total_steps,
         )
         self.ground_planners = {}
-        for cp in self.theater.controlpoints:
-            if cp.has_frontline:
-                gplanner = GroundPlanner(cp, self)
-                gplanner.plan_groundwar()
-                self.ground_planners[cp.id] = gplanner
+        Game.replan_ground_planners(self, *self.theater.controlpoints)
 
         # Update cull zones
         with logged_duration("Computing culling positions"):
@@ -766,6 +786,69 @@ class Game:
         self.red.compute_threat_zones(events)
         self.blue.compute_nav_meshes(events)
         self.red.compute_nav_meshes(events)
+
+    def _ground_planner_matches_deployable(self, cp: ControlPoint) -> bool:
+        gp = getattr(self, "ground_planners", {}).get(cp.id)
+        if gp is None:
+            return False
+        expected_enemy_ids = {
+            other.id
+            for other in cp.connected_points
+            if is_hostile_control_point(cp, other)
+        }
+        if set(gp.units_per_cp.keys()) != expected_enemy_ids:
+            return False
+        if {
+            other.id for other in getattr(gp, "connected_enemy_cp", ())
+        } != expected_enemy_ids:
+            return False
+        planned: dict[Any, int] = {}
+        for groups in gp.units_per_cp.values():
+            for group in groups:
+                planned[group.unit_type] = planned.get(group.unit_type, 0) + group.size
+        return planned == deployable_armor(cp)
+
+    def replan_ground_planners(self, *control_points: ControlPoint) -> None:
+        if not hasattr(self, "ground_planners"):
+            self.ground_planners = {}
+        for cp in control_points:
+            if getattr(cp, "has_frontline", False):
+                gplanner = GroundPlanner(cp, self)
+                gplanner.plan_groundwar()
+                self.ground_planners[cp.id] = gplanner
+            else:
+                self.ground_planners.pop(cp.id, None)
+
+    def set_frontline_stance_override(
+        self, cp: ControlPoint, enemy_cp: ControlPoint, stance: CombatStance
+    ) -> None:
+        stance_changed = cp.stances.get(enemy_cp.id) != stance
+        cp.stances[enemy_cp.id] = stance
+        overrides = getattr(self, "frontline_stance_overrides", None)
+        if overrides is None:
+            overrides = set()
+            self.frontline_stance_overrides = overrides
+        overrides.add((cp.id, enemy_cp.id))
+        if stance_changed or not Game._ground_planner_matches_deployable(self, cp):
+            self.replan_ground_planners(cp)
+
+    def has_frontline_stance_override(
+        self, cp: ControlPoint, enemy_cp: ControlPoint
+    ) -> bool:
+        overrides = getattr(self, "frontline_stance_overrides", None)
+        return bool(overrides and (cp.id, enemy_cp.id) in overrides)
+
+    def clear_frontline_stance_overrides(self) -> None:
+        overrides = getattr(self, "frontline_stance_overrides", None)
+        if overrides is not None:
+            overrides.clear()
+
+    def clear_frontline_stance_overrides_for(self, cp: ControlPoint) -> None:
+        overrides = getattr(self, "frontline_stance_overrides", None)
+        if overrides:
+            self.frontline_stance_overrides = {
+                pair for pair in overrides if cp.id not in pair
+            }
 
     def is_ato_rebuild_dirty(self, player: Player) -> bool:
         if player.is_neutral:

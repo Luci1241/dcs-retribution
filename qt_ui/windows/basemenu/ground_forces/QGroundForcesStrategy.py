@@ -17,6 +17,7 @@ class QGroundForcesStrategy(QGroupBox):
         super(QGroundForcesStrategy, self).__init__("Frontline operations :")
         self.cp = cp
         self.game = game
+        self.selectors: list[QGroundForcesStrategySelector] = []
         self.init_ui()
 
     def init_ui(self):
@@ -32,7 +33,9 @@ class QGroundForcesStrategy(QGroupBox):
         for enemy_cp in self.cp.connected_points:
             if enemy_cp.captured.is_red:
                 layout.addWidget(QLabel(enemy_cp.name))
-                layout.addWidget(QGroundForcesStrategySelector(self.cp, enemy_cp))
+                selector = QGroundForcesStrategySelector(self.cp, enemy_cp, self.game)
+                self.selectors.append(selector)
+                layout.addWidget(selector)
                 if self.game.settings.enable_frontline_cheats:
                     advance_button = QPushButton("CHEAT: Advance")
                     advance_button.setProperty("style", "btn-danger")
@@ -62,5 +65,7 @@ class QGroundForcesStrategy(QGroupBox):
         events = GameUpdateEvents().update_front_line(front_line)
         # Clear the ATO to replan missions affected by the front line.
         self.game.initialize_turn(events)
+        for selector in self.selectors:
+            selector.refresh_from_cp()
         EventStream.put_nowait(events)
         GameUpdateSignal.get_instance().updateGame(self.game)
